@@ -14,14 +14,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
-  <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}?v=7">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=7">
-  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=4">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=10">
 </head>
 <body class="app-page">
   <aside class="sidebar">
-    <a class="brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=2" alt="TravelEasy · Travel around the world" style="height: 46px; width: auto; vertical-align: middle; object-fit: contain;"></a>
+    <a class="brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 46px; width: auto; vertical-align: middle; object-fit: contain;"></a>
     <div class="workspace-label">WORKSPACE</div>
     <nav class="nav-menu">
       <a class="nav-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}"><span>◫</span> Overview</a>
@@ -73,7 +73,7 @@
       <div class="mobile-drawer-header">
         <a class="brand brand-light" href="{{ url_for('dashboard') }}">
           <span style="background: #ffffff; padding: 5px 12px; border-radius: 10px; display: inline-flex; align-items: center; box-shadow: 0 3px 10px rgba(0,0,0,0.2);">
-            <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=2" alt="TravelEasy · Travel around the world" style="height: 36px; width: auto; display: block;">
+            <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 36px; width: auto; display: block;">
           </span>
         </a>
         <button type="button" class="mobile-drawer-close" onclick="closeMobileDrawer()" aria-label="Close menu">✕</button>

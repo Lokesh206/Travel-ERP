@@ -1053,12 +1053,17 @@
 
 @media (max-width: 768px) {
   .traveleasy-header {
-    height: 64px !important;
-    padding: 0 16px !important;
+    height: 68px !important;
+    min-height: 68px !important;
+    padding: 4px 16px !important;
+    background: #ffffff !important;
   }
   .traveleasy-logo-img {
-    height: 42px !important;
-    max-height: 44px !important;
+    height: 46px !important;
+    max-height: 48px !important;
+    width: auto !important;
+    background: transparent !important;
+    box-shadow: none !important;
   }
   .traveleasy-nav {
     display: none !important;
@@ -1230,8 +1235,10 @@
     position: sticky !important;
     top: 0 !important;
     z-index: 1000 !important;
-    padding: 0 16px !important;
-    height: 64px !important;
+    padding: 4px 16px !important;
+    height: 68px !important;
+    min-height: 68px !important;
+    background: #ffffff !important;
   }
 
   .traveleasy-header .mobile-menu-toggle {

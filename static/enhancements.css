@@ -2399,27 +2399,58 @@
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  height: 74px !important;
-  padding: 0 max(calc((100vw - 1220px) / 2), 32px) !important;
+  height: 82px !important;
+  min-height: 82px !important;
+  padding: 6px max(calc((100vw - 1220px) / 2), 32px) !important;
   background: #ffffff !important;
+  background-image: none !important;
   border-bottom: 1px solid #edf2f7 !important;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04) !important;
   backdrop-filter: none !important;
+  overflow: visible !important;
+}
+
+.traveleasy-header::before,
+.traveleasy-header::after {
+  display: none !important;
+  content: none !important;
 }
 
 .traveleasy-brand {
-  display: flex;
-  align-items: center;
-  text-decoration: none;
-  flex-shrink: 0;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  text-decoration: none !important;
+  flex-shrink: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  margin: 0 !important;
+  height: auto !important;
+  line-height: 1 !important;
+}
+
+.traveleasy-brand::before,
+.traveleasy-brand::after {
+  display: none !important;
+  content: none !important;
 }
 
 .traveleasy-logo-img {
-  height: 54px;
-  max-height: 58px;
-  width: auto;
-  object-fit: contain;
-  display: block;
+  height: 60px !important;
+  max-height: 64px !important;
+  width: auto !important;
+  max-width: 220px !important;
+  object-fit: contain !important;
+  display: block !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  filter: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  image-rendering: high-quality;
 }
 
 .traveleasy-logo-dark-badge {
@@ -2433,10 +2464,13 @@
 }
 
 .traveleasy-logo-dark-badge img {
-  height: 46px;
-  width: auto;
-  display: block;
-  object-fit: contain;
+  height: 48px !important;
+  width: auto !important;
+  display: block !important;
+  object-fit: contain !important;
+  filter: none !important;
+  background: transparent !important;
+  image-rendering: high-quality;
 }
 
 .traveleasy-nav {
@@ -2469,7 +2503,7 @@
 
 .active-orange-bar {
   position: absolute;
-  bottom: -14px;
+  bottom: -18px;
   left: 0;
   right: 0;
   height: 3px;
@@ -3091,7 +3125,8 @@
 
 /* 6. Footer Rebranding */
 .traveleasy-footer-brand img {
-  filter: brightness(0) invert(1);
+  filter: none !important;
+  background: transparent !important;
 }
 
 /* ==========================================================================

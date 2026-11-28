@@ -14,10 +14,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
-  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=7">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=7">
-  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=4">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=10">
 </head>
 <body class="auth-page">
   <main class="auth-shell">
@@ -26,7 +26,7 @@
       <div class="auth-art-header">
         <a class="brand brand-light" href="{{ url_for('public_home') }}">
           <span style="background: #ffffff; padding: 7px 15px; border-radius: 12px; display: inline-flex; align-items: center; box-shadow: 0 6px 18px rgba(0,0,0,0.25);">
-            <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=2" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
+            <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
           </span>
         </a>
         <span class="auth-badge-pill">★ TRAVEL AROUND THE WORLD</span>
@@ -54,7 +54,7 @@
       <div class="auth-form-wrap">
         <div class="auth-form-header">
           <a href="{{ url_for('public_home') }}" style="display: inline-block; margin-bottom: 10px;" title="TravelEasy · Travel around the world">
-            <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=2" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
+            <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
           </a>
           <span class="eyebrow" style="color: #49634e; font-weight: 700;">{{ 'YOUR NEXT CHAPTER' if register else 'WORKSPACE ACCESS' }}</span>
           <h2>{{ 'Create your account.' if register else 'Welcome back.' }}</h2>
