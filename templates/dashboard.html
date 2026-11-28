@@ -18,8 +18,55 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=10">
+  <style>
+    /* TravelEasy Phase 2 Admin Black & Orange Polish & Collapsible Sidebar */
+    body.admin-mode .admin-command-strip {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 70%, #ea580c 165%) !important;
+      border: 1px solid #334155;
+      color: #f8fafc !important;
+    }
+    body.admin-mode .admin-command-strip h1,
+    body.admin-mode .admin-command-strip p { color: #f8fafc !important; }
+    body.admin-mode .admin-command-strip em { color: #fb923c !important; }
+    body.admin-mode .admin-btn-pill.primary,
+    body.admin-mode .admin-tab-btn.active {
+      background: #ea580c !important;
+      color: #ffffff !important;
+      border-color: #ea580c !important;
+    }
+    body.admin-mode .sidebar .nav-link.active {
+      background: #fff7ed;
+      color: #c2410c;
+      border-left: 3px solid #ea580c;
+    }
+    body.admin-mode .sidebar .nav-link.active > span:first-child { color: #ea580c; }
+    .desktop-sidebar-toggle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; border-radius: 8px;
+      border: 1px solid #e2e8f0; background: #fff; color: #0f172a;
+      margin-right: 10px; font-weight: 800;
+    }
+    @media (max-width: 760px) { .desktop-sidebar-toggle { display: none; } }
+    body.sidebar-collapsed .sidebar { width: 0; padding: 0; overflow: hidden; border-right: 0; }
+    body.sidebar-collapsed .main-content { margin-left: 0; max-width: 100%; }
+    .date-filter-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+      padding: 10px 14px; margin-bottom: 18px;
+    }
+    .pager-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 18px; border-top: 1px solid #f1f5f9; flex-wrap: wrap; gap: 10px;
+    }
+    .tree-node {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; border-radius: 8px; background: #f8fafc;
+      border: 1px solid #e2e8f0; margin-bottom: 6px; font-size: 12.5px;
+      flex-wrap: wrap; gap: 8px;
+    }
+  </style>
 </head>
-<body class="app-page">
+<body class="app-page {{ 'admin-mode' if g.user.role == 'admin' }}">
   <aside class="sidebar">
     <a class="brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 46px; width: auto; vertical-align: middle; object-fit: contain;"></a>
     <div class="workspace-label">WORKSPACE</div>
@@ -34,22 +81,58 @@
       {% endif %}
       {% if g.user.role == 'admin' %}
         <div class="workspace-label nav-spacer">ADMINISTRATION</div>
-        <a class="nav-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}"><span>📊</span> Visual Analytics <span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">Live</span></a>
-        <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}"><span>📝</span> Agent Applications {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
-        <a class="nav-link {{ 'active' if view == 'agents' }}" href="{{ url_for('dashboard', view='agents') }}"><span>♧</span> Partner Hierarchy <span class="nav-count">{{ hierarchy_agents|length }}</span></a>
-        <a class="nav-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}"><span>◈</span> Commission &amp; Ledger</a>
-        <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Payouts queue {% if stats.pending_withdrawals %}<span class="nav-count" style="background: #faeae7; color: #a4594c;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
-        <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
-        <a class="nav-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}"><span>📧</span> Dispatched Emails <span class="nav-count">{{ stats.sent_emails_count }}</span></a>
-        <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}"><span>★</span> Traveler reviews</a>
-        <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}"><span>◷</span> Activity audit</a>
+        {% if has_permission('overview') %}
+          <a class="nav-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}"><span>📊</span> Visual Analytics <span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">Live</span></a>
+        {% endif %}
+        {% if has_permission('departures') %}
+          <a class="nav-link {{ 'active' if view == 'departures' }}" href="{{ url_for('dashboard', view='departures') }}"><span>🗓️</span> Departures &amp; Holds <span class="nav-count">{{ departures|length if departures is defined else 0 }}</span></a>
+        {% endif %}
+        {% if has_permission('agent_manage') %}
+          <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}"><span>📝</span> Agent Applications {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
+        {% endif %}
+        {% if has_permission('agents') %}
+          <a class="nav-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}"><span>♧</span> Partner Hierarchy <span class="nav-count">{{ hierarchy_agents|length }}</span></a>
+        {% endif %}
+        {% if has_permission('customers') %}
+          <a class="nav-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}"><span>👥</span> Customers <span class="nav-count">{{ stats.customers }}</span></a>
+        {% endif %}
+        {% if has_permission('commissions') %}
+          <a class="nav-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}"><span>◈</span> Commission &amp; Ledger</a>
+        {% endif %}
+        {% if has_permission('wallet') %}
+          <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Payouts queue {% if stats.pending_withdrawals %}<span class="nav-count" style="background: #faeae7; color: #a4594c;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
+        {% endif %}
+        {% if has_permission('finance') %}
+          <a class="nav-link {{ 'active' if view == 'finance' }}" href="{{ url_for('dashboard', view='finance') }}"><span>🏦</span> Finance &amp; Accounts</a>
+        {% endif %}
+        {% if has_permission('reports') %}
+          <a class="nav-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}"><span>📑</span> Reports &amp; Exports</a>
+        {% endif %}
+        {% if has_permission('inquiries') %}
+          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
+        {% endif %}
+        {% if has_permission('emails') %}
+          <a class="nav-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}"><span>📧</span> Dispatched Emails <span class="nav-count">{{ stats.sent_emails_count }}</span></a>
+        {% endif %}
+        {% if has_permission('reviews') %}
+          <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}"><span>★</span> Traveler reviews</a>
+        {% endif %}
+        {% if has_permission('audit') %}
+          <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}"><span>◷</span> Activity audit</a>
+        {% endif %}
+        {% if has_permission('security') %}
+          <a class="nav-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}"><span>🛡️</span> Admin Team &amp; RBAC <span class="nav-count">{{ admin_users|length if admin_users is defined else 1 }}</span></a>
+        {% endif %}
         <div class="workspace-label nav-spacer">PUBLIC SITE</div>
         <a class="nav-link" href="{{ url_for('public_home') }}" target="_blank" rel="noopener noreferrer"><span>↗</span> View website</a>
       {% endif %}
       <div class="workspace-label nav-spacer">DOCUMENTATION</div>
       <a class="nav-link {{ 'active' if view == 'guide' }}" href="{{ url_for('dashboard', view='guide') }}"><span>📑</span> Architecture &amp; Demo Guide</a>
       <div class="workspace-label nav-spacer">SESSION</div>
-      <a class="nav-link nav-logout-item" href="{{ url_for('logout') }}" title="Sign out of your account"><span>🚪</span> Sign Out</a>
+      <form method="post" action="{{ url_for('logout') }}" style="margin: 0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="nav-link nav-logout-item" title="Sign out of your account" style="width: 100%; text-align: left; border: none; cursor: pointer; background: transparent;"><span>🚪</span> Sign Out</button>
+      </form>
     </nav>
     <div class="sidebar-bottom">
       <div class="help-card"><span class="help-spark">✳</span><strong>Travel Desk Active</strong><p>Direct support on call &amp; chat.</p><a href="{{ url_for('public_home') }}#contact">Contact desk <span>↗</span></a></div>
@@ -118,33 +201,76 @@
 
         {% if g.user.role == 'admin' %}
           <div class="mobile-drawer-section-label">Administration</div>
-          <a class="mobile-drawer-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}">
-            <span class="link-icon">📊</span> Visual Analytics <span class="link-count">Live</span>
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}">
-            <span class="link-icon">📝</span> Agent Applications {% if stats.pending_partners %}<span class="link-count" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'agents' }}" href="{{ url_for('dashboard', view='agents') }}">
-            <span class="link-icon">♧</span> Partner Hierarchy <span class="link-count">{{ hierarchy_agents|length }}</span>
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}">
-            <span class="link-icon">◈</span> Commission &amp; Ledger
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}">
-            <span class="link-icon">◉</span> Payouts Queue {% if stats.pending_withdrawals %}<span class="link-count">{{ stats.pending_withdrawals }}</span>{% endif %}
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}">
-            <span class="link-icon">✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="link-count">{{ stats.new_inquiries }}</span>{% endif %}
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}">
-            <span class="link-icon">📧</span> Dispatched Emails <span class="link-count">{{ stats.sent_emails_count }}</span>
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}">
-            <span class="link-icon">★</span> Traveler Reviews
-          </a>
-          <a class="mobile-drawer-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}">
-            <span class="link-icon">◷</span> Activity Audit
-          </a>
+          {% if has_permission('overview') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}">
+              <span class="link-icon">📊</span> Visual Analytics <span class="link-count">Live</span>
+            </a>
+          {% endif %}
+          {% if has_permission('departures') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'departures' }}" href="{{ url_for('dashboard', view='departures') }}">
+              <span class="link-icon">🗓️</span> Departures &amp; Holds <span class="link-count">{{ departures|length if departures is defined else 0 }}</span>
+            </a>
+          {% endif %}
+          {% if has_permission('agent_manage') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}">
+              <span class="link-icon">📝</span> Agent Applications {% if stats.pending_partners %}<span class="link-count" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
+            </a>
+          {% endif %}
+          {% if has_permission('agents') %}
+            <a class="mobile-drawer-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}">
+              <span class="link-icon">♧</span> Partner Hierarchy <span class="link-count">{{ hierarchy_agents|length }}</span>
+            </a>
+          {% endif %}
+          {% if has_permission('customers') %}
+            <a class="mobile-drawer-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}">
+              <span class="link-icon">👥</span> Customers <span class="link-count">{{ stats.customers }}</span>
+            </a>
+          {% endif %}
+          {% if has_permission('commissions') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}">
+              <span class="link-icon">◈</span> Commission &amp; Ledger
+            </a>
+          {% endif %}
+          {% if has_permission('wallet') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}">
+              <span class="link-icon">◉</span> Payouts Queue {% if stats.pending_withdrawals %}<span class="link-count">{{ stats.pending_withdrawals }}</span>{% endif %}
+            </a>
+          {% endif %}
+          {% if has_permission('finance') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'finance' }}" href="{{ url_for('dashboard', view='finance') }}">
+              <span class="link-icon">🏦</span> Finance &amp; Accounts
+            </a>
+          {% endif %}
+          {% if has_permission('reports') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}">
+              <span class="link-icon">📑</span> Reports &amp; Exports
+            </a>
+          {% endif %}
+          {% if has_permission('inquiries') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}">
+              <span class="link-icon">✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="link-count">{{ stats.new_inquiries }}</span>{% endif %}
+            </a>
+          {% endif %}
+          {% if has_permission('emails') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}">
+              <span class="link-icon">📧</span> Dispatched Emails <span class="link-count">{{ stats.sent_emails_count }}</span>
+            </a>
+          {% endif %}
+          {% if has_permission('reviews') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}">
+              <span class="link-icon">★</span> Traveler Reviews
+            </a>
+          {% endif %}
+          {% if has_permission('audit') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}">
+              <span class="link-icon">◷</span> Activity Audit
+            </a>
+          {% endif %}
+          {% if has_permission('security') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}">
+              <span class="link-icon">🛡️</span> Admin Team &amp; RBAC
+            </a>
+          {% endif %}
         {% endif %}
 
         <div class="mobile-drawer-section-label">Quick Links</div>
@@ -170,6 +296,7 @@
   <main class="main-content">
     <header class="topbar">
       <div class="topbar-left-wrap">
+        <button type="button" class="desktop-sidebar-toggle" onclick="toggleDesktopSidebar()" title="Collapse / expand sidebar" aria-label="Toggle sidebar">☰</button>
         <button type="button" class="mobile-topbar-toggle" onclick="toggleMobileDrawer()" aria-label="Open mobile navigation menu">
           <span>☰</span>
         </button>
@@ -229,73 +356,124 @@
           </div>
         </section>
 
-        <!-- ADMIN ALERTS BANNER IF PENDING ITEMS -->
-        {% if stats.pending_withdrawals > 0 or stats.new_inquiries > 0 or stats.pending_bookings > 0 %}
-          <div style="display: grid; gap: 10px; margin-bottom: 22px;">
+        <!-- STANDARDIZED DATE FILTER BAR (ALL PRESETS + CUSTOM RANGE) -->
+        <form method="get" action="{{ url_for('dashboard') }}" class="date-filter-bar">
+          <input type="hidden" name="view" value="overview">
+          <strong style="font-size: 11px; color: #0f172a; text-transform: uppercase; letter-spacing: .5px; margin-right: 4px;">📅 Period:</strong>
+          {% for pkey, plabel in date_presets %}
+            {% if pkey != 'custom' %}
+              <a class="mini-action" href="{{ url_for('dashboard', view='overview', period=pkey) }}" style="{% if period == pkey %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}text-decoration:none;">{{ plabel }}</a>
+            {% endif %}
+          {% endfor %}
+          <div style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap;">
+            <input type="date" name="start_date" value="{{ start_date or '' }}" style="height: 30px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+            <span style="font-size: 11px; color: #64748b;">to</span>
+            <input type="date" name="end_date" value="{{ end_date or '' }}" style="height: 30px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+            <button type="submit" name="period" value="custom" class="mini-action" style="background: #ea580c; color: #fff; border-color: #ea580c;">Apply Custom</button>
+          </div>
+        </form>
+
+        <!-- ADMIN LIVE ACTION ALERTS BANNER -->
+        {% if stats.pending_withdrawals > 0 or stats.new_inquiries > 0 or stats.pending_bookings > 0 or stats.pending_kyc > 0 or stats.low_seat_departures > 0 or stats.pending_refunds > 0 %}
+          <div style="display: grid; gap: 8px; margin-bottom: 20px;">
             {% if stats.pending_withdrawals > 0 %}
               <div class="admin-alerts-banner">
-                <span>⚠️ <strong>Payout Requests Pending:</strong> {{ stats.pending_withdrawals }} partner withdrawal(s) awaiting your review and settlement.</span>
+                <span>⚠️ <strong>Payout Requests Pending:</strong> {{ stats.pending_withdrawals }} partner withdrawal(s) ({{ (stats.pending_settlements_paise / 100)|inr }}) awaiting review &amp; settlement.</span>
                 <a class="admin-alert-link" href="{{ url_for('dashboard', view='wallet') }}">Review Payouts ➔</a>
+              </div>
+            {% endif %}
+            {% if stats.pending_kyc > 0 %}
+              <div class="admin-alerts-banner" style="background: #fff7ed; border-color: #fed7aa; color: #9a3412;">
+                <span>🪪 <strong>Pending Partner KYC Verification:</strong> {{ stats.pending_kyc }} partner profile(s) waiting for KYC review.</span>
+                <a class="admin-alert-link" href="{{ url_for('dashboard', view='agents', ag_kyc='pending') }}">Verify KYC ➔</a>
+              </div>
+            {% endif %}
+            {% if stats.low_seat_departures > 0 %}
+              <div class="admin-alerts-banner" style="background: #fef2f2; border-color: #fecaca; color: #991b1b;">
+                <span>🗓️ <strong>Low Seat Alert:</strong> {{ stats.low_seat_departures }} upcoming departure(s) have &le; 3 seats remaining.</span>
+                <a class="admin-alert-link" href="{{ url_for('dashboard', view='departures') }}">Check Departures ➔</a>
               </div>
             {% endif %}
             {% if stats.new_inquiries > 0 %}
               <div class="admin-alerts-banner info">
-                <span>✉️ <strong>New Guest Messages:</strong> {{ stats.new_inquiries }} new inquiry submitted via the website contact desk.</span>
+                <span>✉️ <strong>New Guest Messages:</strong> {{ stats.new_inquiries }} unread website inquiry awaiting response.</span>
                 <a class="admin-alert-link" href="{{ url_for('dashboard', view='inquiries') }}">Open Inbox ➔</a>
               </div>
             {% endif %}
             {% if stats.pending_bookings > 0 %}
               <div class="admin-alerts-banner" style="background: #f7faef; border-color: #dce7ce; color: #446830;">
-                <span>💳 <strong>Bookings Awaiting Payment:</strong> {{ stats.pending_bookings }} reservation request(s) awaiting demo payment confirmation.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='bookings') }}">Manage Bookings ➔</a>
+                <span>💳 <strong>Outstanding Customer Payments:</strong> {{ stats.pending_bookings }} unpaid booking hold(s) totalling {{ (stats.outstanding_payments / 100)|inr }}.</span>
+                <a class="admin-alert-link" href="{{ url_for('dashboard', view='bookings', pay_status='pay_later') }}">View Unpaid Bookings ➔</a>
               </div>
             {% endif %}
           </div>
         {% endif %}
 
-        <!-- EXECUTIVE KPI STATS GRID (6 STAT CARDS) -->
+        <!-- EXECUTIVE KPI STATS GRID (EXPANDED PHASE 2 METRICS) -->
         <section class="admin-kpi-grid">
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>GROSS BOOKING VOLUME</span>
-              <span class="kpi-icon" style="background: #edf6ea; color: #2e5c38;">◈</span>
+              <span>GROSS VOLUME ({{ period_label }})</span>
+              <span class="kpi-icon" style="background: #fff7ed; color: #ea580c;">◈</span>
             </div>
             <strong>{{ (stats.revenue / 100)|inr }}</strong>
             <div class="admin-kpi-sub">
-              <span>{{ stats.confirmed }} confirmed trips</span>
+              <span>Collected: {{ (stats.collected_cash / 100)|inr }} · Due: {{ (stats.outstanding_payments / 100)|inr }}</span>
             </div>
           </article>
 
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>TOTAL RESERVATIONS</span>
+              <span>BOOKINGS STATUS</span>
               <span class="kpi-icon" style="background: #fbf2e0; color: #8c6728;">▤</span>
             </div>
-            <strong>{{ stats.bookings }}</strong>
+            <strong>{{ stats.bookings }} Total</strong>
             <div class="admin-kpi-sub">
-              <span>{{ stats.pending_bookings }} pending · {{ stats.completed_bookings }} completed</span>
+              <span>{{ stats.confirmed }} confirmed · {{ stats.pending_bookings }} pending · {{ stats.cancelled_bookings }} cancelled</span>
             </div>
           </article>
 
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>TOUR PACKAGES</span>
-              <span class="kpi-icon" style="background: #eaf1f7; color: #325a7a;">⌘</span>
+              <span>COMMISSION GENERATED</span>
+              <span class="kpi-icon" style="background: #ecfdf5; color: #047857;">❖</span>
             </div>
-            <strong>{{ all_packages|length }}</strong>
+            <strong>{{ (stats.commission_generated / 100)|inr }}</strong>
             <div class="admin-kpi-sub">
-              <span>{{ stats.active_packages }} active · {{ stats.available }} seats open</span>
+              <span>Live Wallet Liability: {{ (stats.wallet_liability / 100)|inr }}</span>
             </div>
           </article>
 
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>TRAVEL PARTNERS</span>
+              <span>PENDING SETTLEMENTS</span>
+              <span class="kpi-icon" style="background: #fff1f2; color: #be123c;">◉</span>
+            </div>
+            <strong>{{ (stats.pending_settlements_paise / 100)|inr }}</strong>
+            <div class="admin-kpi-sub">
+              <span>{{ stats.pending_withdrawals }} request(s) in Admin queue</span>
+            </div>
+          </article>
+
+          <article class="admin-kpi-card">
+            <div class="admin-kpi-top">
+              <span>UPCOMING DEPARTURES (7D)</span>
+              <span class="kpi-icon" style="background: #eaf1f7; color: #325a7a;">🗓️</span>
+            </div>
+            <strong>{{ stats.upcoming_departures_7d }} Scheduled</strong>
+            <div class="admin-kpi-sub">
+              <span>{{ stats.open_departures }} open slots · {{ stats.available }} seats open</span>
+            </div>
+          </article>
+
+          <article class="admin-kpi-card">
+            <div class="admin-kpi-top">
+              <span>CUSTOMERS &amp; PARTNERS</span>
               <span class="kpi-icon" style="background: #f4ecf7; color: #6e3a7a;">♧</span>
             </div>
-            <strong>{{ stats.agents }}</strong>
+            <strong>{{ stats.customers }} / {{ stats.total_active_partners }}</strong>
             <div class="admin-kpi-sub">
-              <span>4 Commission Levels</span>
+              <span>Registered Customers / Active L1–L4 Partners</span>
             </div>
           </article>
         </section>
@@ -317,46 +495,21 @@
 
         <!-- ADMIN QUICK TAB BAR -->
         <nav class="admin-tab-nav" aria-label="Admin quick tabs">
-          <a class="admin-tab-btn {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}">
-            <span>◫ Command Overview</span>
-          </a>
+          <a class="admin-tab-btn {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}"><span>◫ Command Overview</span></a>
           <a class="admin-tab-btn {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #ffe4e6; color: #be123c; font-weight: 800; border: 1px solid #fecdd3;{% endif %}">
             <span>📝 Agent Applications</span>
             {% if stats.pending_partners %}<span class="tab-badge" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
           </a>
-          <a class="admin-tab-btn {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}">
-            <span>📊 Visual Analytics</span>
-            <span class="tab-badge" style="background: #256b37; color: #fff;">Live</span>
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='packages') }}">
-            <span>⌘ Tour Packages</span>
-            <span class="tab-badge">{{ all_packages|length }}</span>
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='bookings') }}">
-            <span>▤ Bookings Ledger</span>
-            <span class="tab-badge">{{ bookings|length }}</span>
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='agents') }}">
-            <span>♧ Partner Hierarchy</span>
-            <span class="tab-badge">{{ hierarchy_agents|length }}</span>
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='wallet') }}">
-            <span>💰 Payout Queue</span>
-            {% if stats.pending_withdrawals %}<span class="tab-badge" style="background: #e27d60; color: #fff;">{{ stats.pending_withdrawals }}</span>{% endif %}
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='inquiries') }}">
-            <span>✉ Guest Inquiries</span>
-            {% if stats.new_inquiries %}<span class="tab-badge" style="background: #2e5c38; color: #fff;">{{ stats.new_inquiries }}</span>{% endif %}
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='commissions') }}">
-            <span>◈ Commission &amp; Ledger</span>
-          </a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='audit') }}">
-            <span>◷ Audit Trail</span>
-          </a>
-          <a class="admin-tab-btn {{ 'active' if view == 'guide' }}" href="{{ url_for('dashboard', view='guide') }}">
-            <span>📑 Architecture &amp; Guide</span>
-          </a>
+          <a class="admin-tab-btn {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}"><span>📊 Visual Analytics</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='departures') }}"><span>🗓️ Departures</span> <span class="tab-badge">{{ departures|length }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='bookings') }}"><span>▤ Bookings Ledger</span> <span class="tab-badge">{{ stats.bookings }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='customers') }}"><span>👥 Customers</span> <span class="tab-badge">{{ stats.customers }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='agents') }}"><span>♧ Partner Hierarchy</span> <span class="tab-badge">{{ hierarchy_agents|length }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='finance') }}"><span>🏦 Finance &amp; Accounts</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='reports') }}"><span>📑 Reports (Excel/PDF)</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='wallet') }}"><span>💰 Payout Queue</span> {% if stats.pending_withdrawals %}<span class="tab-badge" style="background: #ea580c; color: #fff;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='commissions') }}"><span>◈ Commission Matrix</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='audit') }}"><span>◷ Audit Trail</span></a>
         </nav>
 
         <!-- GRAPHICAL EXECUTIVE INTELLIGENCE & ANALYTICS SECTION -->
@@ -364,8 +517,8 @@
           <div class="panel" style="padding: 22px 24px; border: 1px solid #dbe4dc; border-radius: 14px; background: #ffffff; box-shadow: 0 4px 20px rgba(18, 38, 26, 0.04);">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; border-bottom: 1px solid #edf2ed; padding-bottom: 14px;">
               <div>
-                <span class="eyebrow" style="color: #2b5e38; font-weight: 800;">REAL-TIME GRAPHICAL INTELLIGENCE</span>
-                <h2 style="font-family: 'DM Sans', sans-serif; font-size: 20px; font-weight: 800; color: #163621; margin: 4px 0 0;">Visual Operations &amp; Performance Metrics</h2>
+                <span class="eyebrow" style="color: #ea580c; font-weight: 800;">LIVE SQL TELEMETRY</span>
+                <h2 style="font-family: 'DM Sans', sans-serif; font-size: 20px; font-weight: 800; color: #0f172a; margin: 4px 0 0;">Visual Operations &amp; Revenue Performance</h2>
               </div>
               <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span class="live-sync-indicator" id="live-sync-status" style="background: #eef7eb; color: #226b38; border: 1px solid #c8e4cc; padding: 5px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
@@ -377,127 +530,100 @@
               </div>
             </div>
 
-            <!-- Charts Grid: 3 Rich Visual Cards -->
+            <!-- Charts Grid: 3 Real Data-Driven Cards -->
             <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px;" class="analytics-charts-grid">
               
-              <!-- Chart 1: Revenue & Volume Momentum Bar/Area Visual -->
-              <div class="chart-card" style="background: #f8faf8; border: 1px solid #e1ebe2; border-radius: 10px; padding: 18px;">
+              <!-- Chart 1: Live Monthly Revenue Trend -->
+              <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
                   <div>
-                    <span style="font-size: 11px; font-weight: 800; color: #526657; text-transform: uppercase;">REVENUE &amp; VOLUME MOMENTUM</span>
-                    <div style="font-size: 22px; font-weight: 800; color: #163621; font-family: 'DM Sans', sans-serif;">{{ (stats.revenue / 100)|inr }}</div>
+                    <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase;">MONTHLY REVENUE TREND</span>
+                    <div style="font-size: 22px; font-weight: 800; color: #0f172a; font-family: 'DM Sans', sans-serif;">{{ (stats.revenue / 100)|inr }}</div>
                   </div>
-                  <span style="background: #e1efe3; color: #194827; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 700;">● Active Ledger</span>
+                  <span style="background: #fff7ed; color: #c2410c; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 700;">● {{ monthly_revenue_points|length }} Mo</span>
                 </div>
-                <!-- SVG Area / Histogram Visualization -->
                 <div style="height: 110px; position: relative; margin-bottom: 8px;">
                   <svg viewBox="0 0 320 100" style="width: 100%; height: 100%; overflow: visible;">
                     <defs>
                       <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#2d6a4f" stop-opacity="0.35"/>
-                        <stop offset="100%" stop-color="#2d6a4f" stop-opacity="0.02"/>
+                        <stop offset="0%" stop-color="#ea580c" stop-opacity="0.30"/>
+                        <stop offset="100%" stop-color="#ea580c" stop-opacity="0.02"/>
                       </linearGradient>
                     </defs>
-                    <line x1="0" y1="25" x2="320" y2="25" stroke="#e0e8e1" stroke-dasharray="3,3"/>
-                    <line x1="0" y1="50" x2="320" y2="50" stroke="#e0e8e1" stroke-dasharray="3,3"/>
-                    <line x1="0" y1="75" x2="320" y2="75" stroke="#e0e8e1" stroke-dasharray="3,3"/>
-                    <polygon points="10,85 55,70 110,60 165,75 220,40 275,30 310,20 310,95 10,95" fill="url(#chartGrad)"/>
-                    <polyline points="10,85 55,70 110,60 165,75 220,40 275,30 310,20" fill="none" stroke="#255938" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                    <circle cx="10" cy="85" r="4" fill="#255938"/>
-                    <circle cx="55" cy="70" r="4" fill="#255938"/>
-                    <circle cx="110" cy="60" r="4" fill="#255938"/>
-                    <circle cx="165" cy="75" r="4" fill="#255938"/>
-                    <circle cx="220" cy="40" r="4" fill="#255938"/>
-                    <circle cx="275" cy="30" r="4" fill="#255938"/>
-                    <circle cx="310" cy="20" r="5" fill="#f59e0b" stroke="#ffffff" stroke-width="2"/>
+                    <line x1="0" y1="25" x2="320" y2="25" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+                    <line x1="0" y1="50" x2="320" y2="50" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+                    <line x1="0" y1="75" x2="320" y2="75" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+                    <polygon points="{{ monthly_polygon }}" fill="url(#chartGrad)"/>
+                    <polyline points="{{ monthly_polyline }}" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                    {% for pt in monthly_revenue_points %}
+                      <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 5 if loop.last else 3.5 }}" fill="{{ '#ea580c' if loop.last else '#0f172a' }}" stroke="#fff" stroke-width="1.5"><title>{{ pt.ym }}: {{ (pt.rev_paise / 100)|inr }} ({{ pt.cnt }} bookings)</title></circle>
+                    {% endfor %}
                   </svg>
                 </div>
-                <div style="display: flex; justify-content: space-between; font-size: 10px; color: #728476; font-weight: 600;">
-                  <span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span style="color: #1b4b27; font-weight: 800;">Current</span>
+                <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; font-weight: 600;">
+                  {% for pt in monthly_revenue_points %}
+                    <span class="{{ 'text-bold' if loop.last }}">{{ pt.ym[2:] }}</span>
+                  {% else %}
+                    <span>No monthly booking series yet</span>
+                  {% endfor %}
                 </div>
               </div>
 
-              <!-- Chart 2: Booking Status Distribution Donut -->
-              <div class="chart-card" style="background: #f8faf8; border: 1px solid #e1ebe2; border-radius: 10px; padding: 18px;">
-                <span style="font-size: 11px; font-weight: 800; color: #526657; text-transform: uppercase; display: block; margin-bottom: 12px;">BOOKING STATUS RATIO</span>
+              <!-- Chart 2: Live Booking Status Ratio Donut -->
+              <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
+                <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; display: block; margin-bottom: 12px;">LIVE BOOKING STATUS RATIO</span>
                 <div style="display: flex; align-items: center; justify-content: space-around; gap: 14px;">
-                  <!-- Donut SVG -->
                   <div style="position: relative; width: 100px; height: 100px; flex-shrink: 0;">
                     <svg viewBox="0 0 42 42" style="width: 100%; height: 100%; transform: rotate(-90deg);">
-                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#e5ece6" stroke-width="6"/>
-                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#256b37" stroke-width="6" stroke-dasharray="70 30" stroke-dashoffset="0"/>
-                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#f59e0b" stroke-width="6" stroke-dasharray="20 80" stroke-dashoffset="-70"/>
-                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#ef4444" stroke-width="6" stroke-dasharray="10 90" stroke-dashoffset="-90"/>
+                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#e2e8f0" stroke-width="6"/>
+                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#16a34a" stroke-width="6" stroke-dasharray="{{ status_donut.conf_pct }} {{ 100 - status_donut.conf_pct }}" stroke-dashoffset="0"/>
+                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#ea580c" stroke-width="6" stroke-dasharray="{{ status_donut.pend_pct }} {{ 100 - status_donut.pend_pct }}" stroke-dashoffset="{{ status_donut.pend_offset }}"/>
+                      <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#dc2626" stroke-width="6" stroke-dasharray="{{ status_donut.canc_pct }} {{ 100 - status_donut.canc_pct }}" stroke-dashoffset="{{ status_donut.canc_offset }}"/>
                     </svg>
                     <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;">
-                      <strong style="font-size: 16px; color: #163621; line-height: 1;">{{ stats.bookings }}</strong>
-                      <span style="font-size: 8px; color: #627567; text-transform: uppercase;">Trips</span>
+                      <strong style="font-size: 16px; color: #0f172a; line-height: 1;">{{ stats.bookings }}</strong>
+                      <span style="font-size: 8px; color: #64748b; text-transform: uppercase;">Trips</span>
                     </div>
                   </div>
-                  <!-- Status Legend -->
                   <div style="display: grid; gap: 6px; font-size: 11px; width: 100%;">
                     <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #256b37; margin-right: 4px;"></span> Confirmed</span>
+                      <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #16a34a; margin-right: 4px;"></span> Confirmed ({{ status_donut.conf_pct }}%)</span>
                       <strong>{{ stats.confirmed }}</strong>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; margin-right: 4px;"></span> Pending</span>
+                      <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ea580c; margin-right: 4px;"></span> Pending ({{ status_donut.pend_pct }}%)</span>
                       <strong>{{ stats.pending_bookings }}</strong>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 4px;"></span> Cancelled</span>
+                      <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #dc2626; margin-right: 4px;"></span> Cancelled ({{ status_donut.canc_pct }}%)</span>
                       <strong>{{ stats.cancelled_bookings }}</strong>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- Chart 3: Transportation Preference Breakdown -->
-              <div class="chart-card" style="background: #f8faf8; border: 1px solid #e1ebe2; border-radius: 10px; padding: 18px;">
+              <!-- Chart 3: Live Transportation Mode Share -->
+              <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                  <span style="font-size: 11px; font-weight: 800; color: #526657; text-transform: uppercase;">TRANSPORTATION PREFERENCES</span>
-                  <span style="font-size: 10px; color: #226b38; font-weight: 700;">Multi-Modal</span>
+                  <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase;">LIVE TRANSPORT SHARE</span>
+                  <span style="font-size: 10px; color: #ea580c; font-weight: 700;">Actual Mix</span>
                 </div>
-                <div style="display: grid; gap: 7px; font-size: 11px;">
-                  <div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
-                      <span>🚗 Private Sedan / SUV</span>
-                      <strong style="color: #1e4526;">42%</strong>
+                <div style="display: grid; gap: 8px; font-size: 11px;">
+                  {% for tr in transport_stats[:4] %}
+                    <div>
+                      <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
+                        <span>{{ tr.mode[:26] }}</span>
+                        <strong style="color: #0f172a;">{{ tr.pct }}% ({{ tr.count }})</strong>
+                      </div>
+                      <div style="height: 5px; background: #e2e8f0; border-radius: 3px; overflow: hidden;">
+                        <div style="height: 100%; width: {{ tr.pct }}%; background: {{ '#ea580c' if loop.first else '#0f172a' }}; border-radius: 3px;"></div>
+                      </div>
                     </div>
-                    <div style="height: 5px; background: #e5ece6; border-radius: 3px; overflow: hidden;">
-                      <div style="height: 100%; width: 42%; background: #256b37; border-radius: 3px;"></div>
-                    </div>
-                  </div>
-                  <div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
-                      <span>✈️ Flight Express</span>
-                      <strong style="color: #c27803;">26%</strong>
-                    </div>
-                    <div style="height: 5px; background: #e5ece6; border-radius: 3px; overflow: hidden;">
-                      <div style="height: 100%; width: 26%; background: #f59e0b; border-radius: 3px;"></div>
-                    </div>
-                  </div>
-                  <div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
-                      <span>🚆 Vande Bharat Rail</span>
-                      <strong style="color: #1f5068;">18%</strong>
-                    </div>
-                    <div style="height: 5px; background: #e5ece6; border-radius: 3px; overflow: hidden;">
-                      <div style="height: 100%; width: 18%; background: #0284c7; border-radius: 3px;"></div>
-                    </div>
-                  </div>
-                  <div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 2px;">
-                      <span>🚶 Skipped / Self-Arranged</span>
-                      <strong style="color: #5b6e60;">14%</strong>
-                    </div>
-                    <div style="height: 5px; background: #e5ece6; border-radius: 3px; overflow: hidden;">
-                      <div style="height: 100%; width: 14%; background: #64748b; border-radius: 3px;"></div>
-                    </div>
-                  </div>
+                  {% else %}
+                    <p class="empty-note">Transport breakdown populates from bookings.</p>
+                  {% endfor %}
                 </div>
               </div>
-
             </div>
 
             <!-- Lower Analytics Row: Top Package Capacity Utilization & Partner Share -->
@@ -842,7 +968,8 @@
 
             <form method="post" action="{{ url_for('request_withdrawal') }}" class="stack-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="instant" value="1">
+              <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
+              <input type="hidden" name="instant" value="{{ '1' if allow_instant_payout else '0' }}">
 
               <label style="font-size: 12px; font-weight: 700; margin-bottom: 4px; display: block;">Amount to Transfer (₹)
                 <input name="amount" type="number" step="0.01" min="1" max="{{ '%.2f'|format(available_balance / 100) }}" value="{{ '%.2f'|format(available_balance / 100) if available_balance > 0 else '0.00' }}" required style="font-size: 16px; font-weight: 800; color: #047857;">
@@ -1161,29 +1288,31 @@
           </div>
 
           <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px;" class="analytics-charts-grid">
-            <!-- Histogram -->
-            <div class="chart-card" style="background: #f8faf8; border: 1px solid #e1ebe2; border-radius: 10px; padding: 18px;">
-              <span style="font-size: 11px; font-weight: 800; color: #526657; text-transform: uppercase; display: block; margin-bottom: 10px;">REVENUE TRAJECTORY</span>
+            <!-- Monthly Revenue Histogram -->
+            <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
+              <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; display: block; margin-bottom: 10px;">MONTHLY REVENUE TRAJECTORY</span>
               <div style="height: 120px;">
                 <svg viewBox="0 0 320 100" style="width: 100%; height: 100%;">
-                  <polygon points="10,85 55,70 110,60 165,75 220,40 275,30 310,20 310,95 10,95" fill="#2d6a4f22"/>
-                  <polyline points="10,85 55,70 110,60 165,75 220,40 275,30 310,20" fill="none" stroke="#255938" stroke-width="3"/>
-                  <circle cx="310" cy="20" r="5" fill="#f59e0b" stroke="#fff" stroke-width="2"/>
+                  <polygon points="{{ monthly_polygon }}" fill="#ea580c22"/>
+                  <polyline points="{{ monthly_polyline }}" fill="none" stroke="#0f172a" stroke-width="3"/>
+                  {% for pt in monthly_revenue_points %}
+                    <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 5 if loop.last else 3.5 }}" fill="{{ '#ea580c' if loop.last else '#0f172a' }}" stroke="#fff" stroke-width="1.5"/>
+                  {% endfor %}
                 </svg>
               </div>
-              <div style="font-size: 11px; color: #234830; font-weight: 700; margin-top: 6px;">Total Volume: {{ (stats.revenue / 100)|inr }}</div>
+              <div style="font-size: 11px; color: #0f172a; font-weight: 700; margin-top: 6px;">Gross Volume: {{ (stats.revenue / 100)|inr }}</div>
             </div>
 
-            <!-- Donut -->
-            <div class="chart-card" style="background: #f8faf8; border: 1px solid #e1ebe2; border-radius: 10px; padding: 18px;">
-              <span style="font-size: 11px; font-weight: 800; color: #526657; text-transform: uppercase; display: block; margin-bottom: 10px;">RESERVATIONS RATIO</span>
+            <!-- Live Donut -->
+            <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
+              <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; display: block; margin-bottom: 10px;">RESERVATIONS RATIO</span>
               <div style="display: flex; align-items: center; gap: 12px;">
                 <div style="position: relative; width: 90px; height: 90px; flex-shrink: 0;">
                   <svg viewBox="0 0 42 42" style="width: 100%; height: 100%; transform: rotate(-90deg);">
-                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#e5ece6" stroke-width="6"/>
-                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#256b37" stroke-width="6" stroke-dasharray="70 30" stroke-dashoffset="0"/>
-                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#f59e0b" stroke-width="6" stroke-dasharray="20 80" stroke-dashoffset="-70"/>
-                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#ef4444" stroke-width="6" stroke-dasharray="10 90" stroke-dashoffset="-90"/>
+                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#e2e8f0" stroke-width="6"/>
+                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#16a34a" stroke-width="6" stroke-dasharray="{{ status_donut.conf_pct }} {{ 100 - status_donut.conf_pct }}" stroke-dashoffset="0"/>
+                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#ea580c" stroke-width="6" stroke-dasharray="{{ status_donut.pend_pct }} {{ 100 - status_donut.pend_pct }}" stroke-dashoffset="{{ status_donut.pend_offset }}"/>
+                    <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#dc2626" stroke-width="6" stroke-dasharray="{{ status_donut.canc_pct }} {{ 100 - status_donut.canc_pct }}" stroke-dashoffset="{{ status_donut.canc_offset }}"/>
                   </svg>
                   <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800;">
                     {{ stats.bookings }}
@@ -1197,14 +1326,18 @@
               </div>
             </div>
 
-            <!-- Transport Proportions -->
-            <div class="chart-card" style="background: #f8faf8; border: 1px solid #e1ebe2; border-radius: 10px; padding: 18px;">
-              <span style="font-size: 11px; font-weight: 800; color: #526657; text-transform: uppercase; display: block; margin-bottom: 10px;">TRANSPORT PREFERENCE</span>
+            <!-- Live L1-L4 Commission Distribution -->
+            <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
+              <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; display: block; margin-bottom: 10px;">OWNER &amp; L1–L4 COMMISSION SHARE</span>
               <div style="display: grid; gap: 6px; font-size: 11px;">
-                <div>🚗 Sedan / SUV: <strong>42%</strong></div>
-                <div>✈️ Flight Express: <strong>26%</strong></div>
-                <div>🚆 Rail Chair Car: <strong>18%</strong></div>
-                <div>🚶 Self / Skipped: <strong>14%</strong></div>
+                {% for row in l1_l4_commission_stats %}
+                  <div style="display: flex; justify-content: space-between; border-bottom: 1px dashed #e2e8f0; padding-bottom: 3px;">
+                    <span>{{ 'Platform Owner (10%)' if row.tier == 0 else ('Level ' ~ row.tier ~ ' Partners') }} ({{ row.entries_count }})</span>
+                    <strong style="color: #0f172a;">{{ (row.net_paise / 100)|inr }}</strong>
+                  </div>
+                {% else %}
+                  <p class="empty-note">Settled commissions will summarize here.</p>
+                {% endfor %}
               </div>
             </div>
           </div>
@@ -1404,6 +1537,7 @@
               {% if g.user.role != 'admin' and package.available > 0 %}
                 <form method="post" action="{{ url_for('create_booking') }}" class="book-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
                   <input type="hidden" name="package_id" value="{{ package.id }}">
                   <label class="sr-only" for="date-{{ package.id }}">Travel date</label>
                   <input id="date-{{ package.id }}" name="travel_date" type="date" min="{{ today }}" aria-label="Travel date" required>
@@ -1456,6 +1590,7 @@
 
         <form method="post" action="{{ url_for('create_booking') }}" style="display: grid; gap: 16px; padding: 22px 28px;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
           <input type="hidden" name="agent_code" value="{{ my_agent.code }}">
           <input type="hidden" name="return_to" value="{{ url_for('dashboard', view='bookings') }}">
 
@@ -1553,18 +1688,67 @@
       </section>
 
       <section class="panel table-panel">
-        <div class="panel-heading">
+        <div class="panel-heading" style="flex-wrap: wrap; gap: 12px;">
           <div>
-            <span class="eyebrow">TRAVEL LEDGER · PERMANENT ARCHIVE (ALL TIME)</span>
-            <h2>{{ bookings|length }} {{ 'Booking' if bookings|length == 1 else 'Bookings' }}</h2>
+            <span class="eyebrow">TRAVEL LEDGER · {{ period_label|upper if period_label else 'PERMANENT ARCHIVE' }}</span>
+            <h2>{{ bookings_total_count if g.user.role == 'admin' else bookings|length }} {{ 'Booking' if (bookings_total_count if g.user.role == 'admin' else bookings|length) == 1 else 'Bookings' }}</h2>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <a class="mini-action" href="{{ url_for('dashboard', view='bookings', period='all') }}" style="{% if period == 'all' or not period %}background:#193826;color:#fff;border-color:#193826;{% endif %}text-decoration:none;">All Time</a>
-            <a class="mini-action" href="{{ url_for('dashboard', view='bookings', period='30d') }}" style="{% if period == '30d' %}background:#193826;color:#fff;border-color:#193826;{% endif %}text-decoration:none;">Last 30 Days (1 Mo)</a>
-            <a class="mini-action" href="{{ url_for('dashboard', view='bookings', period='90d') }}" style="{% if period == '90d' %}background:#193826;color:#fff;border-color:#193826;{% endif %}text-decoration:none;">Last 90 Days</a>
-            <input class="table-search" type="search" placeholder="Filter by name, ref, destination…" data-table-search>
-          </div>
+          {% if g.user.role == 'admin' %}
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              {% if has_permission('reports') %}
+                <a class="mini-action" href="{{ url_for('export_admin_report', report='bookings', fmt='xlsx', period=period, start_date=start_date, end_date=end_date, rq=bq) }}">⬇ Excel (.xlsx)</a>
+                <a class="mini-action" href="{{ url_for('export_admin_report', report='bookings', fmt='pdf', period=period, start_date=start_date, end_date=end_date, rq=bq) }}">⬇ PDF</a>
+              {% endif %}
+            </div>
+          {% else %}
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <a class="mini-action" href="{{ url_for('dashboard', view='bookings', period='all') }}" style="{% if period == 'all' or not period %}background:#193826;color:#fff;border-color:#193826;{% endif %}text-decoration:none;">All Time</a>
+              <a class="mini-action" href="{{ url_for('dashboard', view='bookings', period='30d') }}" style="{% if period == '30d' %}background:#193826;color:#fff;border-color:#193826;{% endif %}text-decoration:none;">Last 30 Days (1 Mo)</a>
+              <a class="mini-action" href="{{ url_for('dashboard', view='bookings', period='90d') }}" style="{% if period == '90d' %}background:#193826;color:#fff;border-color:#193826;{% endif %}text-decoration:none;">Last 90 Days</a>
+              <input class="table-search" type="search" placeholder="Filter by name, ref, destination…" data-table-search>
+            </div>
+          {% endif %}
         </div>
+
+        {% if g.user.role == 'admin' %}
+          <form method="get" action="{{ url_for('dashboard') }}" style="padding: 12px 18px; background: #f8fafc; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; align-items: end;">
+            <input type="hidden" name="view" value="bookings">
+            <label style="font-size: 11px; font-weight: 700;">Search (ID / Name / Mobile / Agent)
+              <input name="q" type="search" value="{{ bq or '' }}" placeholder="TE-... or mobile or code" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+            </label>
+            <label style="font-size: 11px; font-weight: 700;">Package
+              <select name="pkg" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+                <option value="">All Packages</option>
+                {% for p in all_packages %}
+                  <option value="{{ p.id }}" {{ 'selected' if b_pkg|int == p.id }}>{{ p.title[:28] }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label style="font-size: 11px; font-weight: 700;">Departure Date
+              <input name="dep_date" type="date" value="{{ b_dep or '' }}" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+            </label>
+            <label style="font-size: 11px; font-weight: 700;">Booking Status
+              <select name="status" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+                <option value="">All Statuses</option>
+                <option value="pending" {{ 'selected' if b_status == 'pending' }}>Pending</option>
+                <option value="confirmed" {{ 'selected' if b_status == 'confirmed' }}>Confirmed</option>
+                <option value="completed" {{ 'selected' if b_status == 'completed' }}>Completed</option>
+                <option value="cancelled" {{ 'selected' if b_status == 'cancelled' }}>Cancelled</option>
+              </select>
+            </label>
+            <label style="font-size: 11px; font-weight: 700;">Payment Status
+              <select name="pay_status" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+                <option value="">All Payments</option>
+                <option value="paid" {{ 'selected' if b_pay == 'paid' }}>Paid</option>
+                <option value="pay_later" {{ 'selected' if b_pay == 'pay_later' }}>Pay Later / Due</option>
+              </select>
+            </label>
+            <div style="display: flex; gap: 6px;">
+              <button type="submit" class="button button-dark" style="min-height: 34px; padding: 0 12px;">Filter</button>
+              <a href="{{ url_for('dashboard', view='bookings') }}" class="mini-action" style="height: 34px; display: inline-flex; align-items: center;">Reset</a>
+            </div>
+          </form>
+        {% endif %}
         <div class="table-scroll">
           <table>
             <thead>
@@ -1620,7 +1804,10 @@
                   </td>
                   <td><span class="status-badge status-{{ booking.status }}">{{ booking.status|title }}</span></td>
                   <td class="action-cell">
-                    <!-- Soft-Copy Travel Voucher Report Button -->
+                    <!-- Soft-Copy Travel Voucher & Admin Consolidated Detail Button -->
+                    {% if g.user.role == 'admin' %}
+                      <a href="{{ url_for('dashboard', view='booking_detail', id=booking.id) }}" class="mini-action" style="background:#0f172a; color:#fff; border-color:#0f172a; text-decoration:none; margin-right:4px;">Details ↗</a>
+                    {% endif %}
                     <a href="{{ url_for('booking_voucher', reference=booking.reference) }}" target="_blank" class="mini-action" style="background:#eef7ee; color:#1b5e20; border-color:#c4e2c7; text-decoration:none; margin-right:4px;" title="View &amp; Print Official Soft-Copy Travel Voucher">Voucher 📄</a>
 
                     {% if booking.status == 'pending' %}
@@ -1693,6 +1880,19 @@
             </tbody>
           </table>
         </div>
+        {% if g.user.role == 'admin' and bookings_total_pages > 1 %}
+          <div class="pager-bar">
+            <span class="muted" style="font-size: 12px;">Page {{ bookings_page }} of {{ bookings_total_pages }} ({{ bookings_total_count }} records)</span>
+            <div style="display: flex; gap: 6px;">
+              {% if bookings_page > 1 %}
+                <a class="mini-action" href="{{ url_for('dashboard', view='bookings', page=bookings_page-1, q=bq, pkg=b_pkg, dep_date=b_dep, status=b_status, pay_status=b_pay, period=period, start_date=start_date, end_date=end_date) }}">&larr; Prev</a>
+              {% endif %}
+              {% if bookings_page < bookings_total_pages %}
+                <a class="mini-action" href="{{ url_for('dashboard', view='bookings', page=bookings_page+1, q=bq, pkg=b_pkg, dep_date=b_dep, status=b_status, pay_status=b_pay, period=period, start_date=start_date, end_date=end_date) }}">Next &rarr;</a>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
       </section>
 
     <!-- =================================================================== -->
@@ -1744,7 +1944,8 @@
             <p class="muted small-copy">Transfer your TravelEasy wallet balance to your bank account via instant NEFT / IMPS with automated UTR confirmation.</p>
             <form method="post" action="{{ url_for('request_withdrawal') }}" class="stack-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="instant" value="1">
+              <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
+              <input type="hidden" name="instant" value="{{ '1' if allow_instant_payout else '0' }}">
               
               <label style="font-weight: 700; font-size: 12.5px;">Amount to Transfer (₹)
                 <input name="amount" type="number" step="0.01" min="1" max="{{ '%.2f'|format(available_balance / 100) }}" value="{{ '%.2f'|format(available_balance / 100) if available_balance > 0 else '0.00' }}" required style="font-size: 16px; font-weight: 800; color: #047857;">
@@ -1793,11 +1994,12 @@
           </div>
         </section>
       {% elif g.user.role == 'admin' %}
-        <section class="panel table-panel">
+        <section class="panel table-panel" style="margin-bottom: 24px;">
           <div class="panel-heading">
             <div>
-              <span class="eyebrow">REVIEW QUEUE</span>
+              <span class="eyebrow">FINANCE APPROVAL QUEUE</span>
               <h2>{{ withdrawals|length }} Payout Requests</h2>
+              <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">All partner withdrawals are reviewed against locked atomic ledger balances with UTR &amp; audit tracking.</p>
             </div>
           </div>
           <div class="table-scroll">
@@ -1805,6 +2007,7 @@
               <thead>
                 <tr>
                   <th>TRAVEL PARTNER</th>
+                  <th>BANK DETAILS</th>
                   <th>REFERENCE</th>
                   <th>AMOUNT</th>
                   <th>REQUESTED DATE</th>
@@ -1819,32 +2022,82 @@
                       <strong>{{ item.agent_name }}</strong>
                       <span class="cell-sub">{{ item.code }}</span>
                     </td>
-                    <td>#{{ item.id }}</td>
+                    <td>
+                      <small>{{ item.bank_name or 'Bank' }}</small><br>
+                      <small style="color: #64748b; font-family: monospace;">{{ ('••••' ~ item.bank_account_number[-4:]) if item.bank_account_number and item.bank_account_number|length >= 4 else (item.bank_account_number or '—') }} · {{ item.bank_ifsc or '—' }}</small>
+                    </td>
+                    <td>
+                      #{{ item.id }}<br>
+                      <small style="color: #64748b; font-family: monospace;">{{ item.payout_reference or '—' }}</small>
+                    </td>
                     <td><strong>{{ (item.amount_paise / 100)|inr }}</strong></td>
                     <td>{{ item.created_at }}</td>
                     <td><span class="status-badge status-{{ item.status }}">{{ item.status|title }}</span></td>
                     <td class="action-cell">
                       {% if item.status in ('pending','approved') %}
-                        <form method="post" action="{{ url_for('review_withdrawal', withdrawal_id=item.id) }}" class="inline-actions">
+                        <form method="post" action="{{ url_for('review_withdrawal', withdrawal_id=item.id) }}" enctype="multipart/form-data" class="inline-actions" style="flex-wrap: wrap; gap: 6px;">
                           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                           {% if item.status == 'pending' %}
                             <button name="action" value="approve" class="mini-action">Approve ✓</button>
                             <button name="action" value="reject" class="mini-action danger-action">Reject ✕</button>
                           {% else %}
+                            <input type="text" name="payout_reference" placeholder="UTR / Ref (optional)" style="height: 28px; font-size: 11px; padding: 2px 8px; width: 120px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <input type="file" name="proof_file" accept=".png,.jpg,.jpeg,.pdf" title="Attach Payment Proof (PNG/JPG/PDF)" style="font-size: 10px; width: 145px;">
                             <button name="action" value="complete" class="mini-action">Record Settlement ↗</button>
                           {% endif %}
                         </form>
                       {% else %}
-                        <span class="cell-sub">Settled</span>
+                        <span class="cell-sub">{{ item.settlement_notes or 'Settled' }}</span>
                       {% endif %}
+                      <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px;">
+                        <a href="{{ url_for('download_withdrawal_statement', withdrawal_id=item.id) }}" class="mini-action" style="text-decoration:none;">Statement PDF</a>
+                        {% if item.proof_filename %}
+                          <a href="{{ url_for('download_withdrawal_proof', withdrawal_id=item.id) }}" class="mini-action" style="text-decoration:none; background:#eef7ee; color:#166534;">Proof ⬇</a>
+                        {% endif %}
+                      </div>
                     </td>
                   </tr>
                 {% else %}
-                  <tr><td colspan="6" class="empty-cell">The payout queue is clear. All caught up.</td></tr>
+                  <tr><td colspan="7" class="empty-cell">The payout queue is clear. All caught up.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
+        </section>
+
+        <!-- Audited Manual Wallet Adjustment Form -->
+        <section class="panel form-panel" style="border-left: 4px solid #095ec2;">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow" style="color: #095ec2;">FINANCE LEDGER OVERRIDE</span>
+              <h2>Manual Wallet Adjustment (Audited Credit / Debit)</h2>
+              <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">Apply audited bonus credits or debit clawbacks directly to a partner's wallet. Every adjustment records before/after balance and IP in Audit Logs.</p>
+            </div>
+          </div>
+          <form method="post" action="{{ url_for('adjust_agent_wallet') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label style="font-size: 12px; font-weight: 700;">Partner Account
+              <select name="agent_id" required style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 10px;">
+                <option value="">Select partner…</option>
+                {% for ag in all_agents_directory %}
+                  <option value="{{ ag.id }}">{{ ag.name }} ({{ ag.code }} · {{ (ag.wallet_balance_paise / 100)|inr }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">Adjustment Type
+              <select name="direction" required style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 10px;">
+                <option value="credit">+ Credit Bonus / Correction</option>
+                <option value="debit">- Debit Clawback / Recovery</option>
+              </select>
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">Amount (₹)
+              <input name="amount" type="number" step="0.01" min="1" required placeholder="e.g. 500.00" style="height: 38px;">
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">Audit Reason (Required)
+              <input name="notes" type="text" minlength="5" maxlength="240" required placeholder="e.g. Promotional tier bonus Q4" style="height: 38px;">
+            </label>
+            <button type="submit" class="button button-dark" style="height: 38px;">Apply Adjustment ↗</button>
+          </form>
         </section>
       {% endif %}
 
@@ -1969,7 +2222,7 @@
                           ✓ Approve &amp; Generate Code
                         </button>
                       </form>
-                      <form method="post" action="{{ url_for('reject_partner', agent_id=p.id) }}?from=applications" style="margin: 0;" onsubmit="return confirm('Are you sure you want to reject {{ p.name }}?');">
+                      <form method="post" action="{{ url_for('reject_partner', agent_id=p.id) }}?from=applications" style="margin: 0;" onsubmit="return confirm('Are you sure you want to reject this partner application?');">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="button" style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; padding: 5px 12px; border-radius: 9999px; font-weight: 600; font-size: 11px; cursor: pointer; width: 100%;">
                           ✗ Reject Application
@@ -1996,9 +2249,9 @@
       <section class="panel table-panel">
         <div class="panel-heading" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div>
-            <span class="eyebrow" style="color: #047857;">APPROVED &amp; ACTIVE ROSTER</span>
-            <h2>Accredited Partner Directory ({{ hierarchy_agents|length }} Agents)</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">Classified by their referral codes. Each partner earns flat 10% direct cut + cascading overrides.</p>
+            <span class="eyebrow" style="color: #047857;">APPROVED &amp; MANAGED ROSTER</span>
+            <h2>Partner Directory ({{ hierarchy_agents|length }} Agents)</h2>
+            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">Classified by their referral codes. Suspend, reactivate, or reset credentials safely with full audit logging.</p>
           </div>
           <a href="{{ url_for('dashboard', view='agents') }}" class="button button-small" style="background: #f1f5f9; color: #1e293b; border-radius: 9999px; font-weight: 700;">
             Full Hierarchy Tree &rarr;
@@ -2016,6 +2269,7 @@
                 <th>DOWNLINE TEAM</th>
                 <th>COMMISSIONS</th>
                 <th>STATUS</th>
+                <th>LIFECYCLE ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -2050,7 +2304,23 @@
                   <td><strong>{{ a.direct_recruits }}</strong></td>
                   <td><strong>{{ a.total_downline }}</strong></td>
                   <td><strong style="color: #047857;">{{ (a.total_commission_earned / 100)|inr }}</strong></td>
-                  <td><span class="status-badge status-confirmed">Active</span></td>
+                  <td>
+                    <span class="status-badge {{ 'status-confirmed' if a.status == 'active' else 'status-cancelled' }}">{{ a.status|title }}</span>
+                  </td>
+                  <td>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      <form method="post" action="{{ url_for('toggle_partner_status', agent_id=a.id) }}" style="margin:0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="return_view" value="applications">
+                        <button type="submit" class="mini-action {{ 'danger-action' if a.status == 'active' else '' }}">{{ 'Suspend' if a.status == 'active' else 'Activate' }}</button>
+                      </form>
+                      <form method="post" action="{{ url_for('reset_partner_password', agent_id=a.id) }}" style="margin:0;" onsubmit="return confirm('Generate a new one-time password for this partner?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="return_view" value="applications">
+                        <button type="submit" class="mini-action">Reset Password</button>
+                      </form>
+                    </div>
+                  </td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -2139,33 +2409,101 @@
       </section>
 
       <!-- 2. ACTIVE AGENCY TREE & MATERIALIZED PATH HIERARCHY -->
-      <section class="panel table-panel">
-        <div class="panel-heading">
+      <section class="panel" style="padding: 18px; margin-bottom: 20px;">
+        <div class="panel-heading" style="margin-bottom: 12px;">
           <div>
-            <span class="eyebrow">INFINITE BRANCHING AGENCY TREE</span>
-            <h2>Active Travel Agency Hierarchy ({{ hierarchy_agents|length }} Partners)</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">Materialized paths (e.g. /1/2/4/) enable O(1) ancestor lookup, multi-tier downline queries, and infinite depth branching.</p>
+            <span class="eyebrow">VISUAL L1–L4+ HIERARCHY EXPLORER</span>
+            <h2>Parent &amp; Downline Network Tree</h2>
+          </div>
+          <span class="level-badge">{{ agent_tree_nodes|length }} Nodes</span>
+        </div>
+        <div style="max-height: 260px; overflow: auto; padding-right: 4px;">
+          {% for node in agent_tree_nodes[:40] %}
+            <div class="tree-node" style="margin-left: {{ [node.tree_indent * 22, 110]|min }}px; border-left: 3px solid {{ '#ea580c' if node.depth == 1 else ('#0f172a' if node.depth == 2 else '#059669') }};">
+              <div>
+                <strong>{{ node.name }}</strong>
+                <code style="background:#eef2ff; color:#3730a3; padding:2px 6px; border-radius:4px; font-size:11px; margin-left:4px;">{{ node.code }}</code>
+                <small class="muted" style="margin-left: 6px;">L{{ node.depth }} · {{ node.booking_count }} bookings · {{ (node.sales_volume_paise / 100)|inr }} sales</small>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span class="status-badge {{ 'status-confirmed' if node.kyc_status == 'verified' else 'status-pending' }}">KYC: {{ node.kyc_status|title }}</span>
+                <a href="{{ url_for('dashboard', view='agent_detail', id=node.id) }}" class="mini-action" style="text-decoration:none;">Open Profile ↗</a>
+              </div>
+            </div>
+          {% else %}
+            <p class="empty-note">No active partner hierarchy yet.</p>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-heading" style="flex-wrap: wrap; gap: 10px;">
+          <div>
+            <span class="eyebrow">PERFORMANCE RANKING &amp; DIRECTORY</span>
+            <h2>Travel Agency Directory ({{ filtered_hierarchy_agents|length }} Shown / {{ hierarchy_agents|length }} Total)</h2>
           </div>
         </div>
+        <form method="get" action="{{ url_for('dashboard') }}" style="padding: 12px 18px; background: #f8fafc; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; align-items: end;">
+          <input type="hidden" name="view" value="agents">
+          <label style="font-size: 11px; font-weight: 700;">Search Agent / Code
+            <input name="ag_q" type="search" value="{{ ag_q or '' }}" placeholder="Name, email or TE-..." style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+          </label>
+          <label style="font-size: 11px; font-weight: 700;">Hierarchy Level
+            <select name="ag_level" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+              <option value="">All Levels</option>
+              <option value="1" {{ 'selected' if ag_level == '1' }}>Level 1</option>
+              <option value="2" {{ 'selected' if ag_level == '2' }}>Level 2</option>
+              <option value="3" {{ 'selected' if ag_level == '3' }}>Level 3</option>
+              <option value="4" {{ 'selected' if ag_level == '4' }}>Level 4+</option>
+            </select>
+          </label>
+          <label style="font-size: 11px; font-weight: 700;">Account Status
+            <select name="ag_status" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+              <option value="">Active &amp; Suspended</option>
+              <option value="active" {{ 'selected' if ag_status == 'active' }}>Active Only</option>
+              <option value="suspended" {{ 'selected' if ag_status == 'suspended' }}>Suspended</option>
+            </select>
+          </label>
+          <label style="font-size: 11px; font-weight: 700;">KYC Status
+            <select name="ag_kyc" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+              <option value="">All KYC</option>
+              <option value="verified" {{ 'selected' if ag_kyc == 'verified' }}>Verified</option>
+              <option value="pending" {{ 'selected' if ag_kyc == 'pending' }}>Pending KYC</option>
+              <option value="rejected" {{ 'selected' if ag_kyc == 'rejected' }}>Rejected</option>
+            </select>
+          </label>
+          <label style="font-size: 11px; font-weight: 700;">Rank By
+            <select name="ag_sort" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+              <option value="depth" {{ 'selected' if ag_sort == 'depth' }}>Hierarchy Tier</option>
+              <option value="revenue" {{ 'selected' if ag_sort == 'revenue' }}>Top Sales Volume</option>
+              <option value="commissions" {{ 'selected' if ag_sort == 'commissions' }}>Top Commissions</option>
+              <option value="bookings" {{ 'selected' if ag_sort == 'bookings' }}>Most Bookings</option>
+            </select>
+          </label>
+          <div style="display: flex; gap: 6px;">
+            <button type="submit" class="button button-dark" style="min-height: 34px; padding: 0 12px;">Apply</button>
+            <a href="{{ url_for('dashboard', view='agents') }}" class="mini-action" style="height: 34px; display: inline-flex; align-items: center;">Reset</a>
+          </div>
+        </form>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>PARTNER NAME</th>
-                <th>UNIQUE REFERRAL CODE</th>
-                <th>HIERARCHY TIER</th>
-                <th>MATERIALIZED PATH</th>
-                <th>IMMEDIATE SUPERIOR</th>
-                <th>DIRECT RECRUITS</th>
-                <th>TOTAL DOWNLINE</th>
-                <th>LIFETIME COMMISSIONS</th>
+                <th>REFERRAL CODE</th>
+                <th>TIER / PATH</th>
+                <th>SUPERIOR</th>
+                <th>SALES / BOOKINGS</th>
+                <th>COMMISSIONS</th>
+                <th>KYC &amp; STATUS</th>
+                <th>CONTROLS &amp; PROFILE</th>
               </tr>
             </thead>
             <tbody>
-              {% for a in hierarchy_agents %}
+              {% for a in filtered_hierarchy_agents %}
                 <tr>
                   <td>
-                    <strong>{{ a.name }}</strong><br>
+                    <a href="{{ url_for('dashboard', view='agent_detail', id=a.id) }}" style="color:#0f172a; font-weight:800; text-decoration:underline;">{{ a.name }}</a><br>
                     <small style="color: #64748b;">{{ a.email }}</small>
                   </td>
                   <td>
@@ -2176,30 +2514,50 @@
                     </span>
                   </td>
                   <td>
-                    <span class="level-badge" style="background: {{ info.badge_bg }}; color: {{ info.badge_color }};">
-                      TIER {{ a.depth }}
-                    </span>
-                  </td>
-                  <td>
-                    <small style="font-family: monospace; background: #f8fafc; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">{{ a.path }}</small>
+                    <span class="level-badge" style="background: {{ info.badge_bg }}; color: {{ info.badge_color }};">TIER {{ a.depth }}</span><br>
+                    <small style="font-family: monospace; color:#64748b;">{{ a.path }} ({{ a.direct_recruits }}/{{ a.total_downline }})</small>
                   </td>
                   <td>
                     {% if a.parent_code %}
-                      <span style="font-size: 13px; font-weight: 600;">{{ a.parent_name }}</span><br>
+                      <span style="font-size: 12.5px; font-weight: 600;">{{ a.parent_name }}</span><br>
                       <small style="color: #64748b;">({{ a.parent_code }})</small>
                     {% else %}
-                      <em style="color: #095ec2; font-weight: 600; font-size: 12.5px;">Platform Owner Root</em>
+                      <em style="color: #095ec2; font-weight: 600; font-size: 12px;">Platform Root</em>
                     {% endif %}
                   </td>
-                  <td><strong>{{ a.direct_recruits }}</strong></td>
-                  <td><strong>{{ a.total_downline }}</strong></td>
                   <td>
-                    <strong style="color: #047857;">{{ (a.total_commission_earned / 100)|inr }}</strong>
+                    <strong>{{ (a.sales_volume_paise / 100)|inr }}</strong><br>
+                    <small class="muted">{{ a.booking_count }} bookings</small>
+                  </td>
+                  <td>
+                    <strong style="color: #047857;">{{ (a.total_commission_earned / 100)|inr }}</strong><br>
+                    <small class="muted">Wallet: {{ (a.wallet_balance_paise / 100)|inr }}</small>
+                  </td>
+                  <td>
+                    <span class="status-badge {{ 'status-confirmed' if a.status == 'active' else 'status-cancelled' }}">{{ a.status|title }}</span><br>
+                    <span class="status-badge {{ 'status-confirmed' if a.kyc_status == 'verified' else 'status-pending' }}" style="margin-top:4px;">KYC: {{ a.kyc_status|title }}</span>
+                  </td>
+                  <td>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      <a href="{{ url_for('dashboard', view='agent_detail', id=a.id) }}" class="mini-action" style="background:#0f172a;color:#fff;border-color:#0f172a;text-decoration:none;">Profile &amp; Stmt ↗</a>
+                      {% if has_permission('agent_manage') %}
+                        <form method="post" action="{{ url_for('toggle_partner_status', agent_id=a.id) }}" style="margin:0;">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <input type="hidden" name="return_view" value="agents">
+                          <button type="submit" class="mini-action {{ 'danger-action' if a.status == 'active' else '' }}">{{ 'Suspend' if a.status == 'active' else 'Activate' }}</button>
+                        </form>
+                        <form method="post" action="{{ url_for('reset_partner_password', agent_id=a.id) }}" style="margin:0;" onsubmit="return confirm('Generate a new one-time password for this partner?');">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <input type="hidden" name="return_view" value="agents">
+                          <button type="submit" class="mini-action">Reset PW</button>
+                        </form>
+                      {% endif %}
+                    </div>
                   </td>
                 </tr>
               {% else %}
                 <tr>
-                  <td colspan="8" class="empty-cell">No active partners found.</td>
+                  <td colspan="8" class="empty-cell">No partners match the selected filters.</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -2208,42 +2566,99 @@
       </section>
 
     <!-- =================================================================== -->
-    <!-- VIEW: COMMISSIONS -->
-    <!-- =================================================================== -->
-    <!-- =================================================================== -->
     <!-- VIEW: COMMISSIONS & BALANCED DOUBLE-ENTRY LEDGER -->
     <!-- =================================================================== -->
     {% elif view == 'commissions' %}
       <section class="page-heading">
         <div>
           <span class="eyebrow">BALANCED DOUBLE-ENTRY LEDGER ENGINE</span>
-          <h1>Commission Architecture &amp; <em>Financial Ledger.</em></h1>
-          <p class="muted">Guaranteed flat 10% Owner cut, flat 10% Booking Agent cut, cascading overrides up to depth 4, and hard limit at Level 5.</p>
+          <h1>Commission Architecture &amp; <em>Rule Matrix.</em></h1>
+          <p class="muted">Live centralized rates read by the double-entry settlement engine. Historical settled transactions retain their immutable rule snapshot.</p>
         </div>
       </section>
 
-      <!-- Commission Rules Breakdown Cards -->
-      <section class="content-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px;">
+      <!-- Commission Rules Breakdown Cards (Live from Commission Rule Matrix) -->
+      <section class="content-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px;">
         <div class="panel" style="border-top: 4px solid #095ec2;">
           <span class="eyebrow" style="color: #095ec2;">GUARANTEED FLAT CUT</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Platform Owner: 10%</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Guaranteed flat ten percent cut of every completed booking credited to the Platform Owner Commission liability account, regardless of booking depth.</p>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">Platform Owner: {{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}%</h3>
+          <p style="font-size: 13px; color: #64748b; margin: 0;">Guaranteed flat platform owner commission credited to the Owner liability ledger account.</p>
         </div>
         <div class="panel" style="border-top: 4px solid #059669;">
           <span class="eyebrow" style="color: #059669;">DIRECT PRODUCER REWARD</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Booking Agent: 10%</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Guaranteed flat ten percent cut credited directly to the booking partner's wallet account, regardless of their position or depth in the hierarchy.</p>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">Booking Agent: {{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}%</h3>
+          <p style="font-size: 13px; color: #64748b; margin: 0;">Credited directly to the booking partner's wallet account regardless of depth tier.</p>
         </div>
         <div class="panel" style="border-top: 4px solid #f5a623;">
           <span class="eyebrow" style="color: #d97706;">CASCADING OVERRIDES</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Levels 1 to 4: 2% · 3% · 4%</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Ancestors receive configured percentage shares based on distance from the booking: Distance 1 = 2%, Distance 2 = 3%, Distance 3 = 4%.</p>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">D1 {{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}% · D2 {{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}% · D3 {{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}%</h3>
+          <p style="font-size: 13px; color: #64748b; margin: 0;">Upline overrides by distance from booking agent: Parent (Dist 1), Grandparent (Dist 2), Apex (Dist 3).</p>
         </div>
         <div class="panel" style="border-top: 4px solid #dc2626;">
           <span class="eyebrow" style="color: #dc2626;">DEPTH BOUNDARY CONSTRAINT</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Level 5 Hard Limit: 0% Overrides</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Enforces a hard limit at level five; beyond depth four, all intermediate overrides drop to zero, ensuring only Owner (10%) and Booking Agent (10%) receive cuts.</p>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">Max Override Depth: {{ global_commission_rule.max_override_depth }}</h3>
+          <p style="font-size: 13px; color: #64748b; margin: 0;">Beyond depth {{ global_commission_rule.max_override_depth }} (at Level 5+), intermediate overrides drop to 0%.</p>
         </div>
+      </section>
+
+      <!-- Commission Rule Matrix Configuration Editor -->
+      <section class="panel form-panel" style="margin-bottom: 24px; border-left: 4px solid #059669;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow" style="color: #059669;">CENTRAL COMMISSION RULE MATRIX</span>
+            <h2>Configure Global Default or Package Override</h2>
+            <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">Changes apply cleanly to future settlements; existing bookings stay locked to their recorded <code>rule_snapshot_json</code>.</p>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('update_commission_rule_matrix') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label style="font-size: 12px; font-weight: 700;">Rule Scope
+            <select name="package_id" style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px;">
+              <option value="">Global Default Rule</option>
+              {% for pkg in all_packages %}
+                <option value="{{ pkg.id }}">Override: {{ pkg.title }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Owner Cut (%)
+            <input name="owner_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Booking Agent (%)
+            <input name="agent_direct_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Dist 1 Override (%)
+            <input name="dist1_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Dist 2 Override (%)
+            <input name="dist2_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Dist 3 Override (%)
+            <input name="dist3_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Max Override Depth
+            <input name="max_override_depth" type="number" min="0" max="4" value="{{ global_commission_rule.max_override_depth }}" required style="height: 38px;">
+          </label>
+          <button type="submit" class="button button-green" style="height: 38px;">Save Rule Matrix ✓</button>
+        </form>
+
+        {% if package_commission_rules %}
+          <div style="margin-top: 18px; padding-top: 14px; border-top: 1px dashed #cbd5e1;">
+            <strong style="font-size: 12.5px; color: #0f2942;">Active Package Overrides ({{ package_commission_rules|length }})</strong>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px;">
+              {% for pr in package_commission_rules %}
+                <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; font-size: 12px;">
+                  <span><strong>{{ pr.package_title }}</strong> · Owner {{ '%.2g'|format(pr.owner_bps/100) }}% · Agent {{ '%.2g'|format(pr.agent_direct_bps/100) }}% · D1/2/3 {{ '%.2g'|format(pr.dist1_bps/100) }}/{{ '%.2g'|format(pr.dist2_bps/100) }}/{{ '%.2g'|format(pr.dist3_bps/100) }}%</span>
+                  <form method="post" action="{{ url_for('update_commission_rule_matrix') }}" style="margin:0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="package_id" value="{{ pr.package_id }}">
+                    <input type="hidden" name="action" value="remove_override">
+                    <button type="submit" class="mini-action danger-action">Remove</button>
+                  </form>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
       </section>
 
       <!-- Live Double-Entry Ledger Transactions Table -->
@@ -2252,7 +2667,7 @@
           <div>
             <span class="eyebrow">DOUBLE-ENTRY LEDGER AUDIT</span>
             <h2>Atomic Ledger Transactions ({% if ledger_transactions_list %}{{ ledger_transactions_list|length }}{% else %}0{% endif %} Recorded)</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">All transactions are processed inside atomic database transactions guaranteeing exact debit = credit balance.</p>
+            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">All settlements and cancellation reversals are processed atomically guaranteeing exact debit = credit balance.</p>
           </div>
           <span class="badge" style="background: #eef7eb; color: #2d6b3c; padding: 4px 10px; border-radius: 9999px; font-weight: 700; font-size: 12px;">Balanced 100%</span>
         </div>
@@ -2273,12 +2688,22 @@
               {% for tx in ledger_transactions_list %}
                 <tr>
                   <td><code>{{ tx.tx_ref }}</code></td>
-                  <td><strong>{{ tx.booking_ref }}</strong></td>
+                  <td>
+                    {% if tx.booking_id %}
+                      <a href="{{ url_for('dashboard', view='booking_detail', id=tx.booking_id) }}" style="font-weight: 800; color: #0f172a; text-decoration: underline;">{{ tx.booking_ref }} ↗</a>
+                    {% else %}
+                      <strong>{{ tx.booking_ref or '—' }}</strong>
+                    {% endif %}
+                  </td>
                   <td>{{ tx.guest_name or 'Traveller' }}</td>
                   <td><strong>{{ (tx.total_paise / 100)|inr }}</strong></td>
                   <td>{{ tx.entries_count }} entries</td>
                   <td>
-                    <span class="level-badge" style="background: #ecfdf5; color: #047857; font-weight: 700;">Balanced (Dr = Cr)</span>
+                    {% if tx.tx_ref and tx.tx_ref.startswith('TX-REV-') %}
+                      <span class="level-badge" style="background: #fff1f2; color: #be123c; font-weight: 700;">Reversed (Dr = Cr)</span>
+                    {% else %}
+                      <span class="level-badge" style="background: #ecfdf5; color: #047857; font-weight: 700;">Balanced (Dr = Cr)</span>
+                    {% endif %}
                   </td>
                   <td><small>{{ tx.created_at[:16] }}</small></td>
                 </tr>
@@ -2683,17 +3108,25 @@
         </div>
         <div class="table-scroll">
           <table>
-            <thead><tr><th>ACTIVITY</th><th>ACTOR</th><th>RECORD</th><th>TIMESTAMP</th></tr></thead>
+            <thead><tr><th>ACTIVITY</th><th>ACTOR</th><th>RECORD</th><th>STATE CHANGE</th><th>IP</th><th>TIMESTAMP</th></tr></thead>
             <tbody>
               {% for log in logs %}
                 <tr>
                   <td><strong>{{ log.action }}</strong></td>
                   <td>{{ log.actor or 'System' }}</td>
                   <td><span class="cell-sub">{{ log.record_type }} · #{{ log.record_id }}</span></td>
+                  <td>
+                    {% if log.previous_value or log.new_value %}
+                      <small style="font-family: monospace; color: #475569;">{{ log.previous_value or '—' }} &rarr; <strong>{{ log.new_value or '—' }}</strong></small>
+                    {% else %}
+                      <small style="color: #94a3b8;">—</small>
+                    {% endif %}
+                  </td>
+                  <td><small style="font-family: monospace; color: #64748b;">{{ log.ip_address or '—' }}</small></td>
                   <td>{{ log.created_at }}</td>
                 </tr>
               {% else %}
-                <tr><td colspan="4" class="empty-cell">No activity recorded yet.</td></tr>
+                <tr><td colspan="6" class="empty-cell">No activity recorded yet.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -2701,33 +3134,734 @@
       </section>
 
     <!-- =================================================================== -->
+    <!-- VIEW: DEPARTURES & SEAT HOLDS INVENTORY -->
+    <!-- =================================================================== -->
+    {% elif view == 'departures' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">DATE-WISE INVENTORY &amp; SEAT HOLD CONTROL</span>
+          <h1>Calendar Departures <em>&amp; Seat Holds.</em></h1>
+          <p class="muted">Enforce per-departure seat limits, monitor confirmed vs pending holds, and reclaim expired unpaid seats.</p>
+        </div>
+        <form method="post" action="{{ url_for('admin_release_holds') }}" style="margin: 0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="button button-green">⏳ Release Expired Holds Now</button>
+        </form>
+      </section>
+
+      <section class="panel form-panel" style="margin-bottom: 24px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">SCHEDULE OR ADJUST DEPARTURE</span>
+            <h2>Add / Update Calendar Departure Slot</h2>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('manage_departure') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label style="font-size: 12px; font-weight: 700;">Package
+            <select name="package_id" required style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px;">
+              {% for p in all_packages %}
+                <option value="{{ p.id }}">{{ p.title }} ({{ p.destination }})</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Departure Date
+            <input name="departure_date" type="date" min="{{ today }}" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Return Date (Optional)
+            <input name="return_date" type="date" min="{{ today }}" style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Seat Capacity
+            <input name="capacity" type="number" min="1" max="5000" value="20" required style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Status
+            <select name="status" style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px;">
+              <option value="open">Open for Booking</option>
+              <option value="closed">Closed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <button type="submit" class="button button-dark" style="height: 38px;">Save Departure Slot ✓</button>
+        </form>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">DEPARTURE LEDGER</span>
+            <h2>{{ departures|length }} Scheduled Departure Dates</h2>
+          </div>
+          <input class="table-search" type="search" placeholder="Search package or date…" data-table-search>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>PACKAGE</th>
+                <th>DEPARTURE DATE</th>
+                <th>RETURN DATE</th>
+                <th>CONFIRMED</th>
+                <th>PENDING HOLD</th>
+                <th>AVAILABLE</th>
+                <th>CAPACITY</th>
+                <th>STATUS</th>
+                <th>QUICK ADJUST</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for dep in departures %}
+                <tr>
+                  <td><strong>{{ dep.package_title }}</strong><br><small class="cell-sub">{{ dep.destination }}</small></td>
+                  <td><code>{{ dep.departure_date }}</code></td>
+                  <td><small>{{ dep.return_date or '—' }}</small></td>
+                  <td><strong style="color: #047857;">{{ dep.confirmed_seats }}</strong></td>
+                  <td><strong style="color: #b45309;">{{ dep.pending_seats }}</strong></td>
+                  <td><strong>{{ dep.available_seats }}</strong></td>
+                  <td>{{ dep.capacity }}</td>
+                  <td><span class="status-badge {{ 'status-confirmed' if dep.status == 'open' else 'status-cancelled' }}">{{ dep.status|title }}</span></td>
+                  <td>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                      <a href="{{ url_for('dashboard', view='departure_manifest', id=dep.id) }}" class="mini-action" style="background:#0f172a; color:#fff; border-color:#0f172a; text-decoration:none;">Manifest 👥</a>
+                      <a href="{{ url_for('export_departure_manifest', departure_id=dep.id, fmt='xlsx') }}" class="mini-action" style="text-decoration:none;">XLSX</a>
+                      <form method="post" action="{{ url_for('manage_departure') }}" style="display: flex; gap: 4px; align-items: center; margin: 0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="package_id" value="{{ dep.package_id }}">
+                        <input type="hidden" name="departure_date" value="{{ dep.departure_date }}">
+                        <input type="hidden" name="return_date" value="{{ dep.return_date or '' }}">
+                        <input name="capacity" type="number" min="{{ dep.confirmed_seats + dep.pending_seats }}" max="5000" value="{{ dep.capacity }}" style="width: 58px; height: 28px; font-size: 12px; padding: 2px 6px;">
+                        <select name="status" style="height: 28px; font-size: 11px;">
+                          <option value="open" {{ 'selected' if dep.status == 'open' }}>Open</option>
+                          <option value="closed" {{ 'selected' if dep.status == 'closed' }}>Closed</option>
+                          <option value="cancelled" {{ 'selected' if dep.status == 'cancelled' }}>Cancelled</option>
+                        </select>
+                        <button type="submit" class="mini-action">Save</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="9" class="empty-cell">No departures scheduled yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: ADMIN TEAM & RBAC SECURITY -->
+    <!-- =================================================================== -->
+    {% elif view == 'security' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">GRANULAR ROLE-BASED ACCESS CONTROL (7 ROLES)</span>
+          <h1>Admin Team <em>&amp; Security Controls.</em></h1>
+          <p class="muted">Create least-privilege staff admin accounts, assign granular permissions, and inspect the RBAC security matrix.</p>
+        </div>
+      </section>
+
+      <section class="panel form-panel" style="margin-bottom: 24px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">PROVISION STAFF ADMIN ACCOUNT</span>
+            <h2>Add Role-Scoped Team Member</h2>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('create_admin_user') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label style="font-size: 12px; font-weight: 700;">Full Name
+            <input name="name" type="text" maxlength="80" required placeholder="e.g. Meera Nair" style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Work Email
+            <input name="email" type="email" maxlength="254" required placeholder="meera@traveleasy.in" style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Temporary Password (min 10 chars)
+            <input name="password" type="password" minlength="10" required placeholder="Strong staff password" style="height: 38px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Assigned Admin Role
+            <select name="admin_role" required style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px;">
+              {% for rkey, rmeta in admin_roles_map.items() %}
+                <option value="{{ rkey }}">{{ rmeta.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button type="submit" class="button button-green" style="height: 38px;">Create Staff Admin ↗</button>
+        </form>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 24px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">ACTIVE STAFF ROSTER</span>
+            <h2>{{ admin_users|length }} Administrator Account(s)</h2>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>ADMIN NAME</th>
+                <th>EMAIL</th>
+                <th>ROLE</th>
+                <th>STATUS</th>
+                <th>ROLE ASSIGNMENT</th>
+                <th>ACCOUNT ACCESS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for adm in admin_users %}
+                <tr>
+                  <td><strong>{{ adm.name }}</strong> {% if adm.id == g.user.id %}<small style="color: #095ec2;">(You)</small>{% endif %}</td>
+                  <td>{{ adm.email }}</td>
+                  <td><span class="level-badge">{{ adm.role_label or adm.admin_role }}</span></td>
+                  <td><span class="status-badge {{ 'status-confirmed' if adm.is_active else 'status-cancelled' }}">{{ 'Active' if adm.is_active else 'Disabled' }}</span></td>
+                  <td>
+                    <form method="post" action="{{ url_for('update_admin_role', user_id=adm.id) }}" style="display: flex; gap: 6px; margin: 0;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <select name="admin_role" style="height: 30px; font-size: 12px; border-radius: 6px;">
+                        {% for rkey, rmeta in admin_roles_map.items() %}
+                          <option value="{{ rkey }}" {{ 'selected' if adm.admin_role == rkey }}>{{ rmeta.label }}</option>
+                        {% endfor %}
+                      </select>
+                      <button type="submit" class="mini-action">Save Role</button>
+                    </form>
+                  </td>
+                  <td>
+                    {% if adm.id != g.user.id %}
+                      <form method="post" action="{{ url_for('toggle_admin_active', user_id=adm.id) }}" style="margin: 0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button type="submit" class="mini-action {{ 'danger-action' if adm.is_active else '' }}">{{ 'Deactivate' if adm.is_active else 'Activate' }}</button>
+                      </form>
+                    {% else %}
+                      <span class="cell-sub">Protected</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">RBAC PERMISSION MATRIX</span>
+            <h2>7 Configured Security Roles</h2>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>ROLE KEY</th><th>LABEL</th><th>PERMISSIONS</th><th>DESCRIPTION</th></tr>
+            </thead>
+            <tbody>
+              {% for rp in roles_permissions_list %}
+                <tr>
+                  <td><code>{{ rp.role_key }}</code></td>
+                  <td><strong>{{ rp.label }}</strong></td>
+                  <td><small style="font-family: monospace;">{{ rp.permissions_json }}</small></td>
+                  <td><small>{{ rp.description }}</small></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: CONSOLIDATED BOOKING DETAIL (PASSENGERS, COMMISSIONS, REFUNDS, TIMELINE) -->
+    <!-- =================================================================== -->
+    {% elif view == 'booking_detail' and g.user.role == 'admin' and booking_detail %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">CONSOLIDATED RESERVATION FILE · #{{ booking_detail.reference }}</span>
+          <h1>Booking <em>{{ booking_detail.reference }}</em></h1>
+          <p class="muted">{{ booking_detail.title }} ({{ booking_detail.destination }}) · {{ booking_detail.travel_date }} &rarr; {{ booking_detail.return_date or booking_detail.travel_date }}</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="{{ url_for('booking_voucher', reference=booking_detail.reference) }}" target="_blank" class="button button-green">Download / Print Voucher 📄</a>
+          <a href="{{ url_for('dashboard', view='bookings') }}" class="button button-dark">&larr; Back to Bookings</a>
+        </div>
+      </section>
+
+      <section class="admin-kpi-grid" style="margin-bottom: 20px;">
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>TRAVELLER / ACCOUNT</span></div>
+          <strong>{{ booking_detail.guest_name or booking_detail.customer_name }}</strong>
+          <div class="admin-kpi-sub"><span>{{ booking_detail.guest_email or booking_detail.customer_email }} · {{ booking_detail.guest_phone or booking_detail.customer_phone or 'No phone' }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>SEATS &amp; TRANSPORT</span></div>
+          <strong>{{ booking_detail.travellers }} Guest(s)</strong>
+          <div class="admin-kpi-sub"><span>{{ booking_detail.transport_mode or 'Standard' }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>PAYMENT &amp; AMOUNT</span></div>
+          <strong>{{ (booking_detail.total_paise / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>{{ booking_detail.payment_method or 'Pay Later' }} · {{ booking_detail.payment_ref or 'Pending' }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>STATUS &amp; PARTNER ATTRIBUTION</span></div>
+          <strong><span class="status-badge status-{{ booking_detail.status }}">{{ booking_detail.status|title }}</span></strong>
+          <div class="admin-kpi-sub"><span>{% if booking_detail.agent_code %}Agent {{ booking_detail.agent_code }} ({{ booking_detail.agent_name }}){% else %}Direct Website Booking{% endif %}</span></div>
+        </article>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">BOOKING-LEVEL COMMISSION BREAKDOWN</span><h2>Double-Entry Ledger Allocations</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>TX REF</th><th>ACCOUNT</th><th>PARTNER</th><th>ENTRY TYPE</th><th>DEBIT</th><th>CREDIT</th><th>DESCRIPTION</th></tr></thead>
+            <tbody>
+              {% for le in booking_ledger_lines %}
+                <tr>
+                  <td><code>{{ le.tx_ref }}</code></td>
+                  <td><code>{{ le.account_code }}</code></td>
+                  <td>{{ (le.agent_name ~ ' (' ~ le.agent_code ~ ')') if le.agent_code else 'Platform' }}</td>
+                  <td>{{ le.entry_type }}</td>
+                  <td>{{ (le.debit_paise / 100)|inr if le.debit_paise else '—' }}</td>
+                  <td><strong>{{ (le.credit_paise / 100)|inr if le.credit_paise else '—' }}</strong></td>
+                  <td>{{ le.description }}</td>
+                </tr>
+              {% else %}
+                <tr><td colspan="7" class="empty-cell">No settled ledger entries yet (unpaid / pending hold).</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if has_permission('booking_cancel') or has_permission('wallet') or has_permission('finance') %}
+        <section class="panel form-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">REFUND HANDLING</span><h2>Refunds Recorded ({{ booking_refunds|length }})</h2></div></div>
+          {% if booking_detail.status == 'cancelled' %}
+            <form method="post" action="{{ url_for('record_booking_refund', booking_id=booking_detail.id) }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label style="font-size: 12px; font-weight: 700;">Refund Amount (INR)
+                <input name="amount" type="number" step="0.01" min="1" max="{{ '%.2f'|format(booking_detail.total_paise / 100) }}" value="{{ '%.2f'|format(booking_detail.total_paise / 100) }}" required style="height: 36px;">
+              </label>
+              <label style="font-size: 12px; font-weight: 700;">Refund Channel
+                <input name="refund_method" type="text" value="Original Payment Mode / Bank Reversal" required style="height: 36px;">
+              </label>
+              <label style="font-size: 12px; font-weight: 700;">Refund Reason
+                <input name="reason" type="text" minlength="5" required placeholder="e.g. Cancelled before cutoff" style="height: 36px;">
+              </label>
+              <button type="submit" class="button button-dark" style="min-height: 36px;">Issue Refund Record</button>
+            </form>
+          {% else %}
+            <p class="muted" style="font-size: 12.5px; margin-bottom: 10px;">Booking must be cancelled first (restoring seats and reversing commissions) before issuing a refund.</p>
+          {% endif %}
+          {% if booking_refunds %}
+            <table><thead><tr><th>REFUND REF</th><th>AMOUNT</th><th>METHOD</th><th>REASON</th><th>PROCESSED BY</th><th>DATE</th></tr></thead>
+            <tbody>
+              {% for rf in booking_refunds %}
+                <tr><td><code>{{ rf.refund_ref }}</code></td><td><strong>{{ (rf.amount_paise/100)|inr }}</strong></td><td>{{ rf.refund_method }}</td><td>{{ rf.reason }}</td><td>{{ rf.processed_by_name or 'Admin' }}</td><td>{{ rf.created_at[:16] }}</td></tr>
+              {% endfor %}
+            </tbody></table>
+          {% endif %}
+        </section>
+      {% endif %}
+
+      <section class="panel table-panel">
+        <div class="panel-heading"><div><span class="eyebrow">COMPLETE ACTIVITY TIMELINE</span><h2>Audit &amp; Email History</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>EVENT</th><th>ACTOR</th><th>DETAILS</th><th>TIMESTAMP</th></tr></thead>
+            <tbody>
+              {% for ev in booking_audit_trail %}
+                <tr><td><strong>{{ ev.action }}</strong></td><td>{{ ev.actor or 'System' }}</td><td><small>{{ ev.previous_value or '—' }} &rarr; {{ ev.new_value or '—' }}</small></td><td>{{ ev.created_at[:16] }}</td></tr>
+              {% endfor %}
+              {% for em in booking_emails %}
+                <tr><td><strong>Email: {{ em.subject }}</strong></td><td>{{ em.recipient_email }}</td><td>{{ em.email_type }} ({{ em.status }})</td><td>{{ em.created_at[:16] }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: DEPARTURE PASSENGER MANIFEST -->
+    <!-- =================================================================== -->
+    {% elif view == 'departure_manifest' and g.user.role == 'admin' and departure_manifest %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">DEPARTURE PASSENGER MANIFEST · {{ departure_manifest.departure_date }}</span>
+          <h1>{{ departure_manifest.package_title }}</h1>
+          <p class="muted">Confirmed: {{ departure_manifest.confirmed_seats }} · Pending Hold: {{ departure_manifest.pending_seats }} · Capacity: {{ departure_manifest.capacity }}</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" onclick="window.print()" class="button button-green">🖨 Print List</button>
+          <a href="{{ url_for('export_departure_manifest', departure_id=departure_manifest.id, fmt='xlsx') }}" class="button button-dark">⬇ Excel (.xlsx)</a>
+          <a href="{{ url_for('export_departure_manifest', departure_id=departure_manifest.id, fmt='pdf') }}" class="button button-dark">⬇ PDF</a>
+          <a href="{{ url_for('dashboard', view='departures') }}" class="mini-action">&larr; Back</a>
+        </div>
+      </section>
+      <section class="panel table-panel">
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>BOOKING REF</th><th>PASSENGER</th><th>CONTACT</th><th>SEATS</th><th>TRANSPORT</th><th>AGENT</th><th>STATUS</th><th>AMOUNT</th></tr></thead>
+            <tbody>
+              {% for b in manifest_bookings %}
+                <tr>
+                  <td><a href="{{ url_for('dashboard', view='booking_detail', id=b.id) }}" style="font-weight:800; text-decoration:underline;">#{{ b.reference }}</a></td>
+                  <td><strong>{{ b.passenger_name }}</strong><br><small class="muted">{{ b.passenger_email }}</small></td>
+                  <td>{{ b.guest_phone or '—' }}</td>
+                  <td><strong>{{ b.travellers }}</strong></td>
+                  <td><small>{{ b.transport_mode or '—' }}</small></td>
+                  <td><code>{{ b.agent_code }}</code></td>
+                  <td><span class="status-badge status-{{ b.status }}">{{ b.status|title }}</span></td>
+                  <td><strong>{{ (b.total_paise / 100)|inr }}</strong></td>
+                </tr>
+              {% else %}
+                <tr><td colspan="8" class="empty-cell">No active passengers for this departure date yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: SINGLE AGENT PROFILE, KYC, DOWNLINE & COMMISSION STATEMENT -->
+    <!-- =================================================================== -->
+    {% elif view == 'agent_detail' and g.user.role == 'admin' and agent_detail %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">PARTNER DOSSIER · {{ agent_detail.code }} (LEVEL {{ agent_detail.depth }})</span>
+          <h1>{{ agent_detail.name }}</h1>
+          <p class="muted">{{ agent_detail.email }} · Phone: {{ agent_detail.phone or '—' }} · Superior: {{ agent_detail.parent_code or 'Platform Direct' }}</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="{{ url_for('export_agent_statement', agent_id=agent_detail.id, fmt='pdf') }}" class="button button-green">⬇ Commission Statement (PDF)</a>
+          <a href="{{ url_for('export_agent_statement', agent_id=agent_detail.id, fmt='xlsx') }}" class="button button-dark">⬇ Statement (.xlsx)</a>
+          <a href="{{ url_for('dashboard', view='agents') }}" class="mini-action">&larr; Back to Hierarchy</a>
+        </div>
+      </section>
+
+      <section class="admin-kpi-grid" style="margin-bottom: 20px;">
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ACCOUNT &amp; KYC</span></div><strong>{{ agent_detail.status|title }}</strong><div class="admin-kpi-sub"><span>KYC: {{ agent_detail.kyc_status|title }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>DOWNLINE TEAM</span></div><strong>{{ agent_detail_downline|length }} Agents</strong><div class="admin-kpi-sub"><span>Path: {{ agent_detail.path }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>NET COMMISSIONS</span></div><strong>{{ (agent_detail.net_commission_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Across {{ agent_detail_bookings|length }} direct bookings</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>WALLET BALANCE</span></div><strong>{{ (agent_detail.wallet_balance_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>{{ agent_detail.bank_name or 'No bank saved' }} · {{ agent_detail.bank_ifsc or '' }}</span></div></article>
+      </section>
+
+      {% if has_permission('agent_manage') %}
+        <section class="panel form-panel" style="margin-bottom: 20px; border-left: 4px solid #ea580c;">
+          <div class="panel-heading"><div><span class="eyebrow">KYC VERIFICATION WORKFLOW</span><h2>Update KYC Status</h2></div></div>
+          <form method="post" action="{{ url_for('verify_partner_kyc', agent_id=agent_detail.id) }}" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label style="font-size: 12px; font-weight: 700;">KYC Decision
+              <select name="kyc_status" style="height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+                <option value="verified" {{ 'selected' if agent_detail.kyc_status == 'verified' }}>Verified ✓</option>
+                <option value="pending" {{ 'selected' if agent_detail.kyc_status == 'pending' }}>Pending Review</option>
+                <option value="rejected" {{ 'selected' if agent_detail.kyc_status == 'rejected' }}>Rejected ✕</option>
+              </select>
+            </label>
+            <label style="font-size: 12px; font-weight: 700; flex: 1; min-width: 220px;">Verification Notes
+              <input name="kyc_notes" type="text" value="{{ agent_detail.kyc_notes or '' }}" placeholder="PAN / Aadhaar / Bank verified" style="height: 36px;">
+            </label>
+            <button type="submit" class="button button-dark" style="min-height: 36px;">Save KYC Status</button>
+          </form>
+        </section>
+      {% endif %}
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">DOWNLINE NETWORK ({{ agent_detail_downline|length }})</span><h2>Recruited Team</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>CODE</th><th>NAME</th><th>TIER</th><th>DISTANCE</th><th>STATUS</th></tr></thead>
+          <tbody>
+            {% for d in agent_detail_downline %}
+              <tr><td><a href="{{ url_for('dashboard', view='agent_detail', id=d.id) }}"><code>{{ d.code }}</code></a></td><td>{{ d.name }}</td><td>L{{ d.depth }}</td><td>Dist {{ d.relative_distance }}</td><td>{{ d.status|title }}</td></tr>
+            {% else %}<tr><td colspan="5" class="empty-cell">No downline recruits yet.</td></tr>{% endfor %}
+          </tbody></table>
+        </div>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">ATTRIBUTED BOOKINGS &amp; COMMISSION CREDITS</span><h2>Bookings ({{ agent_detail_bookings|length }}) &amp; Ledger Lines ({{ agent_detail_commissions|length }})</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>BOOKING REF</th><th>CLIENT</th><th>PACKAGE</th><th>DATE</th><th>STATUS</th><th>AMOUNT</th></tr></thead>
+          <tbody>
+            {% for b in agent_detail_bookings %}
+              <tr><td><a href="{{ url_for('dashboard', view='booking_detail', id=b.id) }}">#{{ b.reference }}</a></td><td>{{ b.client_name }}</td><td>{{ b.package_title }}</td><td>{{ b.travel_date }}</td><td>{{ b.status|title }}</td><td><strong>{{ (b.total_paise/100)|inr }}</strong></td></tr>
+            {% else %}<tr><td colspan="6" class="empty-cell">No bookings attributed yet.</td></tr>{% endfor %}
+          </tbody></table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: CUSTOMERS DIRECTORY & SINGLE CUSTOMER PROFILE -->
+    <!-- =================================================================== -->
+    {% elif view == 'customers' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">CUSTOMER MANAGEMENT MODULE</span>
+          <h1>Customer <em>Directory ({{ customers_total_count }} Accounts)</em></h1>
+          <p class="muted">Search by name, mobile, or email; inspect lifetime bookings, refunds, and support history.</p>
+        </div>
+        {% if has_permission('reports') %}
+          <div style="display: flex; gap: 8px;">
+            <a href="{{ url_for('export_admin_report', report='customers', fmt='xlsx', rq=cust_q) }}" class="button button-green">⬇ Export Excel</a>
+            <a href="{{ url_for('export_admin_report', report='customers', fmt='pdf', rq=cust_q) }}" class="button button-dark">⬇ Export PDF</a>
+          </div>
+        {% endif %}
+      </section>
+      <section class="panel table-panel">
+        <form method="get" action="{{ url_for('dashboard') }}" style="padding: 12px 18px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; gap: 8px; flex-wrap: wrap;">
+          <input type="hidden" name="view" value="customers">
+          <input name="cust_q" type="search" value="{{ cust_q or '' }}" placeholder="Search customer name, email or mobile phone…" style="height: 36px; flex: 1; min-width: 220px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px;">
+          <button type="submit" class="button button-dark" style="min-height: 36px;">Search Customers</button>
+          <a href="{{ url_for('dashboard', view='customers') }}" class="mini-action" style="display: inline-flex; align-items: center;">Reset</a>
+        </form>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>CUSTOMER</th><th>MOBILE / EMAIL</th><th>REGISTERED</th><th>BOOKINGS</th><th>TOTAL SPEND</th><th>REFUNDED</th><th>PROFILE</th></tr></thead>
+            <tbody>
+              {% for c in customers_list %}
+                <tr>
+                  <td><strong>{{ c.name }}</strong> <small class="muted">#{{ c.id }}</small></td>
+                  <td>{{ c.email }}<br><small class="muted">{{ c.phone or 'No mobile recorded' }}</small></td>
+                  <td>{{ c.created_at[:10] }}</td>
+                  <td><strong>{{ c.total_bookings }}</strong></td>
+                  <td><strong style="color: #047857;">{{ (c.total_spend_paise / 100)|inr }}</strong></td>
+                  <td>{{ (c.total_refunded_paise / 100)|inr }}</td>
+                  <td><a href="{{ url_for('dashboard', view='customer_detail', id=c.id) }}" class="mini-action" style="background:#0f172a;color:#fff;text-decoration:none;">Open Profile ↗</a></td>
+                </tr>
+              {% else %}
+                <tr><td colspan="7" class="empty-cell">No matching customers found.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if customers_total_pages > 1 %}
+          <div class="pager-bar">
+            <span class="muted" style="font-size: 12px;">Page {{ customers_page }} of {{ customers_total_pages }} ({{ customers_total_count }} customers)</span>
+            <div style="display: flex; gap: 6px;">
+              {% if customers_page > 1 %}<a class="mini-action" href="{{ url_for('dashboard', view='customers', page=customers_page-1, cust_q=cust_q) }}">&larr; Prev</a>{% endif %}
+              {% if customers_page < customers_total_pages %}<a class="mini-action" href="{{ url_for('dashboard', view='customers', page=customers_page+1, cust_q=cust_q) }}">Next &rarr;</a>{% endif %}
+            </div>
+          </div>
+        {% endif %}
+      </section>
+
+    {% elif view == 'customer_detail' and g.user.role == 'admin' and customer_detail %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">CUSTOMER PROFILE · #{{ customer_detail.id }}</span>
+          <h1>{{ customer_detail.name }}</h1>
+          <p class="muted">{{ customer_detail.email }} · Mobile: {{ customer_detail.phone or '—' }} · Joined: {{ customer_detail.created_at[:10] }}</p>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <a href="{{ url_for('export_customer_statement', customer_id=customer_detail.id, fmt='pdf') }}" class="button button-green">⬇ Statement (PDF)</a>
+          <a href="{{ url_for('export_customer_statement', customer_id=customer_detail.id, fmt='xlsx') }}" class="button button-dark">⬇ Statement (.xlsx)</a>
+          <a href="{{ url_for('dashboard', view='customers') }}" class="mini-action">&larr; Back</a>
+        </div>
+      </section>
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">TRAVEL &amp; PAYMENT HISTORY</span><h2>{{ customer_bookings|length }} Booking(s)</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>REF</th><th>PACKAGE</th><th>DATES</th><th>PAYMENT</th><th>STATUS</th><th>AMOUNT</th></tr></thead>
+          <tbody>
+            {% for b in customer_bookings %}
+              <tr><td><a href="{{ url_for('dashboard', view='booking_detail', id=b.id) }}">#{{ b.reference }}</a></td><td>{{ b.package_title }}</td><td>{{ b.travel_date }} &rarr; {{ b.return_date or b.travel_date }}</td><td>{{ b.payment_method or 'Pay Later' }}</td><td><span class="status-badge status-{{ b.status }}">{{ b.status|title }}</span></td><td><strong>{{ (b.total_paise/100)|inr }}</strong></td></tr>
+            {% else %}<tr><td colspan="6" class="empty-cell">No bookings found.</td></tr>{% endfor %}
+          </tbody></table>
+        </div>
+      </section>
+      <section class="panel table-panel">
+        <div class="panel-heading"><div><span class="eyebrow">REFUNDS &amp; SUPPORT INQUIRIES</span><h2>History</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>TYPE</th><th>REFERENCE / SUBJECT</th><th>DETAILS</th><th>STATUS</th><th>DATE</th></tr></thead>
+          <tbody>
+            {% for r in customer_refunds %}
+              <tr><td>Refund</td><td>{{ r.booking_ref }} ({{ r.refund_ref }})</td><td>{{ (r.amount_paise/100)|inr }} · {{ r.reason }}</td><td>{{ r.status|title }}</td><td>{{ r.created_at[:16] }}</td></tr>
+            {% endfor %}
+            {% for iq in customer_inquiries %}
+              <tr><td>Inquiry</td><td>{{ iq.subject }}</td><td>{{ iq.message[:100] }}</td><td>{{ iq.status|title }}</td><td>{{ iq.created_at[:16] }}</td></tr>
+            {% endfor %}
+            {% if not customer_refunds and not customer_inquiries %}<tr><td colspan="5" class="empty-cell">No refunds or inquiries recorded for this customer.</td></tr>{% endif %}
+          </tbody></table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: CONSOLIDATED FINANCE & ACCOUNTS -->
+    <!-- =================================================================== -->
+    {% elif view == 'finance' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">FINANCE &amp; ACCOUNTS RECONCILIATION ({{ period_label|upper }})</span>
+          <h1>Collections, Liabilities <em>&amp; P&amp;L Summary.</em></h1>
+          <p class="muted">Reconciled view distinguishing gross booking volume, collected cash, commission liabilities, refunds, gateway fees, and supplier payouts.</p>
+        </div>
+        {% if has_permission('reports') %}
+          <div style="display: flex; gap: 8px;">
+            <a href="{{ url_for('export_admin_report', report='finance_pnl', fmt='xlsx', period=period, start_date=start_date, end_date=end_date) }}" class="button button-green">⬇ Export P&amp;L (.xlsx)</a>
+            <a href="{{ url_for('export_admin_report', report='finance_pnl', fmt='pdf', period=period, start_date=start_date, end_date=end_date) }}" class="button button-dark">⬇ Export P&amp;L (PDF)</a>
+          </div>
+        {% endif %}
+      </section>
+
+      <form method="get" action="{{ url_for('dashboard') }}" class="date-filter-bar">
+        <input type="hidden" name="view" value="finance">
+        {% for pkey, plabel in date_presets %}
+          {% if pkey != 'custom' %}<a class="mini-action" href="{{ url_for('dashboard', view='finance', period=pkey) }}" style="{% if period == pkey %}background:#0f172a;color:#fff;{% endif %}text-decoration:none;">{{ plabel }}</a>{% endif %}
+        {% endfor %}
+        <input type="date" name="start_date" value="{{ start_date or '' }}" style="height: 30px; font-size: 11px; margin-left: auto;">
+        <input type="date" name="end_date" value="{{ end_date or '' }}" style="height: 30px; font-size: 11px;">
+        <button type="submit" name="period" value="custom" class="mini-action" style="background:#ea580c;color:#fff;">Filter</button>
+      </form>
+
+      <section class="admin-kpi-grid" style="margin-bottom: 20px;">
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>COLLECTED CASH</span></div><strong>{{ (finance_summary.collected_cash_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Gross Value: {{ (finance_summary.gross_booking_paise / 100)|inr }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>OUTSTANDING RECEIVABLES</span></div><strong>{{ (finance_summary.outstanding_customer_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>{{ finance_summary.pending_count }} unpaid bookings</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>COMMISSION LIABILITY (LIVE)</span></div><strong>{{ (finance_summary.live_wallet_liability_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Paid Payouts: {{ (finance_summary.paid_settlements_paise / 100)|inr }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>NET OPERATING SURPLUS</span></div><strong>{{ (finance_summary.net_operating_surplus_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Refunds: {{ (finance_summary.refunds_processed_paise / 100)|inr }} · Sup: {{ (finance_summary.supplier_payments_paise / 100)|inr }}</span></div></article>
+      </section>
+
+      <section class="panel" style="padding: 18px; margin-bottom: 20px; border-left: 4px solid {{ '#16a34a' if finance_summary.ledger_balanced else '#dc2626' }};">
+        <span class="eyebrow">DOUBLE-ENTRY RECONCILIATION VERIFICATION</span>
+        <h3 style="margin: 4px 0;">{{ '✓ 100% Reconciled (Zero Variance)' if finance_summary.ledger_balanced else '⚠ Imbalance Detected' }}</h3>
+        <p class="muted" style="font-size: 13px; margin: 0;">Total Debits: <strong>{{ (finance_summary.ledger_total_debits_paise / 100)|inr }}</strong> · Total Credits: <strong>{{ (finance_summary.ledger_total_credits_paise / 100)|inr }}</strong> · Variance: <strong>{{ finance_summary.ledger_variance_paise }} paise</strong> · Entries Audited: {{ finance_summary.ledger_entries_count }}</p>
+      </section>
+
+      <section class="panel form-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">SUPPLIER, GATEWAY &amp; OPERATING EXPENSES</span><h2>Log Finance Transaction</h2></div></div>
+        <form method="post" action="{{ url_for('create_finance_entry') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label style="font-size: 12px; font-weight: 700;">Entry Date<input name="entry_date" type="date" value="{{ today }}" required style="height: 36px;"></label>
+          <label style="font-size: 12px; font-weight: 700;">Category
+            <select name="category" required style="height: 36px; width: 100%; border-radius: 6px; border: 1px solid #cbd5e1; padding: 0 8px;">
+              <option value="supplier_payment">Supplier / Hotel Payment</option>
+              <option value="gateway_charge">Payment Gateway Charge</option>
+              <option value="operating_expense">Operating Expense</option>
+              <option value="other_income">Other Income</option>
+            </select>
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Amount (INR)<input name="amount" type="number" step="0.01" min="1" required placeholder="e.g. 12500.00" style="height: 36px;"></label>
+          <label style="font-size: 12px; font-weight: 700;">Reference<input name="reference" type="text" placeholder="INV / UTR (optional)" style="height: 36px;"></label>
+          <label style="font-size: 12px; font-weight: 700;">Description<input name="description" type="text" minlength="3" required placeholder="Hotel settlement or fee detail" style="height: 36px;"></label>
+          <button type="submit" class="button button-dark" style="min-height: 36px;">Record Entry ✓</button>
+        </form>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-heading"><div><span class="eyebrow">FINANCE ENTRIES &amp; EXPENSE LEDGER</span><h2>{{ finance_entries|length }} Recorded Entries</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>DATE</th><th>CATEGORY</th><th>REFERENCE</th><th>DESCRIPTION</th><th>ACTOR</th><th>AMOUNT</th></tr></thead>
+          <tbody>
+            {% for fe in finance_entries %}
+              <tr><td>{{ fe.entry_date }}</td><td><span class="status-badge">{{ fe.category|replace('_',' ')|title }}</span></td><td><code>{{ fe.reference or ('#' ~ fe.id) }}</code></td><td>{{ fe.description }}</td><td>{{ fe.actor_name or 'System' }}</td><td><strong>{{ (fe.amount_paise/100)|inr }}</strong></td></tr>
+            {% else %}<tr><td colspan="6" class="empty-cell">No manual finance or supplier entries recorded for this period.</td></tr>{% endfor %}
+          </tbody></table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: ENTERPRISE REPORTS & EXPORTS (EXCEL + PDF + PRINT) -->
+    <!-- =================================================================== -->
+    {% elif view == 'reports' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">RECONCILED BUSINESS REPORTS · {{ period_label|upper }}</span>
+          <h1>Reports <em>&amp; Exports Center.</em></h1>
+          <p class="muted">Unified reporting engine where on-screen views, Print, Excel (.xlsx), and PDF files compute directly from identical database totals.</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" onclick="window.print()" class="button button-dark">🖨 Print</button>
+          <a href="{{ url_for('export_admin_report', report=report_key, fmt='xlsx', period=period, start_date=start_date, end_date=end_date, rq=report_q, sort_dir=report_sort) }}" class="button button-green">⬇ Export Excel (.xlsx)</a>
+          <a href="{{ url_for('export_admin_report', report=report_key, fmt='pdf', period=period, start_date=start_date, end_date=end_date, rq=report_q, sort_dir=report_sort) }}" class="button button-dark" style="background:#ea580c;">⬇ Export PDF</a>
+        </div>
+      </section>
+
+      <section class="panel" style="padding: 16px; margin-bottom: 18px;">
+        <form method="get" action="{{ url_for('dashboard') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+          <input type="hidden" name="view" value="reports">
+          <label style="font-size: 11.5px; font-weight: 700;">Report Type
+            <select name="report" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+              {% for rkey, rmeta in report_catalog.items() %}
+                <option value="{{ rkey }}" {{ 'selected' if report_key == rkey }}>{{ rmeta.category }}: {{ rmeta.title }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label style="font-size: 11.5px; font-weight: 700;">Date Preset
+            <select name="period" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+              {% for pkey, plabel in date_presets %}
+                <option value="{{ pkey }}" {{ 'selected' if period == pkey }}>{{ plabel }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label style="font-size: 11.5px; font-weight: 700;">Custom From<input name="start_date" type="date" value="{{ start_date or '' }}" style="height: 36px;"></label>
+          <label style="font-size: 11.5px; font-weight: 700;">Custom To<input name="end_date" type="date" value="{{ end_date or '' }}" style="height: 36px;"></label>
+          <label style="font-size: 11.5px; font-weight: 700;">Search / Filter<input name="rq" type="search" value="{{ report_q or '' }}" placeholder="Filter text…" style="height: 36px;"></label>
+          <label style="font-size: 11.5px; font-weight: 700;">Sort Order
+            <select name="sort_dir" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+              <option value="desc" {{ 'selected' if report_sort == 'desc' }}>Newest / Highest First</option>
+              <option value="asc" {{ 'selected' if report_sort == 'asc' }}>Oldest / Lowest First</option>
+            </select>
+          </label>
+          <button type="submit" class="button button-dark" style="min-height: 36px;">Generate Report ✓</button>
+        </form>
+        {% if report_dataset and report_dataset.totals %}
+          <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
+            {% for lbl, val in report_dataset.totals %}
+              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 14px;">
+                <small class="muted" style="display:block; font-size:10px; text-transform:uppercase;">{{ lbl }}</small>
+                <strong style="color: #0f172a; font-size: 15px;">{{ val }}</strong>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </section>
+
+      {% if report_dataset %}
+        <section class="panel table-panel">
+          <div class="panel-heading"><div><span class="eyebrow">{{ report_dataset.row_count }} RECONCILED RECORDS</span><h2>{{ report_dataset.title }}</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr>{% for col in report_dataset.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+              <tbody>
+                {% for row in report_dataset.rows[:100] %}
+                  <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+                {% else %}
+                  <tr><td colspan="{{ report_dataset.columns|length }}" class="empty-cell">No rows match the selected period/filter.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if report_dataset.row_count > 100 %}
+            <div class="pager-bar"><span class="muted" style="font-size:12px;">Showing first 100 rows inline. Export Excel or PDF for all {{ report_dataset.row_count }} rows.</span></div>
+          {% endif %}
+        </section>
+      {% endif %}
+
+    <!-- =================================================================== -->
     <!-- VIEW: GUIDE (SYSTEM ARCHITECTURE, COMMISSION ENGINE & CREDENTIALS) -->
     <!-- =================================================================== -->
     {% elif view == 'guide' %}
       <section class="guide-hero">
         <div>
-          <span class="auth-badge-pill" style="margin-bottom: 8px;">📑 TECHNICAL SPECIFICATION &amp; DEMONSTRATION</span>
+          <span class="auth-badge-pill" style="margin-bottom: 8px;">📑 TECHNICAL SPECIFICATION &amp; LIVE OPERATIONS</span>
           <h1>System Architecture <em>&amp; Live Operational Guide.</em></h1>
-          <p>Complete enterprise documentation of the Wanderwise Travel ERP: verified sample credentials for all roles, multi-tier commission calculation engine with live calculator, database architecture, and module walkthrough.</p>
+          <p>Complete enterprise documentation of TravelEasy Travel ERP: live hierarchy ledger balances, multi-tier commission rules (10% Owner + 10% Agent + 2%/3%/4% overrides), database architecture, and module walkthrough.</p>
         </div>
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <a class="button button-white" href="#credentials-section">🔑 Credentials</a>
+          <a class="button button-white" href="#credentials-section">🔑 Live Accounts</a>
           <a class="button button-white" href="#calculator-section">🧮 Calculator</a>
           <a class="button button-white" href="#architecture-section">🏛️ Architecture</a>
           <a class="button button-white" href="#walkthrough-section">🎥 Walkthrough</a>
         </div>
       </section>
 
-      <!-- 1. SAMPLE LOGIN CREDENTIALS -->
+      <!-- 1. LIVE SYSTEM ACCOUNTS (REAL DB BALANCES) -->
       <section class="panel" id="credentials-section" style="margin-bottom: 28px;">
         <div class="panel-heading">
           <div>
-            <span class="eyebrow">ACTIVE SYSTEM ACCOUNTS</span>
-            <h2>1. Sample Login Credentials (All Roles)</h2>
+            <span class="eyebrow">LIVE DATABASE ACCOUNTS</span>
+            <h2>1. Active Role Directory &amp; Real Wallet Balances</h2>
           </div>
-          <span class="guide-badge">ALL DATA LIVE &amp; AUTHENTIC</span>
+          <span class="guide-badge">100% REAL DATABASE DATA</span>
         </div>
-        <p class="muted" style="margin: 0 0 18px 0; font-size: 13px;">The system includes dedicated pre-configured accounts spanning the entire travel commerce hierarchy. You can switch between roles or use these credentials directly at the login portal.</p>
+        <p class="muted" style="margin: 0 0 18px 0; font-size: 13px;">Showing real hierarchy accounts and actual SQLite wallet ledger balances from the live system.</p>
         
         <div class="table-scroll">
           <table>
@@ -2736,79 +3870,32 @@
                 <th>ROLE &amp; TIER</th>
                 <th>OFFICER / PARTNER</th>
                 <th>LOGIN EMAIL</th>
-                <th>PASSWORD</th>
                 <th>NETWORK CODE</th>
-                <th>COMMISSION TIER</th>
-                <th>CURRENT BALANCE</th>
+                <th>DIRECT SHARE &amp; OVERRIDE TIER</th>
+                <th>REAL WALLET BALANCE</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td><span class="status-badge" style="background:#25422e; color:#fff;">👑 Administrator</span></td>
-                <td><strong>Aarav Mehta</strong><br><small style="color:#666;">Head of Travel Operations</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">admin@wanderwise.local</code></td>
-                <td><code>Admin@123</code></td>
-                <td><span class="cell-sub">HQ-ADMIN-01</span></td>
-                <td>Executive HQ Access</td>
-                <td><strong>Enterprise Master</strong></td>
-              </tr>
-              <tr>
-                <td><span class="status-badge" style="background:#4a3260; color:#fff;">💼 Partner (Tier 4 Apex)</span></td>
-                <td><strong>Priya Sharma</strong><br><small style="color:#666;">Apex Travel Holidays (Mumbai)</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">agent@wanderwise.local</code></td>
-                <td><code>Agent@123</code></td>
-                <td><strong style="color:#25422e;">WW-1001</strong></td>
-                <td>Level 4 (0.5% Apex Override)</td>
-                <td><strong style="color:#2e5c38;">₹45,000.00</strong></td>
-              </tr>
-              <tr>
-                <td><span class="status-badge" style="background:#6d4327; color:#fff;">💼 Partner (Tier 3 Senior)</span></td>
-                <td><strong>Rohan Das</strong><br><small style="color:#666;">Odyssey India Tours (New Delhi)</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">rohan@wanderwise.local</code></td>
-                <td><code>Agent@123</code></td>
-                <td><strong style="color:#25422e;">WW-1002</strong></td>
-                <td>Level 3 (1.0% Upline Override)</td>
-                <td><strong style="color:#2e5c38;">₹28,500.00</strong></td>
-              </tr>
-              <tr>
-                <td><span class="status-badge" style="background:#2a5068; color:#fff;">💼 Partner (Tier 2 Associate)</span></td>
-                <td><strong>Nisha Rao</strong><br><small style="color:#666;">Deccan Voyages (Bengaluru)</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">nisha@wanderwise.local</code></td>
-                <td><code>Agent@123</code></td>
-                <td><strong style="color:#25422e;">WW-1003</strong></td>
-                <td>Level 2 (2.0% Direct Parent)</td>
-                <td><strong style="color:#2e5c38;">₹19,500.00</strong></td>
-              </tr>
-              <tr>
-                <td><span class="status-badge" style="background:#3d6148; color:#fff;">💼 Partner (Tier 1 Junior)</span></td>
-                <td><strong>Kabir Singh</strong><br><small style="color:#666;">Heritage Trails Punjab (Amritsar)</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">kabir@wanderwise.local</code></td>
-                <td><code>Agent@123</code></td>
-                <td><strong style="color:#25422e;">WW-1004</strong></td>
-                <td>Level 1 (5.0% Direct Booking)</td>
-                <td><strong style="color:#2e5c38;">₹14,200.00</strong></td>
-              </tr>
-              <tr>
-                <td><span class="status-badge" style="background:#34495e; color:#fff;">✈️ Verified Customer</span></td>
-                <td><strong>Maya Kapoor</strong><br><small style="color:#666;">Traveller (Mumbai)</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">customer@wanderwise.local</code></td>
-                <td><code>Travel@123</code></td>
-                <td><span class="cell-sub">Standard Guest</span></td>
-                <td>Verified Guest Account</td>
-                <td>Active Itineraries</td>
-              </tr>
-              <tr>
-                <td><span class="status-badge" style="background:#34495e; color:#fff;">✈️ Verified Customer</span></td>
-                <td><strong>Vikramaditya Singhania</strong><br><small style="color:#666;">Traveller (Jaipur)</small></td>
-                <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">vikram@wanderwise.local</code></td>
-                <td><code>Vikram@123</code></td>
-                <td><span class="cell-sub">Standard Guest</span></td>
-                <td>Verified Guest Account</td>
-                <td>Completed Journeys</td>
-              </tr>
+              {% for ag in hierarchy_agents[:6] %}
+                <tr>
+                  <td><span class="status-badge" style="background:#0f172a; color:#fff;">💼 Partner (Level {{ ag.depth }})</span></td>
+                  <td><strong>{{ ag.name }}</strong><br><small style="color:#666;">{{ ag.status|title }}</small></td>
+                  <td><code style="background:#edf6ea; padding:2px 6px; border-radius:4px; font-weight:700;">{{ ag.email }}</code></td>
+                  <td><strong style="color:#25422e;">{{ ag.code }}</strong></td>
+                  <td>10% Direct Cut{% if ag.depth <= 4 %} · Eligible L1–L4{% else %} · L5+ Override Cap{% endif %}</td>
+                  <td><strong style="color:#047857;">{{ (ag.wallet_balance_paise / 100)|inr }}</strong></td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td colspan="6" class="empty-cell">Signed in as {{ g.user.name }} ({{ g.user.role|title }}). Partner hierarchy metrics populate dynamically for Admin view.</td>
+                </tr>
+              {% endfor %}
             </tbody>
           </table>
         </div>
+        {% if demo_mode %}
+          <p class="muted" style="font-size: 11.5px; margin: 10px 0 0;">Demo Quick-Fill mode is enabled (<code>TRAVEL_ERP_DEMO=1</code>). Set <code>TRAVEL_ERP_DEMO=0</code> or <code>FLASK_ENV=production</code> to disable demo hints.</p>
+        {% endif %}
       </section>
 
       <!-- 2. SCREENSHOTS & DEMONSTRATION WALKTHROUGH -->
@@ -2859,7 +3946,7 @@
           <article class="walkthrough-card">
             <div class="walkthrough-number">4</div>
             <h3>Multi-Level Partner Network (MLM)</h3>
-            <p>Hierarchical agent network (Level 4 down to Level 1) tracking parent-child downlines, unique partner referral codes (WW-1001 to WW-1006), team sizes, and downline volume performance.</p>
+            <p>Hierarchical agent network (Level 1 to Level 4 with Level 5 override cap) tracking parent-child downlines, unique partner referral codes (TE-L1 to TE-L4), team sizes, and downline volume performance.</p>
             <div class="walkthrough-tags">
               <span class="walkthrough-tag">4 Tiers</span>
               <span class="walkthrough-tag">Recursive Downline</span>
@@ -2945,50 +4032,56 @@
           <div>
             <h3 style="font-size: 16px; margin: 0 0 12px; color: #1a2e21;">B. Commission Calculation Logic</h3>
             <div style="background: #fafbf9; border: 1px solid #dce4da; border-radius: 12px; padding: 18px; font-size: 13px; line-height: 1.6; color: #3a4b3d;">
-              <p style="margin: 0 0 10px;">When a journey status transitions to <strong>Completed</strong>, the system executes a recursive 4-level commission settlement algorithm traversing the upline referral hierarchy:</p>
+              <p style="margin: 0 0 10px;">When a booking is settled (or paid online), the ledger engine reads the active <strong>Commission Rule Matrix</strong> (defaulting to Owner 10% + Booking Agent 10% + cascading overrides up to Depth 4):</p>
               <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 12px;">
                 <thead>
                   <tr style="border-bottom: 2px solid #25422e; text-align: left;">
-                    <th style="padding: 6px 4px;">TIER LEVEL</th>
-                    <th style="padding: 6px 4px;">AGENT POSITION</th>
+                    <th style="padding: 6px 4px;">ROLE / TIER</th>
+                    <th style="padding: 6px 4px;">RECIPIENT</th>
                     <th style="padding: 6px 4px;">RATE (BPS)</th>
                     <th style="padding: 6px 4px;">PERCENTAGE</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr style="border-bottom: 1px solid #e2e8df;">
-                    <td style="padding: 6px 4px;"><strong>Level 1</strong></td>
-                    <td style="padding: 6px 4px;">Direct Booking Agent</td>
-                    <td style="padding: 6px 4px;">500 bps</td>
-                    <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">5.0%</strong></td>
+                    <td style="padding: 6px 4px;"><strong>Platform Owner</strong></td>
+                    <td style="padding: 6px 4px;">Guaranteed Owner Ledger Cut</td>
+                    <td style="padding: 6px 4px;">1,000 bps</td>
+                    <td style="padding: 6px 4px;"><strong style="color: #095ec2;">10.0%</strong></td>
                   </tr>
                   <tr style="border-bottom: 1px solid #e2e8df;">
-                    <td style="padding: 6px 4px;"><strong>Level 2</strong></td>
-                    <td style="padding: 6px 4px;">Direct Parent / L1 Upline</td>
+                    <td style="padding: 6px 4px;"><strong>Booking Agent</strong></td>
+                    <td style="padding: 6px 4px;">Direct Producer (Any Level)</td>
+                    <td style="padding: 6px 4px;">1,000 bps</td>
+                    <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">10.0%</strong></td>
+                  </tr>
+                  <tr style="border-bottom: 1px solid #e2e8df;">
+                    <td style="padding: 6px 4px;"><strong>Dist 1 Upline</strong></td>
+                    <td style="padding: 6px 4px;">Immediate Parent (Depth &le; 4)</td>
                     <td style="padding: 6px 4px;">200 bps</td>
                     <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">2.0%</strong></td>
                   </tr>
                   <tr style="border-bottom: 1px solid #e2e8df;">
-                    <td style="padding: 6px 4px;"><strong>Level 3</strong></td>
-                    <td style="padding: 6px 4px;">Senior Partner / L2 Upline</td>
-                    <td style="padding: 6px 4px;">100 bps</td>
-                    <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">1.0%</strong></td>
+                    <td style="padding: 6px 4px;"><strong>Dist 2 Upline</strong></td>
+                    <td style="padding: 6px 4px;">Grandparent Upline (Depth &le; 4)</td>
+                    <td style="padding: 6px 4px;">300 bps</td>
+                    <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">3.0%</strong></td>
                   </tr>
                   <tr style="border-bottom: 1px solid #e2e8df;">
-                    <td style="padding: 6px 4px;"><strong>Level 4</strong></td>
-                    <td style="padding: 6px 4px;">Apex Principal / L3 Upline</td>
-                    <td style="padding: 6px 4px;">50 bps</td>
-                    <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">0.5%</strong></td>
+                    <td style="padding: 6px 4px;"><strong>Dist 3 Upline</strong></td>
+                    <td style="padding: 6px 4px;">Apex L1 Root (Depth &le; 4)</td>
+                    <td style="padding: 6px 4px;">400 bps</td>
+                    <td style="padding: 6px 4px;"><strong style="color: #2e5c38;">4.0%</strong></td>
                   </tr>
                   <tr style="background: #eef7eb;">
-                    <td style="padding: 6px 4px;"><strong>Platform</strong></td>
-                    <td style="padding: 6px 4px;">TravelEasy Gross Retained Margin</td>
-                    <td style="padding: 6px 4px;">9,150 bps</td>
-                    <td style="padding: 6px 4px;"><strong style="color: #25422e;">91.5%</strong></td>
+                    <td style="padding: 6px 4px;"><strong>Operations Escrow</strong></td>
+                    <td style="padding: 6px 4px;">Company Tour Operations Remainder</td>
+                    <td style="padding: 6px 4px;">7,100–8,000 bps</td>
+                    <td style="padding: 6px 4px;"><strong style="color: #25422e;">71.0%–80.0%</strong></td>
                   </tr>
                 </tbody>
               </table>
-              <p style="margin: 0; font-size: 11px; color: #627566;">* Formula: <code>Commission (₹) = (Booking Amount in Paise × Rate BPS // 10000) / 100</code></p>
+              <p style="margin: 0; font-size: 11px; color: #627566;">* Level 5 Hard Limit: bookings by agents at depth 5+ drop intermediate overrides to 0%, leaving Owner (10%) + Booking Agent (10%) + Escrow (80%).</p>
             </div>
           </div>
         </div>
@@ -3000,7 +4093,7 @@
               <span class="eyebrow" style="color: #2d6b3c;">LIVE INTERACTIVE ENGINE</span>
               <h3 style="margin: 4px 0 0; font-size: 18px; color: #1a2e21;">Try the Real-Time Commission Calculator</h3>
             </div>
-            <span style="font-size: 12px; color: #55685a;">Change the trip value below to see instant multi-tier distribution:</span>
+            <span style="font-size: 12px; color: #55685a;">Change the trip value below to see Depth-4 agent settlement distribution:</span>
           </div>
 
           <div class="calc-input-row">
@@ -3010,30 +4103,35 @@
           </div>
 
           <div class="calc-results-grid">
+            <div class="calc-result-card">
+              <div class="tier-title">Owner Flat Cut (10.0%)</div>
+              <div class="tier-amount" id="res-owner">₹5,700</div>
+              <div class="tier-rate">Platform Owner Ledger</div>
+            </div>
             <div class="calc-result-card highlight">
-              <div class="tier-title">Tier 1: Direct Agent (5.0%)</div>
-              <div class="tier-amount" id="res-t1">₹2,850</div>
-              <div class="tier-rate">Kabir Singh (WW-1004)</div>
+              <div class="tier-title">Booking Agent (10.0%)</div>
+              <div class="tier-amount" id="res-t1">₹5,700</div>
+              <div class="tier-rate">Kabir Singh (TE-L4-1004)</div>
             </div>
             <div class="calc-result-card">
-              <div class="tier-title">Tier 2: Upline Parent (2.0%)</div>
+              <div class="tier-title">Dist 1 Parent (2.0%)</div>
               <div class="tier-amount" id="res-t2">₹1,140</div>
-              <div class="tier-rate">Nisha Rao (WW-1003)</div>
+              <div class="tier-rate">Nisha Rao (TE-L3-1003)</div>
             </div>
             <div class="calc-result-card">
-              <div class="tier-title">Tier 3: Senior Partner (1.0%)</div>
-              <div class="tier-amount" id="res-t3">₹570</div>
-              <div class="tier-rate">Rohan Das (WW-1002)</div>
+              <div class="tier-title">Dist 2 Upline (3.0%)</div>
+              <div class="tier-amount" id="res-t3">₹1,710</div>
+              <div class="tier-rate">Rohan Das (TE-L2-1002)</div>
             </div>
             <div class="calc-result-card">
-              <div class="tier-title">Tier 4: Apex Principal (0.5%)</div>
-              <div class="tier-amount" id="res-t4">₹285</div>
-              <div class="tier-rate">Priya Sharma (WW-1001)</div>
+              <div class="tier-title">Dist 3 Root (4.0%)</div>
+              <div class="tier-amount" id="res-t4">₹2,280</div>
+              <div class="tier-rate">Priya Sharma (TE-L1-1001)</div>
             </div>
             <div class="calc-result-card" style="background: #25422e; color: #fff;">
-              <div class="tier-title" style="color: #cce8c5;">Platform Net (91.5%)</div>
-              <div class="tier-amount" id="res-platform" style="color: #fff;">₹52,155</div>
-              <div class="tier-rate" style="color: #e5c07b;">Vendor &amp; Platform Ops</div>
+              <div class="tier-title" style="color: #cce8c5;">Ops Escrow (71.0%)</div>
+              <div class="tier-amount" id="res-platform" style="color: #fff;">₹40,470</div>
+              <div class="tier-rate" style="color: #e5c07b;">Vendor &amp; Tour Escrow</div>
             </div>
           </div>
         </div>
@@ -3093,6 +4191,9 @@
   </main>
 
   <script>
+    function toggleDesktopSidebar() {
+      document.body.classList.toggle('sidebar-collapsed');
+    }
     function toggleMobileDrawer() {
       const backdrop = document.getElementById('mobileDrawerBackdrop');
       if (backdrop) {
@@ -3126,19 +4227,22 @@
       if (!input) return;
       const val = parseFloat(input.value) || 0;
       const fmt = (num) => '₹' + Math.round(num).toLocaleString('en-IN');
-      const t1 = val * 0.05;
+      const owner = val * 0.10;
+      const t1 = val * 0.10;
       const t2 = val * 0.02;
-      const t3 = val * 0.01;
-      const t4 = val * 0.005;
-      const totalComm = t1 + t2 + t3 + t4;
+      const t3 = val * 0.03;
+      const t4 = val * 0.04;
+      const totalComm = owner + t1 + t2 + t3 + t4;
       const plat = val - totalComm;
 
+      const elOwner = document.getElementById('res-owner');
       const elT1 = document.getElementById('res-t1');
       const elT2 = document.getElementById('res-t2');
       const elT3 = document.getElementById('res-t3');
       const elT4 = document.getElementById('res-t4');
       const elPlat = document.getElementById('res-platform');
 
+      if (elOwner) elOwner.textContent = fmt(owner);
       if (elT1) elT1.textContent = fmt(t1);
       if (elT2) elT2.textContent = fmt(t2);
       if (elT3) elT3.textContent = fmt(t3);

@@ -5,6 +5,7 @@ __pycache__/
 *.sqlite3-shm
 .travel_erp_secret
 backups/
+uploads/
 .env
 .venv/
 scratch/

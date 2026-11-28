@@ -69,8 +69,8 @@
           {% endfor %}
         {% endwith %}
 
-        {% if not register %}
-          <!-- 3-Role Direct Portal Selector -->
+        {% if not register and demo_mode %}
+          <!-- 3-Role Direct Portal Selector (Demo Mode Only) -->
           <div class="demo-role-selector">
             <div class="demo-role-selector-label">
               <span>⚡ QUICK PORTAL ACCESS</span>
@@ -81,7 +81,7 @@
                 <span>👑 Admin</span>
                 <small>Full Operations</small>
               </button>
-              <button type="button" class="demo-chip-btn" onclick="quickFillRole('agent')" id="chip-agent" title="Log in as Referral Partner Agent (Priya Sharma · WW-1001)">
+              <button type="button" class="demo-chip-btn" onclick="quickFillRole('agent')" id="chip-agent" title="Log in as Referral Partner Agent (Priya Sharma)">
                 <span>💼 Agent</span>
                 <small>Partner Desk</small>
               </button>
@@ -176,6 +176,7 @@
     </section>
   </main>
 
+  {% if demo_mode %}
   <script>
     function quickFillRole(role) {
       const emailField = document.getElementById('login-email');
@@ -214,5 +215,14 @@
       }
     }
   </script>
+  {% else %}
+  <script>
+    function togglePasswordVisibility() {
+      const passField = document.getElementById('login-password');
+      if (!passField) return;
+      passField.type = passField.type === 'password' ? 'text' : 'password';
+    }
+  </script>
+  {% endif %}
 </body>
 </html>

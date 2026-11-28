@@ -62,7 +62,10 @@
           </svg>
           <span>{{ g.user.name.split()[0] }}</span>
         </a>
-        <a class="traveleasy-logout-btn" href="{{ url_for('logout') }}" title="Sign out of TravelEasy">🚪</a>
+        <form method="post" action="{{ url_for('logout') }}" style="display:inline; margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="traveleasy-logout-btn" title="Sign out of TravelEasy" style="border:none; cursor:pointer;">🚪</button>
+        </form>
       {% else %}
         <a class="traveleasy-login-pill" href="{{ url_for('login') }}" title="Sign in or Register">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">

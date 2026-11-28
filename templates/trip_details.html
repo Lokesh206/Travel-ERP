@@ -913,7 +913,10 @@
         <a class="btn-header-login" href="{{ url_for('dashboard') }}">
           <span>♟</span> My Dashboard ({{ g.user.name.split()[0] }}) ↗
         </a>
-        <a href="{{ url_for('logout') }}" title="Sign out" style="font-size: 13px; color: #ef4444; font-weight: 700; text-decoration: none;">Log Out 🚪</a>
+        <form method="post" action="{{ url_for('logout') }}" style="display:inline; margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" title="Sign out" style="background:none; border:none; padding:0; cursor:pointer; font-size: 13px; color: #ef4444; font-weight: 700;">Log Out 🚪</button>
+        </form>
       {% else %}
         <a class="btn-header-login" href="{{ url_for('login') }}">
           <span>♟</span> Login / Register
@@ -1172,6 +1175,7 @@
         {% if package.available > 0 and g.user and g.user.role != 'admin' %}
           <form method="post" action="{{ url_for('create_booking') }}" class="trip-booking-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
             <input type="hidden" name="package_id" value="{{ package.id }}">
             <input type="hidden" name="return_to" value="{{ url_for('trip_details', package_id=package.id) }}#booking">
 
