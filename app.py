@@ -678,7 +678,7 @@ def initialize_db() -> None:
         )
         if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             demo_users = [
-                ("Aarav Mehta", "admin@wanderwise.local", "admin",
+                ("TravelEasy", "admin@wanderwise.local", "admin",
                  os.environ.get("TRAVEL_ERP_ADMIN_PASSWORD") or "Admin@123"),
                 ("Priya Sharma", "agent@wanderwise.local", "agent", "Agent@123"),
                 ("Maya Kapoor", "customer@wanderwise.local", "customer", "Travel@123"),
@@ -707,6 +707,10 @@ def initialize_db() -> None:
                        (ids["kabir@wanderwise.local"], "TE-L4-1004", 4, third))
             db.execute("INSERT INTO audit_logs(actor_id,action,record_type,record_id) VALUES(?,?,?,?)",
                        (ids["admin@wanderwise.local"], "Clean workspace initialized", "system", "seed"))
+
+        db.execute(
+            "UPDATE users SET name='TravelEasy' WHERE role='admin' AND name='Aarav Mehta'"
+        )
 
         # Ensure new columns exist on bookings table
         b_cols = [r[1] for r in db.execute("PRAGMA table_info(bookings)").fetchall()]
