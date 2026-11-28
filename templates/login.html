@@ -7,7 +7,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>{{ 'Create account' if register else 'Sign In to TravelEasy Travel Desk' }} · TravelEasy</title>
+  {% set active_portal = portal|default('all') %}
+  <title>{% if register %}Create account{% elif active_portal == 'admin' %}Admin Portal Login{% elif active_portal == 'agent' %}Partner Portal Login{% elif active_portal == 'customer' %}Traveler Login{% else %}Sign In to TravelEasy Workspace{% endif %} · TravelEasy</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='traveleasy-icon-192.png') }}">
   <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
@@ -56,9 +57,15 @@
           <a href="{{ url_for('public_home') }}" style="display: inline-block; margin-bottom: 10px;" title="TravelEasy · Travel around the world">
             <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
           </a>
-          <span class="eyebrow" style="color: #49634e; font-weight: 700;">{{ 'YOUR NEXT CHAPTER' if register else 'WORKSPACE ACCESS' }}</span>
-          <h2>{{ 'Create your account.' if register else 'Welcome back.' }}</h2>
-          <p>{{ 'Join us to reserve handcrafted Indian journeys.' if register else 'Sign in to access your travel desk, bookings, and earnings.' }}</p>
+          <span class="eyebrow" style="color: #49634e; font-weight: 700;">
+            {% if register %}YOUR NEXT CHAPTER{% elif active_portal == 'admin' %}ADMINISTRATOR WORKSPACE{% elif active_portal == 'agent' %}PARTNER &amp; AGENT DESK{% elif active_portal == 'customer' %}TRAVELLER ACCOUNT{% else %}UNIFIED WORKSPACE ACCESS{% endif %}
+          </span>
+          <h2>
+            {% if register %}Create your account.{% elif active_portal == 'admin' %}Admin Portal Login.{% elif active_portal == 'agent' %}Partner Portal Login.{% elif active_portal == 'customer' %}Traveler Sign In.{% else %}Welcome back.{% endif %}
+          </h2>
+          <p>
+            {% if register %}Join us to reserve handcrafted Indian journeys.{% elif active_portal == 'admin' %}Sign in with your administrator email and password to manage TravelEasy ERP.{% elif active_portal == 'agent' %}Sign in with your partner referral code or registered email to access your commission wallet.{% elif active_portal == 'customer' %}Sign in with your email and password to view bookings, vouchers, and upcoming trips.{% else %}Choose your portal tab below or sign in directly to your TravelEasy account.{% endif %}
+          </p>
         </div>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -69,32 +76,37 @@
           {% endfor %}
         {% endwith %}
 
-        {% if not register and demo_mode %}
-          <!-- 3-Role Direct Portal Selector (Demo Mode Only) -->
-          <div class="demo-role-selector">
-            <div class="demo-role-selector-label">
-              <span>⚡ QUICK PORTAL ACCESS</span>
-              <small style="color: #687e6c;">1-click direct fill</small>
+        {% if not register %}
+          <!-- Clean Role Portal Switcher Tabs (Zero Hardcoded Credentials) -->
+          <div class="demo-role-selector" style="padding: 10px;">
+            <div class="demo-role-selector-label" style="margin-bottom: 8px;">
+              <span>SELECT LOGIN PORTAL</span>
+              <small style="color: #687e6c;">Role-verified access</small>
             </div>
-            <div class="demo-chips-grid" style="grid-template-columns: repeat(3, 1fr);">
-              <button type="button" class="demo-chip-btn" onclick="quickFillRole('admin')" id="chip-admin" title="Log in as Single Administrator (Aarav Mehta)">
+            <div class="demo-chips-grid" style="grid-template-columns: repeat(4, 1fr); gap: 6px;">
+              <a href="{{ url_for('login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'all' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'all' else '#ffffff' }};">
+                <span>🌐 All</span>
+                <small>Unified</small>
+              </a>
+              <a href="{{ url_for('admin_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'admin' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'admin' else '#ffffff' }};">
                 <span>👑 Admin</span>
-                <small>Full Operations</small>
-              </button>
-              <button type="button" class="demo-chip-btn" onclick="quickFillRole('agent')" id="chip-agent" title="Log in as Referral Partner Agent (Priya Sharma)">
-                <span>💼 Agent</span>
-                <small>Partner Desk</small>
-              </button>
-              <button type="button" class="demo-chip-btn" onclick="quickFillRole('traveler')" id="chip-traveler" title="Log in as Traveler (Lokesh M M Ankith)">
+                <small>Operations</small>
+              </a>
+              <a href="{{ url_for('partner_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'agent' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'agent' else '#ffffff' }};">
+                <span>💼 Partner</span>
+                <small>L1–L4 Desk</small>
+              </a>
+              <a href="{{ url_for('customer_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'customer' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'customer' else '#ffffff' }};">
                 <span>✈️ Traveler</span>
-                <small>Lokesh Ankith</small>
-              </button>
+                <small>My Trips</small>
+              </a>
             </div>
           </div>
         {% endif %}
 
         <form method="post" class="auth-form" id="login-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="portal" value="{{ active_portal }}">
           <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
 
           {% if register %}
@@ -108,22 +120,21 @@
           {% endif %}
 
           <div class="auth-input-group">
-            <label for="login-email">{{ 'Email Address' if register else 'Email Address or Partner Referral ID' }}</label>
+            <label for="login-email">
+              {% if register or active_portal in ('admin', 'customer') %}Email Address{% elif active_portal == 'agent' %}Partner Referral ID or Email Address{% else %}Email Address or Partner Referral ID{% endif %}
+            </label>
             <div class="input-with-icon">
               <span class="input-icon-glyph">✉</span>
-              <input id="login-email" name="email" type="{{ 'email' if register else 'text' }}" autocomplete="username" placeholder="{{ 'e.g. name@example.com' if register else 'e.g. your@email.com or TE-L1-1001' }}" required>
+              <input id="login-email" name="email" type="{{ 'email' if (register or active_portal in ('admin', 'customer')) else 'text' }}" autocomplete="username" placeholder="{% if register or active_portal == 'customer' %}e.g. you@example.com{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in{% elif active_portal == 'agent' %}e.g. TE-L1-1001 or partner@example.com{% else %}e.g. you@example.com or TE-L1-1001{% endif %}" required>
             </div>
-            {% if not register %}
-              <small style="color: #64748b; font-size: 11px; margin-top: 4px; display: block;">Partners can sign in using their unique Level Referral Code (e.g. TE-L1-XXXX, TE-L2-XXXX, WW-1001) or Email, and password.</small>
+            {% if not register and active_portal in ('all', 'agent') %}
+              <small style="color: #64748b; font-size: 11px; margin-top: 4px; display: block;">Travel Partners can sign in using their unique Level Referral Code (e.g. TE-L1-XXXX, TE-L2-XXXX) or registered Email.</small>
             {% endif %}
           </div>
 
           <div class="auth-input-group">
             <label for="login-password">
               <span>Password</span>
-              {% if not register %}
-                <span style="font-weight: 400; color: #738576; font-size: 10px;">Enter password or pick role above</span>
-              {% endif %}
             </label>
             <div class="input-with-icon">
               <span class="input-icon-glyph">🔒</span>
@@ -144,10 +155,10 @@
               </div>
             </div>
             <div class="auth-input-group">
-              <label for="reg-referral">Agent Referral Code <span class="optional">(optional)</span></label>
+              <label for="reg-referral">Partner Referral Code <span class="optional">(optional)</span></label>
               <div class="input-with-icon">
                 <span class="input-icon-glyph">↗</span>
-                <input id="reg-referral" name="referral" placeholder="e.g. WW-1001" maxlength="24">
+                <input id="reg-referral" name="referral" placeholder="e.g. TE-L1-1001" maxlength="24">
               </div>
             </div>
           {% endif %}
@@ -176,46 +187,6 @@
     </section>
   </main>
 
-  {% if demo_mode %}
-  <script>
-    function quickFillRole(role) {
-      const emailField = document.getElementById('login-email');
-      const passField = document.getElementById('login-password');
-      if (!emailField || !passField) return;
-
-      // Reset button highlights
-      document.querySelectorAll('.demo-chip-btn').forEach(btn => btn.style.borderColor = '#d8e2d4');
-
-      if (role === 'admin') {
-        emailField.value = 'admin@wanderwise.local';
-        passField.value = 'Admin@123';
-        const chip = document.getElementById('chip-admin');
-        if (chip) chip.style.borderColor = '#2a4c35';
-      } else if (role === 'agent') {
-        emailField.value = 'agent@wanderwise.local';
-        passField.value = 'Agent@123';
-        const chip = document.getElementById('chip-agent');
-        if (chip) chip.style.borderColor = '#2a4c35';
-      } else if (role === 'traveler') {
-        emailField.value = 'lokeshmmankith@gmail.com';
-        passField.value = 'Lokesh@123';
-        const chip = document.getElementById('chip-traveler');
-        if (chip) chip.style.borderColor = '#2a4c35';
-      }
-      emailField.focus();
-    }
-
-    function togglePasswordVisibility() {
-      const passField = document.getElementById('login-password');
-      if (!passField) return;
-      if (passField.type === 'password') {
-        passField.type = 'text';
-      } else {
-        passField.type = 'password';
-      }
-    }
-  </script>
-  {% else %}
   <script>
     function togglePasswordVisibility() {
       const passField = document.getElementById('login-password');
@@ -223,6 +194,5 @@
       passField.type = passField.type === 'password' ? 'text' : 'password';
     }
   </script>
-  {% endif %}
 </body>
 </html>

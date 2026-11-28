@@ -1545,22 +1545,33 @@ def reserved_withdrawals(agent_id: int) -> int:
     ).fetchone()[0]
 
 
-@app.route("/login", methods=["GET", "POST"])
-def login() -> Any:
+def _normalize_portal_name(raw: str | None) -> str:
+    val = (raw or "all").strip().lower()
+    if val in ("partner", "agent"):
+        return "agent"
+    if val in ("traveler", "traveller", "customer"):
+        return "customer"
+    if val == "admin":
+        return "admin"
+    return "all"
+
+
+def _handle_portal_login(forced_portal: str | None = None) -> Any:
+    portal = _normalize_portal_name(forced_portal or request.form.get("portal") or request.args.get("portal"))
     if g.user:
         return redirect(safe_local_next(request.args.get("next")) or url_for("dashboard"))
     if request.method == "POST":
         if not _check_rate_limit("login", limit=15, window_sec=60):
             flash("Too many sign-in attempts. Please wait a minute and try again.", "error")
-            return render_template("login.html", register=False), 429
+            return render_template("login.html", register=False, portal=portal), 429
         identifier = request.form.get("email", "").strip()
         password = request.form.get("password", "")
-        # Allow login via Email OR Partner Referral ID (supports TE-LX-XXXX, TE-XXXXX, and legacy WW-XXXX)
+        # Allow login via Email OR Partner Referral ID (in Partner/Unified portals)
         user = g.db.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (identifier,)).fetchone()
         agent_row = None
         if user:
             agent_row = g.db.execute("SELECT * FROM agents WHERE user_id=?", (user["id"],)).fetchone()
-        else:
+        elif portal in ("all", "agent"):
             agent_row = find_agent_by_code(g.db, identifier)
             if not agent_row:
                 agent_row = g.db.execute("SELECT * FROM agents WHERE UPPER(code)=?", (identifier.upper(),)).fetchone()
@@ -1570,18 +1581,26 @@ def login() -> Any:
         if user and check_password_hash(user["password_hash"], password):
             if "is_active" in user.keys() and int(user["is_active"] or 0) != 1:
                 flash("This account has been deactivated. Please contact the administrator.", "error")
-                return render_template("login.html", register=False)
+                return render_template("login.html", register=False, portal=portal)
+            if portal in ("admin", "agent", "customer") and user["role"] != portal:
+                portal_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
+                actual_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
+                flash(
+                    f"This account belongs to the {actual_names.get(user['role'], 'appropriate')} — please switch to that tab above to sign in.",
+                    "error",
+                )
+                return render_template("login.html", register=False, portal=portal)
             # Check partner two-step validation status
             if user["role"] == "agent" and agent_row:
                 if agent_row["status"] == "pending_approval":
                     flash("Your partner application is pending Owner approval. You can log in once your application is approved and your unique Referral Code is activated.", "error")
-                    return render_template("login.html", register=False)
+                    return render_template("login.html", register=False, portal=portal)
                 elif agent_row["status"] == "rejected":
                     flash("Your partner application was reviewed and not approved by the Owner.", "error")
-                    return render_template("login.html", register=False)
+                    return render_template("login.html", register=False, portal=portal)
                 elif agent_row["status"] == "suspended":
                     flash("Your partner account is suspended. Please contact the administrator.", "error")
-                    return render_template("login.html", register=False)
+                    return render_template("login.html", register=False, portal=portal)
 
             next_url = safe_local_next(request.form.get("next") or request.args.get("next"))
             session.clear()
@@ -1590,8 +1609,33 @@ def login() -> Any:
             session["csrf_token"] = secrets.token_urlsafe(32)
             return redirect(next_url or url_for("dashboard"))
 
-        flash("That email/referral ID and password combination wasn’t recognized.", "error")
-    return render_template("login.html", register=False)
+        flash("That login credential and password combination wasn’t recognized.", "error")
+    return render_template("login.html", register=False, portal=portal)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login() -> Any:
+    return _handle_portal_login(None)
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login() -> Any:
+    return _handle_portal_login("admin")
+
+
+@app.route("/partner/login", methods=["GET", "POST"])
+def partner_login() -> Any:
+    return _handle_portal_login("agent")
+
+
+@app.route("/agent/login", methods=["GET", "POST"])
+def agent_login() -> Any:
+    return _handle_portal_login("agent")
+
+
+@app.route("/customer/login", methods=["GET", "POST"])
+def customer_login() -> Any:
+    return _handle_portal_login("customer")
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -2319,6 +2363,7 @@ def dashboard() -> Any:
         "review_count": g.db.execute("SELECT COUNT(*) FROM reviews").fetchone()[0],
         "active_packages": g.db.execute("SELECT COUNT(*) FROM packages WHERE status='active'").fetchone()[0],
         "total_packages": g.db.execute("SELECT COUNT(*) FROM packages").fetchone()[0],
+        "new_bookings_24h": g.db.execute("SELECT COUNT(*) FROM bookings WHERE datetime(created_at) >= datetime('now', '-24 hours')").fetchone()[0] if role == "admin" else 0,
     }
     all_packages = g.db.execute(
         "SELECT *, capacity-reserved AS available FROM packages ORDER BY id"
@@ -2468,6 +2513,53 @@ def dashboard() -> Any:
         date_params,
     ).fetchall() if role == "admin" else []
 
+    package_sales_stats: list[dict[str, Any]] = []
+    payment_collection_stats: dict[str, Any] = {
+        "collected_paise": 0, "pending_paise": 0, "refunded_paise": 0,
+        "collected_pct": 0.0, "pending_pct": 0.0, "refunded_pct": 0.0,
+    }
+    if role == "admin":
+        raw_pkg_sales = g.db.execute(
+            f"""SELECT p.id, p.title, p.destination,
+                       COUNT(b.id) AS booking_count,
+                       COALESCE(SUM(b.travellers), 0) AS guests_count,
+                       COALESCE(SUM(b.total_paise), 0) AS revenue_paise
+                FROM packages p
+                LEFT JOIN bookings b ON b.package_id = p.id AND b.status != 'cancelled' {booking_period_sql}
+                GROUP BY p.id
+                ORDER BY revenue_paise DESC, booking_count DESC, p.id ASC
+                LIMIT 6""",
+            date_params,
+        ).fetchall()
+        max_pkg_rev = max(1, max((int(r["revenue_paise"]) for r in raw_pkg_sales), default=1))
+        for r in raw_pkg_sales:
+            rev = int(r["revenue_paise"])
+            package_sales_stats.append({
+                "id": r["id"],
+                "title": r["title"],
+                "destination": r["destination"],
+                "booking_count": int(r["booking_count"]),
+                "guests_count": int(r["guests_count"]),
+                "revenue_paise": rev,
+                "bar_pct": max(4, round((rev / max_pkg_rev) * 100)) if rev > 0 else 0,
+            })
+
+        coll_p = int(finance_summary.get("collected_cash_paise", 0))
+        pend_p = int(finance_summary.get("outstanding_customer_paise", 0))
+        ref_p = int(finance_summary.get("refunds_processed_paise", 0))
+        tot_flow = max(1, coll_p + pend_p + ref_p)
+        coll_pct = round((coll_p / tot_flow) * 100, 1)
+        pend_pct = round((pend_p / tot_flow) * 100, 1)
+        ref_pct = max(0.0, round(100.0 - coll_pct - pend_pct, 1)) if (coll_p + pend_p + ref_p) > 0 else 0.0
+        payment_collection_stats = {
+            "collected_paise": coll_p,
+            "pending_paise": pend_p,
+            "refunded_paise": ref_p,
+            "collected_pct": coll_pct,
+            "pending_pct": pend_pct,
+            "refunded_pct": ref_pct,
+        }
+
     partner_sales = g.db.execute(
         f"""SELECT a.id, a.code, u.name, a.level, a.depth,
                   COUNT(b.id) as booking_count,
@@ -2497,6 +2589,8 @@ def dashboard() -> Any:
     ag_level = request.args.get("ag_level", "").strip()
     ag_status = request.args.get("ag_status", "").strip().lower()
     ag_kyc = request.args.get("ag_kyc", "").strip().lower()
+    ag_from = request.args.get("ag_from", "").strip()
+    ag_to = request.args.get("ag_to", "").strip()
     ag_sort = request.args.get("ag_sort", "depth").strip().lower()
 
     hierarchy_agents = g.db.execute(
@@ -2536,6 +2630,11 @@ def dashboard() -> Any:
             if ag_status in ("active", "suspended", "pending_approval") and ad["status"] != ag_status:
                 continue
             if ag_kyc in ("pending", "verified", "rejected") and ad["kyc_status"] != ag_kyc:
+                continue
+            reg_day = (ad.get("created_at") or "")[:10]
+            if ag_from and reg_day and reg_day < ag_from:
+                continue
+            if ag_to and reg_day and reg_day > ag_to:
                 continue
             filtered_hierarchy_agents.append(ad)
         if ag_sort == "revenue":
@@ -2804,6 +2903,7 @@ def dashboard() -> Any:
 
     finance_entries: list[sqlite3.Row] = []
     refunds_list: list[sqlite3.Row] = []
+    finance_periodic_summaries: dict[str, list[dict[str, Any]]] = {"daily": [], "monthly": [], "annual": []}
     if role == "admin" and view == "finance":
         f_clauses: list[str] = []
         f_params: list[Any] = []
@@ -2830,14 +2930,77 @@ def dashboard() -> Any:
                ORDER BY r.created_at DESC"""
         ).fetchall()
 
+        def _build_periodic_buckets(fmt_expr: str, limit_n: int) -> list[dict[str, Any]]:
+            b_rows = g.db.execute(
+                f"""SELECT {fmt_expr} AS bucket,
+                           COUNT(*) AS bookings_count,
+                           COALESCE(SUM(CASE WHEN b.status != 'cancelled' THEN b.total_paise ELSE 0 END), 0) AS gross_paise,
+                           COALESCE(SUM(CASE WHEN b.status IN ('confirmed', 'completed') THEN b.total_paise ELSE 0 END), 0) AS collected_paise
+                    FROM bookings b
+                    WHERE b.created_at IS NOT NULL
+                    GROUP BY bucket ORDER BY bucket DESC LIMIT ?""",
+                (limit_n,),
+            ).fetchall()
+            r_map = {
+                r["bucket"]: int(r["refunds_paise"])
+                for r in g.db.execute(
+                    f"""SELECT {fmt_expr.replace('b.created_at', 'r.created_at')} AS bucket,
+                               COALESCE(SUM(r.amount_paise), 0) AS refunds_paise
+                        FROM refunds r
+                        WHERE r.status = 'processed'
+                        GROUP BY bucket"""
+                ).fetchall()
+            }
+            e_map = {
+                r["bucket"]: int(r["expenses_paise"])
+                for r in g.db.execute(
+                    f"""SELECT {fmt_expr.replace('b.created_at', 'fe.entry_date')} AS bucket,
+                               COALESCE(SUM(CASE WHEN fe.category != 'other_income' THEN fe.amount_paise ELSE 0 END), 0) AS expenses_paise
+                        FROM finance_entries fe
+                        GROUP BY bucket"""
+                ).fetchall()
+            }
+            out: list[dict[str, Any]] = []
+            for br in b_rows:
+                bk = br["bucket"]
+                coll = int(br["collected_paise"])
+                ref = r_map.get(bk, 0)
+                exp = e_map.get(bk, 0)
+                out.append({
+                    "bucket": bk,
+                    "bookings_count": int(br["bookings_count"]),
+                    "gross_paise": int(br["gross_paise"]),
+                    "collected_paise": coll,
+                    "refunds_paise": ref,
+                    "expenses_paise": exp,
+                    "net_paise": coll - ref - exp,
+                })
+            return out
+
+        finance_periodic_summaries = {
+            "daily": _build_periodic_buckets("date(b.created_at)", 14),
+            "monthly": _build_periodic_buckets("strftime('%Y-%m', b.created_at)", 12),
+            "annual": _build_periodic_buckets("strftime('%Y', b.created_at)", 5),
+        }
+
     report_key = request.args.get("report", "bookings").strip()
     report_q = request.args.get("rq", "").strip()
     report_sort = request.args.get("sort_dir", "desc").strip().lower()
     report_dataset: dict[str, Any] = {}
+    report_per_page = 50
+    report_page = page
+    report_total_pages = 1
+    report_rows_page: list[Any] = []
     if role == "admin" and view == "reports":
         report_dataset = admin_reports.build_report_dataset(
             g.db, report_key, start_iso, end_iso, report_q, report_sort
         )
+        all_rows = report_dataset.get("rows", [])
+        report_total_pages = max(1, (len(all_rows) + report_per_page - 1) // report_per_page)
+        if report_page > report_total_pages:
+            report_page = report_total_pages
+        offset = (report_page - 1) * report_per_page
+        report_rows_page = all_rows[offset : offset + report_per_page]
 
     my_sponsor = None
     downline_recruits = []
@@ -2918,10 +3081,11 @@ def dashboard() -> Any:
         transport_stats=transport_stats, status_stats=status_stats, status_donut=status_donut,
         monthly_revenue_points=monthly_revenue_points, monthly_polyline=monthly_polyline, monthly_polygon=monthly_polygon,
         l1_l4_commission_stats=l1_l4_commission_stats,
-        package_occupancy=package_occupancy, partner_sales=partner_sales,
+        package_occupancy=package_occupancy, package_sales_stats=package_sales_stats,
+        payment_collection_stats=payment_collection_stats, partner_sales=partner_sales,
         pending_partners=pending_partners, hierarchy_agents=hierarchy_agents,
         filtered_hierarchy_agents=filtered_hierarchy_agents, agent_tree_nodes=agent_tree_nodes,
-        ag_q=ag_q, ag_level=ag_level, ag_status=ag_status, ag_kyc=ag_kyc, ag_sort=ag_sort,
+        ag_q=ag_q, ag_level=ag_level, ag_status=ag_status, ag_kyc=ag_kyc, ag_from=ag_from, ag_to=ag_to, ag_sort=ag_sort,
         all_agents_directory=all_agents_directory,
         ledger_transactions_list=ledger_transactions_list, my_sponsor=my_sponsor,
         downline_recruits=downline_recruits, ledger_earnings=ledger_earnings,
@@ -2941,7 +3105,10 @@ def dashboard() -> Any:
         customer_detail=customer_detail, customer_bookings=customer_bookings,
         customer_refunds=customer_refunds, customer_inquiries=customer_inquiries,
         finance_summary=finance_summary, finance_entries=finance_entries, refunds_list=refunds_list,
+        finance_periodic_summaries=finance_periodic_summaries,
         report_key=report_key, report_q=report_q, report_sort=report_sort, report_dataset=report_dataset,
+        report_rows_page=report_rows_page, report_page=report_page, report_total_pages=report_total_pages,
+        report_per_page=report_per_page,
     )
 
 

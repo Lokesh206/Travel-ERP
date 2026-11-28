@@ -671,12 +671,22 @@
       <p>Travel around the world.<br>Philippines, Kashmir, Dubai, Bali, Goa, Kerala, Agra, Amritsar, Kevadia, Thailand &amp; beyond.</p>
       <a class="footer-contact-link" href="#contact">Contact the travel desk ↗</a>
     </div>
-    <div class="footer-bottom">
+      <div class="footer-bottom">
       <span>© {{ today[:4] if today else '2026' }} TravelEasy · Travel around the world.</span>
       {% if g.user %}
-        <span>Signed in as <strong>{{ g.user.name }}</strong> ({{ g.user.role|title }}) · <a href="{{ url_for('logout') }}" style="color: #f7a699; font-weight: 700;">Log Out 🚪</a></span>
+        <span>Signed in as <strong>{{ g.user.name }}</strong> ({{ g.user.role|title }}) ·
+          <a href="{{ url_for('dashboard') }}" style="color: #93c5fd; font-weight: 700;">Open Dashboard ↗</a> ·
+          <form method="post" action="{{ url_for('logout') }}" style="display: inline; margin: 0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" style="background: none; border: none; padding: 0; color: #f7a699; font-weight: 700; cursor: pointer; font-family: inherit; font-size: inherit;">Log Out 🚪</button>
+          </form>
+        </span>
       {% else %}
-        <a href="{{ url_for('login') }}">Staff, Partner &amp; Traveller Sign In ↗</a>
+        <span>
+          <a href="{{ url_for('admin_login') }}">Admin Portal</a> ·
+          <a href="{{ url_for('partner_login') }}">Partner Portal</a> ·
+          <a href="{{ url_for('customer_login') }}">Traveler Sign In ↗</a>
+        </span>
       {% endif %}
       <span>Verified Bookings &amp; 24/7 Travel Desk Support</span>
     </div>
