@@ -83,11 +83,7 @@
               <span>SELECT LOGIN PORTAL</span>
               <small style="color: #687e6c;">Role-verified access</small>
             </div>
-            <div class="demo-chips-grid" style="grid-template-columns: repeat(4, 1fr); gap: 6px;">
-              <a href="{{ url_for('login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'all' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'all' else '#ffffff' }};">
-                <span>🌐 All</span>
-                <small>Unified</small>
-              </a>
+            <div class="demo-chips-grid" style="grid-template-columns: repeat(3, 1fr); gap: 8px;">
               <a href="{{ url_for('admin_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'admin' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'admin' else '#ffffff' }};">
                 <span>👑 Admin</span>
                 <small>Operations</small>
@@ -97,7 +93,7 @@
                 <small>L1–L4 Desk</small>
               </a>
               <a href="{{ url_for('customer_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'customer' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'customer' else '#ffffff' }};">
-                <span>✈️ Traveler</span>
+                <span>✈️ Traveller</span>
                 <small>My Trips</small>
               </a>
             </div>
