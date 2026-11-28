@@ -117,16 +117,32 @@
 
           <div class="auth-input-group">
             <label for="login-email">
-              {% if register or active_portal in ('admin', 'customer') %}Email Address{% elif active_portal == 'agent' %}Partner Referral ID or Email Address{% else %}Email Address or Partner Referral ID{% endif %}
+              {% if register %}Email Address{% elif active_portal == 'agent' %}Partner Referral ID, Email, or Mobile Number{% elif active_portal in ('admin', 'customer') %}Email Address or Mobile Number{% else %}Email, Mobile Number, or Referral ID{% endif %}
             </label>
             <div class="input-with-icon">
               <span class="input-icon-glyph">✉</span>
-              <input id="login-email" name="email" type="{{ 'email' if (register or active_portal in ('admin', 'customer')) else 'text' }}" autocomplete="username" placeholder="{% if register or active_portal == 'customer' %}e.g. you@example.com{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in{% elif active_portal == 'agent' %}e.g. TE-L1-1001 or partner@example.com{% else %}e.g. you@example.com or TE-L1-1001{% endif %}" required>
+              <input id="login-email" name="email" type="{{ 'email' if register else 'text' }}" autocomplete="username" placeholder="{% if register %}e.g. you@example.com{% elif active_portal == 'customer' %}e.g. you@example.com or 9876543210{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in or mobile{% elif active_portal == 'agent' %}e.g. TE-L1-1001, partner@example.com, or mobile{% else %}e.g. email, 9876543210, or TE-L1-1001{% endif %}" required>
             </div>
-            {% if not register and active_portal in ('all', 'agent') %}
-              <small style="color: #64748b; font-size: 11px; margin-top: 4px; display: block;">Travel Partners can sign in using their unique Level Referral Code (e.g. TE-L1-XXXX, TE-L2-XXXX) or registered Email.</small>
+            {% if not register %}
+              <small style="color: #64748b; font-size: 11px; margin-top: 4px; display: block;">
+                {% if active_portal == 'agent' %}
+                  Sign in with your Level Referral Code (TE-L1-XXXX), registered Email, or Mobile Number.
+                {% else %}
+                  You can sign in with your registered Email Address or Mobile Number{% if active_portal == 'all' %} (or Partner Code){% endif %}.
+                {% endif %}
+              </small>
             {% endif %}
           </div>
+
+          {% if register %}
+            <div class="auth-input-group">
+              <label for="reg-phone">Mobile Number <span class="optional">(recommended for number login)</span></label>
+              <div class="input-with-icon">
+                <span class="input-icon-glyph">📱</span>
+                <input id="reg-phone" name="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" maxlength="20">
+              </div>
+            </div>
+          {% endif %}
 
           <div class="auth-input-group">
             <label for="login-password">

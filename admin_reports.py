@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 from datetime import date, timedelta
 from io import BytesIO
 import sqlite3
@@ -13,6 +14,15 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+
+def subtract_months(ref_date: date, months: int) -> date:
+    """Subtract calendar months cleanly, clamping day-of-month to month end."""
+    total_m = (ref_date.year * 12 + (ref_date.month - 1)) - months
+    yr = total_m // 12
+    mo = (total_m % 12) + 1
+    max_d = calendar.monthrange(yr, mo)[1]
+    return date(yr, mo, min(ref_date.day, max_d))
 
 
 def current_monthly_cycle(ref_date: date | None = None) -> tuple[str, str]:
@@ -30,14 +40,18 @@ def current_monthly_cycle(ref_date: date | None = None) -> tuple[str, str]:
 
 
 DATE_PRESETS: list[tuple[str, str]] = [
-    ("all", "All Time"),
-    ("monthly_cycle", "Monthly Cycle (28th–28th)"),
+    ("all", "All Active"),
+    ("1m", "1 Month"),
+    ("2m", "2 Months"),
+    ("3m", "3 Months"),
+    ("4m", "4 Months"),
+    ("5m", "5 Months"),
+    ("monthly_cycle", "Cycle (28th–28th)"),
     ("today", "Today"),
-    ("7d", "Last 7 Days"),
-    ("30d", "Last 30 Days"),
+    ("7d", "7 Days"),
     ("this_month", "This Month"),
-    ("prev_month", "Previous Month"),
-    ("ytd", "Year-to-Date"),
+    ("prev_month", "Prev Month"),
+    ("ytd", "YTD"),
     ("custom", "Custom Range"),
 ]
 
@@ -52,6 +66,12 @@ def resolve_date_range(
     key = (period or "all").strip().lower()
     s_raw = (start_str or "").strip()
     e_raw = (end_str or "").strip()
+
+    if key in ("1m", "2m", "3m", "4m", "5m"):
+        n_m = int(key[0])
+        st = subtract_months(today_d, n_m).isoformat()
+        lbl = f"Last {n_m} Month{'s' if n_m > 1 else ''}"
+        return key, lbl, st, today_d.isoformat()
 
     if key == "monthly_cycle":
         cs, ce = current_monthly_cycle(today_d)

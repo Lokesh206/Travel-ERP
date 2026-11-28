@@ -1827,8 +1827,16 @@
         </div>
 
         {% if g.user.role == 'admin' %}
+          <div style="padding: 10px 20px; background: #ffffff; border-bottom: 1px solid #e2e8f0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+            <strong style="font-size: 11px; color: #334155; margin-right: 4px;">📅 Booking Window (1–5 Months):</strong>
+            {% for p_key, p_lbl in [('1m','1 Month'), ('2m','2 Months'), ('3m','3 Months'), ('4m','4 Months'), ('5m','5 Months'), ('monthly_cycle','Cycle (28th–28th)'), ('all','All Active')] %}
+              <a href="{{ url_for('dashboard', view='bookings', period=p_key, q=bq, pkg=b_pkg, dep_date=b_dep, status=b_status, pay_status=b_pay) }}" class="mini-action" style="{% if period == p_key %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}">{{ p_lbl }}</a>
+            {% endfor %}
+            <span style="margin-left: auto; font-size: 11px; color: #64748b;">Auto-archiving bookings older than <code>{{ cutoff_5m_date }}</code> (5M)</span>
+          </div>
           <form method="get" action="{{ url_for('dashboard') }}" style="padding: 14px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
             <input type="hidden" name="view" value="bookings">
+            <input type="hidden" name="period" value="{{ period }}">
             <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Search Booking / Guest
               <input name="q" type="search" value="{{ bq or '' }}" placeholder="Ref ID, mobile, or code" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; background: #fff;">
             </label>
@@ -2534,8 +2542,8 @@
           </div>
           <span class="level-badge">{{ agent_tree_nodes|length }} Nodes</span>
         </div>
-        <div style="max-height: 260px; overflow: auto; padding-right: 4px;">
-          {% for node in agent_tree_nodes[:40] %}
+        <div style="max-height: 320px; overflow: auto; padding: 14px 18px;">
+          {% for node in agent_tree_nodes %}
             <div class="tree-node" style="margin-left: {{ [node.tree_indent * 22, 110]|min }}px; border-left: 3px solid {{ '#ea580c' if node.depth == 1 else ('#0f172a' if node.depth == 2 else '#059669') }};">
               <div>
                 <strong>{{ node.name }}</strong>
@@ -2583,8 +2591,8 @@
         </div>
         <form method="get" action="{{ url_for('dashboard') }}" style="padding: 14px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
           <input type="hidden" name="view" value="agents">
-          <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Search Agent / Code
-            <input name="ag_q" type="search" value="{{ ag_q or '' }}" placeholder="Name, email or TE-..." style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; background: #fff;">
+          <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Search Agent / Code / Phone
+            <input name="ag_q" type="search" value="{{ ag_q or '' }}" placeholder="Name, email, mobile or TE-..." style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; background: #fff;">
           </label>
           <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Hierarchy Level
             <select name="ag_level" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; background: #fff;">
@@ -2617,12 +2625,13 @@
           <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Registered To
             <input name="ag_to" type="date" value="{{ ag_to or '' }}" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; background: #fff;">
           </label>
-          <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Rank By
+          <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Shortlist / Rank By
             <select name="ag_sort" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; background: #fff;">
-              <option value="depth" {{ 'selected' if ag_sort == 'depth' }}>Hierarchy Tier</option>
-              <option value="revenue" {{ 'selected' if ag_sort == 'revenue' }}>Top Sales Volume</option>
-              <option value="commissions" {{ 'selected' if ag_sort == 'commissions' }}>Top Commissions</option>
-              <option value="bookings" {{ 'selected' if ag_sort == 'bookings' }}>Most Bookings</option>
+              <option value="depth" {{ 'selected' if ag_sort == 'depth' }}>All Agents (By Tier)</option>
+              <option value="revenue" {{ 'selected' if ag_sort == 'revenue' }}>Shortlist: Top Sales Volume</option>
+              <option value="commissions" {{ 'selected' if ag_sort == 'commissions' }}>Shortlist: Top Commissions</option>
+              <option value="bookings" {{ 'selected' if ag_sort == 'bookings' }}>Shortlist: Most Bookings</option>
+              <option value="recruits" {{ 'selected' if ag_sort == 'recruits' }}>Shortlist: Top Direct Recruits</option>
             </select>
           </label>
           <div style="display: flex; gap: 8px; align-items: center;">
@@ -3377,10 +3386,10 @@
       <section class="panel form-panel" style="margin-bottom: 22px; border-left: 4px solid {{ '#dc2626' if (monthly_archive_downloaded and monthly_archive_downloaded.start == m_start and monthly_archive_downloaded.end == m_end) else '#ea580c' }};">
         <div class="panel-heading">
           <div>
-            <span class="eyebrow" style="color: #c2410c;">TWO-STEP CYCLE ARCHIVE &amp; CLEANSE</span>
-            <h2>Download Full Month Archive, Then Erase Cycle History</h2>
+            <span class="eyebrow" style="color: #c2410c;">5-MONTH AUTO ROLLOVER &amp; MANUAL CYCLE BOOKING ARCHIVE</span>
+            <h2>Download Report &amp; Clear Cycle Bookings (Users &amp; Agents Stay Lifelong)</h2>
             <p class="muted" style="font-size: 13px; margin: 4px 0 0;">
-              Data stays stored permanently across every login/logout until you explicitly download this period and confirm <code>ERASE</code>. Admin accounts, Tour Packages, and Commission Rules are always preserved, and an automatic SQLite snapshot backup is created right before clearing.
+              <strong>Registered Customers, Partners/Agents, Wallet Balances, Tour Packages &amp; Admin Accounts remain 100% permanent forever.</strong> Bookings stay active for 1–5 months; bookings older than 5 months (before <code>{{ cutoff_5m_date }}</code>) are automatically saved as Excel/PDF reports below before rolling over. You can also download &amp; clear a completed monthly booking window below.
             </p>
           </div>
         </div>
@@ -3395,22 +3404,47 @@
             {% if cycle_ready %}
               <p style="margin: 8px 0 0; font-size: 12px; color: #15803d; font-weight: 700;">✓ Downloaded ({{ monthly_archive_downloaded.fmt|upper }}) at {{ monthly_archive_downloaded.downloaded_at }} — Step 2 unlocked.</p>
             {% else %}
-              <p style="margin: 8px 0 0; font-size: 12px; color: #b45309; font-weight: 600;">Download Excel or PDF first to unlock Step 2 erase.</p>
+              <p style="margin: 8px 0 0; font-size: 12px; color: #b45309; font-weight: 600;">Download Excel or PDF first to unlock Step 2 booking rollover.</p>
             {% endif %}
           </div>
 
-          <form method="post" action="{{ url_for('erase_monthly_history') }}" onsubmit="return confirm('Erase all downloaded cycle history for {{ m_start }} to {{ m_end }}? A full SQLite snapshot backup will be created first.');" style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 14px 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: end;">
+          <form method="post" action="{{ url_for('erase_monthly_history') }}" onsubmit="return confirm('Save report and clear ONLY bookings for {{ m_start }} to {{ m_end }}? All registered Agents, Customers, and Wallet Balances remain intact.');" style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 14px 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: end;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="m_start" value="{{ m_start }}">
             <input type="hidden" name="m_end" value="{{ m_end }}">
             <label style="font-size: 12px; font-weight: 700; color: #881337; flex: 1; min-width: 170px;">
-              Step 2: Type <code>ERASE</code> to Purge Cycle
+              Step 2: Type <code>ERASE</code> to Clear Bookings Only
               <input name="confirm_text" type="text" placeholder="Type ERASE" required {% if not cycle_ready %}disabled{% endif %} style="height: 36px; width: 100%; margin-top: 4px; background: #fff;">
             </label>
             <button type="submit" class="button" {% if not cycle_ready %}disabled style="height: 36px; background: #cbd5e1; color: #64748b; border: none; cursor: not-allowed;"{% else %}style="height: 36px; background: #dc2626; color: #fff; border: none;"{% endif %}>
-              🗑 Erase Month History
+              🗑 Save &amp; Clear Bookings
             </button>
           </form>
+        </div>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">PERMANENT REPORT REPOSITORY ({{ saved_booking_archives|length }})</span><h2>Saved 5-Month &amp; Cycle Booking Archive Reports</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Archive Ref</th><th>Period Covered</th><th>Bookings</th><th>Gross Volume</th><th>Mode</th><th>Created</th><th>Downloads</th></tr></thead>
+          <tbody>
+            {% for sa in saved_booking_archives %}
+              <tr>
+                <td><code>{{ sa.archive_ref }}</code></td>
+                <td><strong>{{ sa.start_date }}</strong> → <strong>{{ sa.end_date }}</strong></td>
+                <td>{{ sa.booking_count }}</td>
+                <td><strong>{{ (sa.gross_paise / 100)|inr }}</strong></td>
+                <td><span class="status-badge">{{ sa.trigger_mode|replace('_',' ')|title }}</span></td>
+                <td><small>{{ sa.created_at[:16]|replace('T',' ') }}</small></td>
+                <td style="display:flex; gap:6px;">
+                  <a href="{{ url_for('download_saved_archive', archive_id=sa.id, fmt='xlsx') }}" class="mini-action">⬇ Excel</a>
+                  <a href="{{ url_for('download_saved_archive', archive_id=sa.id, fmt='pdf') }}" class="mini-action">⬇ PDF</a>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="7" class="empty-cell">No archived booking cycles saved yet. Bookings older than 5 months (before {{ cutoff_5m_date }}) will auto-save here.</td></tr>
+            {% endfor %}
+          </tbody></table>
         </div>
       </section>
 
@@ -4307,6 +4341,37 @@
           {% endif %}
         </section>
       {% endif %}
+
+      <section class="panel table-panel" style="margin-top: 20px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">SAVED 5-MONTH &amp; CYCLE BOOKING ARCHIVES ({{ saved_booking_archives|length }})</span>
+            <h2>Saved 5-Month Reports Repository</h2>
+          </div>
+          <a href="{{ url_for('dashboard', view='monthly_archive') }}" class="text-link">Open Monthly Archive Desk ↗</a>
+        </div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Archive Ref</th><th>Period Covered</th><th>Bookings</th><th>Gross Volume</th><th>Mode</th><th>Created</th><th>Download</th></tr></thead>
+          <tbody>
+            {% for sa in saved_booking_archives %}
+              <tr>
+                <td><code>{{ sa.archive_ref }}</code></td>
+                <td>{{ sa.start_date }} → {{ sa.end_date }}</td>
+                <td>{{ sa.booking_count }}</td>
+                <td><strong>{{ (sa.gross_paise / 100)|inr }}</strong></td>
+                <td><span class="status-badge">{{ sa.trigger_mode|replace('_',' ')|title }}</span></td>
+                <td><small>{{ sa.created_at[:16]|replace('T',' ') }}</small></td>
+                <td style="display:flex; gap:6px;">
+                  <a href="{{ url_for('download_saved_archive', archive_id=sa.id, fmt='xlsx') }}" class="mini-action">⬇ Excel</a>
+                  <a href="{{ url_for('download_saved_archive', archive_id=sa.id, fmt='pdf') }}" class="mini-action">⬇ PDF</a>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="7" class="empty-cell">No 5-month archived booking reports yet. Active bookings remain displayed for 1–5 months before automatic archival.</td></tr>
+            {% endfor %}
+          </tbody></table>
+        </div>
+      </section>
 
     <!-- =================================================================== -->
     <!-- VIEW: GUIDE (SYSTEM ARCHITECTURE, COMMISSION ENGINE & CREDENTIALS) -->

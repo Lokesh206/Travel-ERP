@@ -720,6 +720,34 @@ def initialize_db() -> None:
             "UPDATE users SET name='TravelEasy' WHERE role='admin' AND name='Aarav Mehta'"
         )
 
+        # Ensure users table carries optional mobile phone for phone-number login
+        u_cols = [r[1] for r in db.execute("PRAGMA table_info(users)").fetchall()]
+        if "phone" not in u_cols:
+            db.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+        db.execute(
+            """UPDATE users SET phone = (
+                   SELECT a.phone FROM agents a WHERE a.user_id = users.id AND a.phone IS NOT NULL AND a.phone != ''
+               )
+               WHERE (phone IS NULL OR phone = '')
+                 AND EXISTS (SELECT 1 FROM agents a WHERE a.user_id = users.id AND a.phone IS NOT NULL AND a.phone != '')"""
+        )
+
+        # Permanent metadata log of saved 5-month booking archive reports
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS saved_booking_archives (
+                id INTEGER PRIMARY KEY,
+                archive_ref TEXT NOT NULL UNIQUE,
+                start_date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                booking_count INTEGER NOT NULL DEFAULT 0,
+                gross_paise INTEGER NOT NULL DEFAULT 0,
+                xlsx_filename TEXT,
+                pdf_filename TEXT,
+                trigger_mode TEXT NOT NULL DEFAULT 'auto_5m',
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+        """)
+
         # Ensure new columns exist on bookings table
         b_cols = [r[1] for r in db.execute("PRAGMA table_info(bookings)").fetchall()]
         for col in ["payment_method", "payment_ref", "return_date", "guest_name", "guest_email", "guest_phone", "transport_mode"]:
@@ -1570,6 +1598,41 @@ def _normalize_portal_name(raw: str | None) -> str:
     return "all"
 
 
+def _normalize_phone_digits(raw: str | None) -> str:
+    return re.sub(r"\D+", "", raw or "")
+
+
+def _find_user_by_phone(db: sqlite3.Connection, identifier: str) -> sqlite3.Row | None:
+    digits = _normalize_phone_digits(identifier)
+    if len(digits) < 7:
+        return None
+    tail10 = digits[-10:] if len(digits) >= 10 else digits
+    rows = db.execute(
+        """SELECT u.*, a.phone AS agent_phone
+           FROM users u
+           LEFT JOIN agents a ON a.user_id = u.id
+           WHERE u.phone IS NOT NULL OR a.phone IS NOT NULL"""
+    ).fetchall()
+    exact_matches: list[sqlite3.Row] = []
+    tail_matches: list[sqlite3.Row] = []
+    for r in rows:
+        for pcol in (r["phone"], r["agent_phone"]):
+            pd = _normalize_phone_digits(pcol)
+            if not pd:
+                continue
+            if pd == digits:
+                exact_matches.append(r)
+                break
+            if len(tail10) == 10 and len(pd) >= 10 and pd[-10:] == tail10:
+                tail_matches.append(r)
+                break
+    if len(exact_matches) == 1:
+        return exact_matches[0]
+    if len(exact_matches) == 0 and len(tail_matches) == 1:
+        return tail_matches[0]
+    return None
+
+
 def _handle_portal_login(forced_portal: str | None = None) -> Any:
     portal = _normalize_portal_name(forced_portal or request.form.get("portal") or request.args.get("portal"))
     if g.user:
@@ -1580,8 +1643,10 @@ def _handle_portal_login(forced_portal: str | None = None) -> Any:
             return render_template("login.html", register=False, portal=portal), 429
         identifier = request.form.get("email", "").strip()
         password = request.form.get("password", "")
-        # Allow login via Email OR Partner Referral ID (in Partner/Unified portals)
+        # Allow login via Email, Mobile Phone Number, OR Partner Referral ID
         user = g.db.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (identifier,)).fetchone()
+        if not user:
+            user = _find_user_by_phone(g.db, identifier)
         agent_row = None
         if user:
             agent_row = g.db.execute("SELECT * FROM agents WHERE user_id=?", (user["id"],)).fetchone()
@@ -1684,8 +1749,8 @@ def register() -> Any:
             try:
                 with g.db:
                     cursor = g.db.execute(
-                        "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)",
-                        (name, email, generate_password_hash(password), role),
+                        "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?)",
+                        (name, email, phone or None, generate_password_hash(password), role),
                     )
                     user_id = cursor.lastrowid
                     if role == "agent":
@@ -1795,8 +1860,8 @@ def partner_apply() -> Any:
     try:
         with g.db:
             cur_u = g.db.execute(
-                "INSERT INTO users(name, email, password_hash, role) VALUES(?,?,?,'agent')",
-                (name, email, generate_password_hash(password))
+                "INSERT INTO users(name, email, phone, password_hash, role) VALUES(?,?,?,?,'agent')",
+                (name, email, phone or None, generate_password_hash(password))
             )
             user_id = cur_u.lastrowid
             depth = (parent["depth"] + 1) if parent else 1
@@ -2235,6 +2300,23 @@ def dashboard() -> Any:
         with immediate_tx(g.db):
             release_expired_seat_holds(g.db)
 
+    cutoff_5m_date = admin_reports.subtract_months(date.today(), 5).isoformat()
+    if role == "admin":
+        aged_row = g.db.execute(
+            "SELECT MIN(date(created_at)) AS earliest, COUNT(*) AS cnt FROM bookings WHERE date(created_at) < ?",
+            (cutoff_5m_date,),
+        ).fetchone()
+        if aged_row and int(aged_row["cnt"] or 0) > 0 and aged_row["earliest"]:
+            end_aged = (date.fromisoformat(cutoff_5m_date) - timedelta(days=1)).isoformat()
+            arch_res = _archive_and_clear_bookings_range(
+                g.db, aged_row["earliest"], end_aged, trigger_mode="auto_5m", save_files=True
+            )
+            flash(
+                f"5-Month Automatic Rollover: {arch_res['bookings']} booking(s) older than 5 months "
+                f"({aged_row['earliest']} to {end_aged}) were saved to Reports Archive ({arch_res['archive_ref']}) and cleared from active view. All agents, customers & wallets remain preserved.",
+                "info",
+            )
+
     raw_period = request.args.get("period", "all").strip().lower()
     start_date_arg = request.args.get("start_date", "").strip()
     end_date_arg = request.args.get("end_date", "").strip()
@@ -2634,7 +2716,12 @@ def dashboard() -> Any:
         agent_tree_nodes = _build_agent_tree(hierarchy_agents)
         for a in hierarchy_agents:
             ad = dict(a)
-            if ag_q and not (ag_q.lower() in ad["name"].lower() or ag_q.lower() in ad["email"].lower() or ag_q.lower() in ad["code"].lower()):
+            if ag_q and not (
+                ag_q.lower() in ad["name"].lower()
+                or ag_q.lower() in ad["email"].lower()
+                or ag_q.lower() in ad["code"].lower()
+                or ag_q.lower() in (ad.get("phone") or "").lower()
+            ):
                 continue
             if ag_level.isdigit():
                 lv = int(ag_level)
@@ -2658,6 +2745,8 @@ def dashboard() -> Any:
             filtered_hierarchy_agents.sort(key=lambda x: x["total_commission_earned"], reverse=True)
         elif ag_sort == "bookings":
             filtered_hierarchy_agents.sort(key=lambda x: x["booking_count"], reverse=True)
+        elif ag_sort == "recruits":
+            filtered_hierarchy_agents.sort(key=lambda x: (x["direct_recruits"], x["total_downline"]), reverse=True)
 
     all_agents_directory = g.db.execute(
         """SELECT a.id, a.code, a.depth, a.level, a.status, COALESCE(a.kyc_status,'verified') AS kyc_status,
@@ -3100,6 +3189,16 @@ def dashboard() -> Any:
         if role == "admin" and view == "monthly_archive"
         else None
     )
+    saved_booking_archives = (
+        g.db.execute("SELECT * FROM saved_booking_archives ORDER BY created_at DESC, id DESC LIMIT 36").fetchall()
+        if role == "admin" and view in ("monthly_archive", "reports", "audit")
+        else []
+    )
+    aged_5m_count = (
+        g.db.execute("SELECT COUNT(*) FROM bookings WHERE date(created_at) < ?", (cutoff_5m_date,)).fetchone()[0]
+        if role == "admin"
+        else 0
+    )
     monthly_archive_downloaded = session.get("monthly_archive_downloaded") if role == "admin" else None
 
     return render_template(
@@ -3148,6 +3247,9 @@ def dashboard() -> Any:
         cycle_default_start=cycle_default_start, cycle_default_end=cycle_default_end,
         monthly_archive_bundle=monthly_archive_bundle,
         monthly_archive_downloaded=monthly_archive_downloaded,
+        saved_booking_archives=saved_booking_archives,
+        cutoff_5m_date=cutoff_5m_date,
+        aged_5m_count=aged_5m_count,
     )
 
 
@@ -4373,8 +4475,8 @@ def create_partner_direct() -> Any:
             if g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
                 raise ValueError("An account with that email already exists.")
             cur_u = g.db.execute(
-                "INSERT INTO users(name, email, password_hash, role, is_active) VALUES (?, ?, ?, 'agent', 1)",
-                (name, email, generate_password_hash(password)),
+                "INSERT INTO users(name, email, phone, password_hash, role, is_active) VALUES (?, ?, ?, ?, 'agent', 1)",
+                (name, email, phone or None, generate_password_hash(password)),
             )
             user_id = cur_u.lastrowid
             depth = (parent["depth"] + 1) if parent else 1
@@ -4665,111 +4767,64 @@ def export_monthly_history() -> Response:
     return _export_bytes_response(payload, fmt, f"monthly_history_{m_start}_to_{m_end}")
 
 
-@app.post("/admin/monthly-history/erase")
-@permission_required("security", "audit")
-def erase_monthly_history() -> Any:
-    """Erase transactional & registration history for a monthly cycle ONLY after archiving/downloading it first."""
-    m_start, m_end = _resolve_cycle_dates(request.form.get("m_start"), request.form.get("m_end"))
-    confirm_text = request.form.get("confirm_text", "").strip().upper()
-    downloaded = session.get("monthly_archive_downloaded") or {}
+def _archive_and_clear_bookings_range(
+    db: sqlite3.Connection,
+    start_iso: str,
+    end_iso: str,
+    trigger_mode: str = "manual_cycle",
+    save_files: bool = True,
+) -> dict[str, Any]:
+    """Generate & save Excel + PDF booking archive, then clear ONLY bookings in [start_iso, end_iso].
+    All registered users, customers, agents, wallet balances, and commission ledger accounts remain 100% lifelong permanent.
+    """
+    bundle = admin_reports.build_monthly_history_bundle(db, start_iso, end_iso)
+    archive_ref = f"ARCH-{start_iso.replace('-', '')}-{end_iso.replace('-', '')}-{secrets.token_hex(2).upper()}"
+    xlsx_name: str | None = None
+    pdf_name: str | None = None
 
-    if downloaded.get("start") != m_start or downloaded.get("end") != m_end:
-        flash(
-            f"Download the Monthly History archive ({m_start} to {m_end}) in Excel or PDF BEFORE erasing it.",
-            "error",
-        )
-        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+    if save_files:
+        arch_dir = BACKUP_DIR / "archives"
+        arch_dir.mkdir(parents=True, exist_ok=True)
+        xlsx_bytes = admin_reports.export_monthly_history_xlsx(bundle)
+        pdf_bytes = admin_reports.export_monthly_history_pdf(bundle)
+        xlsx_name = f"{archive_ref}.xlsx"
+        pdf_name = f"{archive_ref}.pdf"
+        (arch_dir / xlsx_name).write_bytes(xlsx_bytes)
+        (arch_dir / pdf_name).write_bytes(pdf_bytes)
 
-    if confirm_text != "ERASE":
-        flash("Type ERASE exactly in the confirmation box to erase this month's downloaded history.", "error")
-        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+    create_sqlite_backup(tag=f"pre_archive_{trigger_mode}_{start_iso}_to_{end_iso}")
 
-    create_sqlite_backup(tag=f"pre_erase_{m_start}_to_{m_end}")
-
-    erased_counts: dict[str, int] = {}
-    with immediate_tx(g.db):
+    erased_counts: dict[str, int] = {"bookings": 0, "reviews": 0, "refunds": 0, "sent_emails": 0}
+    with immediate_tx(db):
         b_ids = [
             r[0]
-            for r in g.db.execute(
+            for r in db.execute(
                 "SELECT id FROM bookings WHERE date(created_at) >= ? AND date(created_at) <= ?",
-                (m_start, m_end),
+                (start_iso, end_iso),
             ).fetchall()
         ]
-        b_ph = ",".join("?" * len(b_ids)) if b_ids else ""
-
         if b_ids:
-            erased_counts["reviews"] = g.db.execute(
-                f"DELETE FROM reviews WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
-                [m_start, m_end, *b_ids],
+            b_ph = ",".join("?" * len(b_ids))
+            erased_counts["reviews"] = db.execute(
+                f"DELETE FROM reviews WHERE booking_id IN ({b_ph})", b_ids
             ).rowcount
-            erased_counts["refunds"] = g.db.execute(
-                f"DELETE FROM refunds WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
-                [m_start, m_end, *b_ids],
+            erased_counts["refunds"] = db.execute(
+                f"DELETE FROM refunds WHERE booking_id IN ({b_ph})", b_ids
             ).rowcount
-            erased_counts["sent_emails"] = g.db.execute(
-                f"DELETE FROM sent_emails WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
-                [m_start, m_end, *b_ids],
+            erased_counts["sent_emails"] = db.execute(
+                f"DELETE FROM sent_emails WHERE booking_id IN ({b_ph})", b_ids
             ).rowcount
-            erased_counts["finance_entries"] = g.db.execute(
-                f"DELETE FROM finance_entries WHERE (date(COALESCE(entry_date, created_at)) >= ? AND date(COALESCE(entry_date, created_at)) <= ?) OR booking_id IN ({b_ph})",
-                [m_start, m_end, *b_ids],
-            ).rowcount
-            tx_ids = [
-                r[0]
-                for r in g.db.execute(
-                    f"SELECT id FROM ledger_transactions WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
-                    [m_start, m_end, *b_ids],
-                ).fetchall()
-            ]
-        else:
-            erased_counts["reviews"] = g.db.execute(
-                "DELETE FROM reviews WHERE date(created_at) >= ? AND date(created_at) <= ?", (m_start, m_end)
-            ).rowcount
-            erased_counts["refunds"] = g.db.execute(
-                "DELETE FROM refunds WHERE date(created_at) >= ? AND date(created_at) <= ?", (m_start, m_end)
-            ).rowcount
-            erased_counts["sent_emails"] = g.db.execute(
-                "DELETE FROM sent_emails WHERE date(created_at) >= ? AND date(created_at) <= ?", (m_start, m_end)
-            ).rowcount
-            erased_counts["finance_entries"] = g.db.execute(
-                "DELETE FROM finance_entries WHERE date(COALESCE(entry_date, created_at)) >= ? AND date(COALESCE(entry_date, created_at)) <= ?",
-                (m_start, m_end),
-            ).rowcount
-            tx_ids = [
-                r[0]
-                for r in g.db.execute(
-                    "SELECT id FROM ledger_transactions WHERE date(created_at) >= ? AND date(created_at) <= ?",
-                    (m_start, m_end),
-                ).fetchall()
-            ]
-
-        if tx_ids:
-            tx_ph = ",".join("?" * len(tx_ids))
-            erased_counts["ledger_entries"] = g.db.execute(
-                f"DELETE FROM ledger_entries WHERE transaction_id IN ({tx_ph})", tx_ids
-            ).rowcount
-            g.db.execute(f"DELETE FROM ledger_transactions WHERE id IN ({tx_ph})", tx_ids)
-        else:
-            erased_counts["ledger_entries"] = 0
-
-        erased_counts["wallet_transactions"] = g.db.execute(
-            "DELETE FROM wallet_transactions WHERE date(created_at) >= ? AND date(created_at) <= ?",
-            (m_start, m_end),
-        ).rowcount
-        erased_counts["withdrawals"] = g.db.execute(
-            "DELETE FROM withdrawals WHERE date(created_at) >= ? AND date(created_at) <= ?",
-            (m_start, m_end),
-        ).rowcount
-
-        if b_ids:
-            erased_counts["bookings"] = g.db.execute(
+            db.execute(
+                f"UPDATE ledger_transactions SET booking_id = NULL WHERE booking_id IN ({b_ph})", b_ids
+            )
+            db.execute(
+                f"UPDATE finance_entries SET booking_id = NULL WHERE booking_id IN ({b_ph})", b_ids
+            )
+            erased_counts["bookings"] = db.execute(
                 f"DELETE FROM bookings WHERE id IN ({b_ph})", b_ids
             ).rowcount
-        else:
-            erased_counts["bookings"] = 0
 
-        # Reconcile package_departures and packages seat counters from remaining active bookings
-        g.db.execute(
+        db.execute(
             """UPDATE package_departures
                SET confirmed_seats = COALESCE((
                        SELECT SUM(travellers) FROM bookings b
@@ -4780,83 +4835,97 @@ def erase_monthly_history() -> Any:
                        WHERE b.departure_id = package_departures.id AND b.status = 'pending'
                    ), 0)"""
         )
-        g.db.execute(
+        db.execute(
             """UPDATE packages
                SET reserved = MIN(capacity, COALESCE((
                    SELECT SUM(travellers) FROM bookings b
                    WHERE b.package_id = packages.id AND b.status != 'cancelled'
                ), 0))"""
         )
-
-        erased_counts["inquiries"] = g.db.execute(
-            "DELETE FROM contact_inquiries WHERE date(created_at) >= ? AND date(created_at) <= ?",
-            (m_start, m_end),
-        ).rowcount
-        erased_counts["audit_logs"] = g.db.execute(
-            "DELETE FROM audit_logs WHERE date(created_at) >= ? AND date(created_at) <= ?",
-            (m_start, m_end),
-        ).rowcount
-
-        # Remove agents created inside this cycle ONLY if they hold zero remaining activity outside this cycle
-        cand_agents = g.db.execute(
-            """SELECT a.id, a.user_id FROM agents a
-               WHERE date(a.created_at) >= ? AND date(a.created_at) <= ?
-                 AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.agent_id = a.id)
-                 AND NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.agent_id = a.id)
-                 AND NOT EXISTS (SELECT 1 FROM withdrawals w WHERE w.agent_id = a.id)
-                 AND NOT EXISTS (SELECT 1 FROM ledger_entries le WHERE le.agent_id = a.id)""",
-            (m_start, m_end),
-        ).fetchall()
-        if cand_agents:
-            a_ids = [r[0] for r in cand_agents]
-            au_ids = [r[1] for r in cand_agents]
-            a_ph = ",".join("?" * len(a_ids))
-            au_ph = ",".join("?" * len(au_ids))
-            g.db.execute(f"UPDATE agents SET parent_id = NULL WHERE parent_id IN ({a_ph})", a_ids)
-            acc_codes = [f"COMM_AGENT_{aid}" for aid in a_ids]
-            ac_ph = ",".join("?" * len(acc_codes))
-            g.db.execute(
-                f"DELETE FROM ledger_accounts WHERE code IN ({ac_ph}) AND NOT EXISTS (SELECT 1 FROM ledger_entries le WHERE le.account_id = ledger_accounts.id)",
-                acc_codes,
+        if save_files:
+            db.execute(
+                """INSERT INTO saved_booking_archives
+                   (archive_ref, start_date, end_date, booking_count, gross_paise, xlsx_filename, pdf_filename, trigger_mode)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    archive_ref,
+                    start_iso,
+                    end_iso,
+                    len(bundle["bookings"]),
+                    int(bundle["summary"]["gross_paise"]),
+                    xlsx_name,
+                    pdf_name,
+                    trigger_mode,
+                ),
             )
-            erased_counts["agents"] = g.db.execute(f"DELETE FROM agents WHERE id IN ({a_ph})", a_ids).rowcount
-            g.db.execute(f"DELETE FROM users WHERE id IN ({au_ph}) AND role='agent'", au_ids)
-        else:
-            erased_counts["agents"] = 0
-
-        # Remove customers registered inside this cycle ONLY if they hold zero remaining bookings/reviews
-        cand_customers = [
-            r[0]
-            for r in g.db.execute(
-                """SELECT u.id FROM users u
-                   WHERE u.role = 'customer' AND date(u.created_at) >= ? AND date(u.created_at) <= ?
-                     AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.customer_id = u.id)
-                     AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.customer_id = u.id)""",
-                (m_start, m_end),
-            ).fetchall()
-        ]
-        if cand_customers:
-            cu_ph = ",".join("?" * len(cand_customers))
-            erased_counts["customers"] = g.db.execute(
-                f"DELETE FROM users WHERE id IN ({cu_ph}) AND role='customer'", cand_customers
-            ).rowcount
-        else:
-            erased_counts["customers"] = 0
-
         audit(
-            f"Monthly cycle {m_start} to {m_end} history erased after {downloaded.get('fmt', 'archive').upper()} export",
+            f"Booking archive {archive_ref} saved ({trigger_mode}) for {start_iso} to {end_iso}; users/agents/wallets preserved",
             "system",
-            "monthly_erase",
-            {"start": m_start, "end": m_end, "downloaded_at": downloaded.get("downloaded_at")},
+            "booking_archive",
+            {"start": start_iso, "end": end_iso},
             erased_counts,
         )
 
-    _checkpoint_wal(g.db)
+    _checkpoint_wal(db)
+    return {
+        "archive_ref": archive_ref,
+        "bookings": erased_counts["bookings"],
+        "reviews": erased_counts["reviews"],
+        "refunds": erased_counts["refunds"],
+        "sent_emails": erased_counts["sent_emails"],
+    }
+
+
+@app.get("/admin/saved-archives/<int:archive_id>/download")
+@permission_required("audit", "reports")
+def download_saved_archive(archive_id: int) -> Any:
+    row = g.db.execute("SELECT * FROM saved_booking_archives WHERE id=?", (archive_id,)).fetchone()
+    if not row:
+        abort(404)
+    fmt = request.args.get("fmt", "xlsx").strip().lower()
+    if fmt not in ("xlsx", "pdf"):
+        fmt = "xlsx"
+    fname = row["xlsx_filename"] if fmt == "xlsx" else row["pdf_filename"]
+    arch_dir = (BACKUP_DIR / "archives").resolve()
+    if fname:
+        fpath = (arch_dir / fname).resolve()
+        if str(fpath).startswith(str(arch_dir)) and fpath.exists():
+            return send_file(fpath, as_attachment=True, download_name=fname)
+    bundle = admin_reports.build_monthly_history_bundle(g.db, row["start_date"], row["end_date"])
+    payload = (
+        admin_reports.export_monthly_history_xlsx(bundle)
+        if fmt == "xlsx"
+        else admin_reports.export_monthly_history_pdf(bundle)
+    )
+    return _export_bytes_response(payload, fmt, row["archive_ref"])
+
+
+@app.post("/admin/monthly-history/erase")
+@permission_required("security", "audit")
+def erase_monthly_history() -> Any:
+    """Save report and clear ONLY bookings in [m_start, m_end] after download-first confirmation. Users/Agents/Wallets stay 100% lifelong."""
+    m_start, m_end = _resolve_cycle_dates(request.form.get("m_start"), request.form.get("m_end"))
+    confirm_text = request.form.get("confirm_text", "").strip().upper()
+    downloaded = session.get("monthly_archive_downloaded") or {}
+
+    if downloaded.get("start") != m_start or downloaded.get("end") != m_end:
+        flash(
+            f"Download the Monthly History archive ({m_start} to {m_end}) in Excel or PDF BEFORE erasing bookings.",
+            "error",
+        )
+        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+
+    if confirm_text != "ERASE":
+        flash("Type ERASE exactly in the confirmation box to archive and clear this cycle's bookings.", "error")
+        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+
+    res = _archive_and_clear_bookings_range(
+        g.db, m_start, m_end, trigger_mode="manual_cycle", save_files=True
+    )
     session.pop("monthly_archive_downloaded", None)
     flash(
-        f"Erased cycle history ({m_start} to {m_end}): {erased_counts['bookings']} booking(s), "
-        f"{erased_counts['agents']} agent(s), {erased_counts['customers']} customer(s), "
-        f"{erased_counts['audit_logs']} audit log(s). A pre-erase SQLite backup snapshot was saved.",
+        f"Saved report {res['archive_ref']} and cleared {res['bookings']} booking(s) for {m_start} to {m_end}. "
+        f"All registered agents, customers, and wallet balances remain permanently preserved.",
         "success",
     )
     return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
