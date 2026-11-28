@@ -72,12 +72,12 @@
     <div class="workspace-label">WORKSPACE</div>
     <nav class="nav-menu">
       <a class="nav-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}"><span>◫</span> Overview</a>
-      <a class="nav-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}"><span>⌘</span> {% if g.user.role == 'admin' %}Manage packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore trips{% endif %} <span class="nav-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span></a>
+      <a class="nav-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}"><span>⌘</span> {% if g.user.role == 'admin' %}Tour Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %} <span class="nav-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span></a>
       <a class="nav-link {{ 'active' if view == 'bookings' }}" href="{{ url_for('dashboard', view='bookings') }}"><span>▤</span> {% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %} {% if g.user.role == 'admin' and stats.pending_bookings %}<span class="nav-count" style="background: #fbf1de; color: #9c7940;">{{ stats.pending_bookings }}</span>{% endif %}</a>
       {% if g.user.role == 'agent' %}
         <a class="nav-link {{ 'active' if view == 'book_client' }}" href="{{ url_for('dashboard', view='book_client') }}" style="background: #eef7ee; color: #1c4b27; font-weight: 700;"><span>✍</span> Book for Client ↗</a>
-        <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Earnings &amp; wallet</a>
-        <a class="nav-link {{ 'active' if view == 'team' }}" href="{{ url_for('dashboard', view='team') }}"><span>♧</span> My travel circle</a>
+        <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Earnings &amp; Wallet</a>
+        <a class="nav-link {{ 'active' if view == 'team' }}" href="{{ url_for('dashboard', view='team') }}"><span>♧</span> My Travel Circle</a>
       {% endif %}
       {% if g.user.role == 'admin' %}
         <div class="workspace-label nav-spacer">ADMINISTRATION</div>
@@ -100,7 +100,7 @@
           <a class="nav-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}"><span>◈</span> Commission &amp; Ledger</a>
         {% endif %}
         {% if has_permission('wallet') %}
-          <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Payouts queue {% if stats.pending_withdrawals %}<span class="nav-count" style="background: #faeae7; color: #a4594c;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
+          <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Payouts Queue {% if stats.pending_withdrawals %}<span class="nav-count" style="background: #faeae7; color: #a4594c;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('finance') %}
           <a class="nav-link {{ 'active' if view == 'finance' }}" href="{{ url_for('dashboard', view='finance') }}"><span>🏦</span> Finance &amp; Accounts</a>
@@ -109,22 +109,22 @@
           <a class="nav-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}"><span>📑</span> Reports &amp; Exports</a>
         {% endif %}
         {% if has_permission('inquiries') %}
-          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
+          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('emails') %}
           <a class="nav-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}"><span>📧</span> Dispatched Emails <span class="nav-count">{{ stats.sent_emails_count }}</span></a>
         {% endif %}
         {% if has_permission('reviews') %}
-          <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}"><span>★</span> Traveler reviews</a>
+          <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}"><span>★</span> Traveler Reviews</a>
         {% endif %}
         {% if has_permission('audit') %}
-          <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}"><span>◷</span> Activity audit</a>
+          <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}"><span>◷</span> Activity Audit</a>
         {% endif %}
         {% if has_permission('security') %}
           <a class="nav-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}"><span>🛡️</span> Admin Team &amp; RBAC <span class="nav-count">{{ admin_users|length if admin_users is defined else 1 }}</span></a>
         {% endif %}
         <div class="workspace-label nav-spacer">PUBLIC SITE</div>
-        <a class="nav-link" href="{{ url_for('public_home') }}" target="_blank" rel="noopener noreferrer"><span>↗</span> View website</a>
+        <a class="nav-link" href="{{ url_for('public_home') }}" target="_blank" rel="noopener noreferrer"><span>↗</span> Public Website</a>
       {% endif %}
       <div class="workspace-label nav-spacer">DOCUMENTATION</div>
       <a class="nav-link {{ 'active' if view == 'guide' }}" href="{{ url_for('dashboard', view='guide') }}"><span>📑</span> Architecture &amp; Demo Guide</a>
@@ -356,10 +356,17 @@
           </div>
         </section>
 
+        {% if is_render_ephemeral %}
+          <div class="admin-alerts-banner" style="background: #fef2f2; border: 1.5px solid #fca5a5; color: #991b1b; margin-bottom: 16px;">
+            <span>🗄️ <strong>Cloud Ephemeral Disk Warning:</strong> This Render container does not have a persistent volume attached (<code>/var/data</code>). Any agents or bookings saved on Render Free Plan will reset on container sleep or deploy unless backed by a Persistent Disk or external database.</span>
+            <a class="admin-alert-link" href="{{ url_for('dashboard', view='audit') }}">Backup Data ➔</a>
+          </div>
+        {% endif %}
+
         <!-- STANDARDIZED DATE FILTER BAR (ALL PRESETS + CUSTOM RANGE) -->
         <form method="get" action="{{ url_for('dashboard') }}" class="date-filter-bar">
           <input type="hidden" name="view" value="overview">
-          <strong style="font-size: 11px; color: #0f172a; text-transform: uppercase; letter-spacing: .5px; margin-right: 4px;">📅 Period:</strong>
+          <strong style="font-size: 11px; color: #0f172a; text-transform: uppercase; letter-spacing: .5px; margin-right: 4px;">📅 Reporting Period:</strong>
           {% for pkey, plabel in date_presets %}
             {% if pkey != 'custom' %}
               <a class="mini-action" href="{{ url_for('dashboard', view='overview', period=pkey) }}" style="{% if period == pkey %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}text-decoration:none;">{{ plabel }}</a>
@@ -413,23 +420,23 @@
         <section class="admin-kpi-grid">
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>GROSS VOLUME ({{ period_label }})</span>
+              <span>GROSS BOOKING VOLUME</span>
               <span class="kpi-icon" style="background: #fff7ed; color: #ea580c;">◈</span>
             </div>
             <strong>{{ (stats.revenue / 100)|inr }}</strong>
             <div class="admin-kpi-sub">
-              <span>Collected: {{ (stats.collected_cash / 100)|inr }} · Due: {{ (stats.outstanding_payments / 100)|inr }}</span>
+              <span>{{ period_label }} · Collected {{ (stats.collected_cash / 100)|inr }}</span>
             </div>
           </article>
 
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>BOOKINGS STATUS</span>
+              <span>BOOKINGS SUMMARY</span>
               <span class="kpi-icon" style="background: #fbf2e0; color: #8c6728;">▤</span>
             </div>
-            <strong>{{ stats.bookings }} Total</strong>
+            <strong>{{ stats.bookings }} Bookings</strong>
             <div class="admin-kpi-sub">
-              <span>{{ stats.confirmed }} confirmed · {{ stats.pending_bookings }} pending · {{ stats.cancelled_bookings }} cancelled</span>
+              <span>Confirmed: {{ stats.confirmed }} · Pending: {{ stats.pending_bookings }} · Cancelled: {{ stats.cancelled_bookings }}</span>
             </div>
           </article>
 
@@ -440,7 +447,7 @@
             </div>
             <strong>{{ (stats.commission_generated / 100)|inr }}</strong>
             <div class="admin-kpi-sub">
-              <span>Live Wallet Liability: {{ (stats.wallet_liability / 100)|inr }}</span>
+              <span>Wallet Liability: {{ (stats.wallet_liability / 100)|inr }}</span>
             </div>
           </article>
 
@@ -451,18 +458,18 @@
             </div>
             <strong>{{ (stats.pending_settlements_paise / 100)|inr }}</strong>
             <div class="admin-kpi-sub">
-              <span>{{ stats.pending_withdrawals }} request(s) in Admin queue</span>
+              <span>{{ stats.pending_withdrawals }} queued payout request(s)</span>
             </div>
           </article>
 
           <article class="admin-kpi-card">
             <div class="admin-kpi-top">
-              <span>UPCOMING DEPARTURES (7D)</span>
+              <span>UPCOMING DEPARTURES (7 DAYS)</span>
               <span class="kpi-icon" style="background: #eaf1f7; color: #325a7a;">🗓️</span>
             </div>
             <strong>{{ stats.upcoming_departures_7d }} Scheduled</strong>
             <div class="admin-kpi-sub">
-              <span>{{ stats.open_departures }} open slots · {{ stats.available }} seats open</span>
+              <span>{{ stats.open_departures }} open schedules · {{ stats.available }} seats open</span>
             </div>
           </article>
 
@@ -471,9 +478,9 @@
               <span>CUSTOMERS &amp; PARTNERS</span>
               <span class="kpi-icon" style="background: #f4ecf7; color: #6e3a7a;">♧</span>
             </div>
-            <strong>{{ stats.customers }} / {{ stats.total_active_partners }}</strong>
+            <strong>{{ stats.customers }} Customers</strong>
             <div class="admin-kpi-sub">
-              <span>Registered Customers / Active L1–L4 Partners</span>
+              <span>{{ stats.total_active_partners }} active L1–L4 partner(s)</span>
             </div>
           </article>
         </section>
@@ -533,40 +540,32 @@
             <!-- Charts Grid: 3 Real Data-Driven Cards -->
             <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px;" class="analytics-charts-grid">
               
-              <!-- Chart 1: Live Monthly Revenue Trend -->
+              <!-- Chart 1: Real Database Monthly Revenue Bars -->
               <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
                   <div>
-                    <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase;">MONTHLY REVENUE TREND</span>
+                    <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase;">MONTHLY BOOKING REVENUE (ACTUAL DB)</span>
                     <div style="font-size: 22px; font-weight: 800; color: #0f172a; font-family: 'DM Sans', sans-serif;">{{ (stats.revenue / 100)|inr }}</div>
                   </div>
-                  <span style="background: #fff7ed; color: #c2410c; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 700;">● {{ monthly_revenue_points|length }} Mo</span>
+                  <span style="background: #fff7ed; color: #c2410c; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 700;">{{ monthly_revenue_points|length }} Month(s)</span>
                 </div>
-                <div style="height: 110px; position: relative; margin-bottom: 8px;">
-                  <svg viewBox="0 0 320 100" style="width: 100%; height: 100%; overflow: visible;">
-                    <defs>
-                      <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#ea580c" stop-opacity="0.30"/>
-                        <stop offset="100%" stop-color="#ea580c" stop-opacity="0.02"/>
-                      </linearGradient>
-                    </defs>
-                    <line x1="0" y1="25" x2="320" y2="25" stroke="#e2e8f0" stroke-dasharray="3,3"/>
-                    <line x1="0" y1="50" x2="320" y2="50" stroke="#e2e8f0" stroke-dasharray="3,3"/>
-                    <line x1="0" y1="75" x2="320" y2="75" stroke="#e2e8f0" stroke-dasharray="3,3"/>
-                    <polygon points="{{ monthly_polygon }}" fill="url(#chartGrad)"/>
-                    <polyline points="{{ monthly_polyline }}" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                {% if monthly_revenue_points %}
+                  <div style="display: flex; align-items: flex-end; gap: 12px; height: 115px; padding: 8px 6px 0; border-bottom: 1px solid #cbd5e1;">
                     {% for pt in monthly_revenue_points %}
-                      <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 5 if loop.last else 3.5 }}" fill="{{ '#ea580c' if loop.last else '#0f172a' }}" stroke="#fff" stroke-width="1.5"><title>{{ pt.ym }}: {{ (pt.rev_paise / 100)|inr }} ({{ pt.cnt }} bookings)</title></circle>
+                      <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 44px;">
+                        <small style="font-size: 9.5px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">{{ (pt.rev_paise / 100)|inr }}</small>
+                        <div style="width: 100%; max-width: 42px; height: {{ pt.bar_pct }}%; background: {{ '#ea580c' if loop.last else '#0f172a' }}; border-radius: 6px 6px 0 0;" title="{{ pt.ym }}: {{ pt.cnt }} booking(s)"></div>
+                      </div>
                     {% endfor %}
-                  </svg>
-                </div>
-                <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; font-weight: 600;">
-                  {% for pt in monthly_revenue_points %}
-                    <span class="{{ 'text-bold' if loop.last }}">{{ pt.ym[2:] }}</span>
-                  {% else %}
-                    <span>No monthly booking series yet</span>
-                  {% endfor %}
-                </div>
+                  </div>
+                  <div style="display: flex; gap: 12px; padding-top: 6px; font-size: 10px; color: #475569; font-weight: 700;">
+                    {% for pt in monthly_revenue_points %}
+                      <div style="flex: 1; text-align: center; min-width: 44px;">{{ pt.ym }} ({{ pt.cnt }})</div>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <p class="empty-note" style="padding: 28px 0; text-align: center;">No booking revenue recorded for this period yet.</p>
+                {% endif %}
               </div>
 
               <!-- Chart 2: Live Booking Status Ratio Donut -->
@@ -1288,19 +1287,24 @@
           </div>
 
           <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px;" class="analytics-charts-grid">
-            <!-- Monthly Revenue Histogram -->
+            <!-- Monthly Revenue Bars -->
             <div class="chart-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
-              <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; display: block; margin-bottom: 10px;">MONTHLY REVENUE TRAJECTORY</span>
-              <div style="height: 120px;">
-                <svg viewBox="0 0 320 100" style="width: 100%; height: 100%;">
-                  <polygon points="{{ monthly_polygon }}" fill="#ea580c22"/>
-                  <polyline points="{{ monthly_polyline }}" fill="none" stroke="#0f172a" stroke-width="3"/>
+              <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; display: block; margin-bottom: 10px;">MONTHLY BOOKING REVENUE</span>
+              {% if monthly_revenue_points %}
+                <div style="display: flex; align-items: flex-end; gap: 10px; height: 105px; padding: 6px 4px 0; border-bottom: 1px solid #cbd5e1;">
                   {% for pt in monthly_revenue_points %}
-                    <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 5 if loop.last else 3.5 }}" fill="{{ '#ea580c' if loop.last else '#0f172a' }}" stroke="#fff" stroke-width="1.5"/>
+                    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%;">
+                      <small style="font-size: 9px; font-weight: 700; color: #0f172a; margin-bottom: 3px;">{{ (pt.rev_paise / 100)|inr }}</small>
+                      <div style="width: 100%; max-width: 36px; height: {{ pt.bar_pct }}%; background: {{ '#ea580c' if loop.last else '#0f172a' }}; border-radius: 5px 5px 0 0;"></div>
+                    </div>
                   {% endfor %}
-                </svg>
-              </div>
-              <div style="font-size: 11px; color: #0f172a; font-weight: 700; margin-top: 6px;">Gross Volume: {{ (stats.revenue / 100)|inr }}</div>
+                </div>
+                <div style="display: flex; gap: 10px; padding-top: 5px; font-size: 10px; color: #475569; font-weight: 700;">
+                  {% for pt in monthly_revenue_points %}<div style="flex: 1; text-align: center;">{{ pt.ym }}</div>{% endfor %}
+                </div>
+              {% else %}
+                <p class="empty-note" style="padding: 24px 0;">No booking revenue recorded yet.</p>
+              {% endif %}
             </div>
 
             <!-- Live Donut -->
@@ -2436,6 +2440,26 @@
         </div>
       </section>
 
+      {% if has_permission('agent_manage') %}
+        <section class="panel form-panel" style="margin-bottom: 20px; border-left: 4px solid #ea580c;">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow" style="color: #ea580c;">DIRECT PARTNER PROVISIONING</span>
+              <h2>Add New Partner Directly (Active Immediately)</h2>
+            </div>
+          </div>
+          <form method="post" action="{{ url_for('create_partner_direct') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label style="font-size: 11.5px; font-weight: 700;">Partner Name<input name="name" type="text" maxlength="80" required placeholder="Full Name" style="height: 36px;"></label>
+            <label style="font-size: 11.5px; font-weight: 700;">Email Address<input name="email" type="email" maxlength="254" required placeholder="partner@example.com" style="height: 36px;"></label>
+            <label style="font-size: 11.5px; font-weight: 700;">Mobile Phone<input name="phone" type="text" placeholder="+91 98..." style="height: 36px;"></label>
+            <label style="font-size: 11.5px; font-weight: 700;">Password (min 8 chars)<input name="password" type="password" minlength="8" required placeholder="Create password" style="height: 36px;"></label>
+            <label style="font-size: 11.5px; font-weight: 700;">Sponsor Code (Optional)<input name="sponsor_code" type="text" placeholder="e.g. TE-L1-1001" style="height: 36px;"></label>
+            <button type="submit" class="button button-dark" style="min-height: 36px; background: #0f172a;">+ Add Partner Now</button>
+          </form>
+        </section>
+      {% endif %}
+
       <section class="panel table-panel">
         <div class="panel-heading" style="flex-wrap: wrap; gap: 10px;">
           <div>
@@ -2459,8 +2483,9 @@
           </label>
           <label style="font-size: 11px; font-weight: 700;">Account Status
             <select name="ag_status" style="height: 34px; width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
-              <option value="">Active &amp; Suspended</option>
+              <option value="">All Partners</option>
               <option value="active" {{ 'selected' if ag_status == 'active' }}>Active Only</option>
+              <option value="pending_approval" {{ 'selected' if ag_status == 'pending_approval' }}>Pending Approval</option>
               <option value="suspended" {{ 'selected' if ag_status == 'suspended' }}>Suspended</option>
             </select>
           </label>
@@ -2534,23 +2559,30 @@
                     <small class="muted">Wallet: {{ (a.wallet_balance_paise / 100)|inr }}</small>
                   </td>
                   <td>
-                    <span class="status-badge {{ 'status-confirmed' if a.status == 'active' else 'status-cancelled' }}">{{ a.status|title }}</span><br>
-                    <span class="status-badge {{ 'status-confirmed' if a.kyc_status == 'verified' else 'status-pending' }}" style="margin-top:4px;">KYC: {{ a.kyc_status|title }}</span>
+                    <span class="status-badge {{ 'status-confirmed' if a.status == 'active' else ('status-pending' if a.status == 'pending_approval' else 'status-cancelled') }}">{{ a.status|humanize }}</span><br>
+                    <span class="status-badge {{ 'status-confirmed' if a.kyc_status == 'verified' else 'status-pending' }}" style="margin-top:4px;">KYC: {{ a.kyc_status|humanize }}</span>
                   </td>
                   <td>
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                       <a href="{{ url_for('dashboard', view='agent_detail', id=a.id) }}" class="mini-action" style="background:#0f172a;color:#fff;border-color:#0f172a;text-decoration:none;">Profile &amp; Stmt ↗</a>
                       {% if has_permission('agent_manage') %}
-                        <form method="post" action="{{ url_for('toggle_partner_status', agent_id=a.id) }}" style="margin:0;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="return_view" value="agents">
-                          <button type="submit" class="mini-action {{ 'danger-action' if a.status == 'active' else '' }}">{{ 'Suspend' if a.status == 'active' else 'Activate' }}</button>
-                        </form>
-                        <form method="post" action="{{ url_for('reset_partner_password', agent_id=a.id) }}" style="margin:0;" onsubmit="return confirm('Generate a new one-time password for this partner?');">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="return_view" value="agents">
-                          <button type="submit" class="mini-action">Reset PW</button>
-                        </form>
+                        {% if a.status == 'pending_approval' %}
+                          <form method="post" action="{{ url_for('approve_partner', agent_id=a.id) }}?from=agents" style="margin:0;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="mini-action" style="background:#047857;color:#fff;border-color:#047857;">Approve ✓</button>
+                          </form>
+                        {% else %}
+                          <form method="post" action="{{ url_for('toggle_partner_status', agent_id=a.id) }}" style="margin:0;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="return_view" value="agents">
+                            <button type="submit" class="mini-action {{ 'danger-action' if a.status == 'active' else '' }}">{{ 'Suspend' if a.status == 'active' else 'Activate' }}</button>
+                          </form>
+                          <form method="post" action="{{ url_for('reset_partner_password', agent_id=a.id) }}" style="margin:0;" onsubmit="return confirm('Generate a new one-time password for this partner?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="return_view" value="agents">
+                            <button type="submit" class="mini-action">Reset PW</button>
+                          </form>
+                        {% endif %}
                       {% endif %}
                     </div>
                   </td>
@@ -3114,10 +3146,10 @@
                 <tr>
                   <td><strong>{{ log.action }}</strong></td>
                   <td>{{ log.actor or 'System' }}</td>
-                  <td><span class="cell-sub">{{ log.record_type }} · #{{ log.record_id }}</span></td>
+                  <td><span class="cell-sub">{{ log.record_type|humanize }} · #{{ log.record_id }}</span></td>
                   <td>
                     {% if log.previous_value or log.new_value %}
-                      <small style="font-family: monospace; color: #475569;">{{ log.previous_value or '—' }} &rarr; <strong>{{ log.new_value or '—' }}</strong></small>
+                      <small style="color: #334155;">{{ log.previous_value|pretty_audit }} &rarr; <strong>{{ log.new_value|pretty_audit }}</strong></small>
                     {% else %}
                       <small style="color: #94a3b8;">—</small>
                     {% endif %}
@@ -3417,8 +3449,8 @@
                 <tr>
                   <td><code>{{ le.tx_ref }}</code></td>
                   <td><code>{{ le.account_code }}</code></td>
-                  <td>{{ (le.agent_name ~ ' (' ~ le.agent_code ~ ')') if le.agent_code else 'Platform' }}</td>
-                  <td>{{ le.entry_type }}</td>
+                  <td>{{ (le.agent_name ~ ' (' ~ le.agent_code ~ ')') if le.agent_code else 'Platform Account' }}</td>
+                  <td>{{ le.entry_type|humanize }}</td>
                   <td>{{ (le.debit_paise / 100)|inr if le.debit_paise else '—' }}</td>
                   <td><strong>{{ (le.credit_paise / 100)|inr if le.credit_paise else '—' }}</strong></td>
                   <td>{{ le.description }}</td>

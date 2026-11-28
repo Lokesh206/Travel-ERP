@@ -30,10 +30,11 @@ BACKUP_DIR = Path(os.environ.get("TRAVEL_ERP_BACKUP_DIR", DATABASE.parent / "bac
 UPLOAD_DIR = Path(os.environ.get("TRAVEL_ERP_UPLOAD_DIR", DATABASE.parent / "uploads"))
 SECRET_FILE = Path(os.environ.get("TRAVEL_ERP_SECRET_FILE", DATABASE.parent / ".travel_erp_secret"))
 DATA_RETENTION_DAYS = int(os.environ.get("TRAVEL_ERP_RETENTION_DAYS", "3650"))
-DEMO_MODE = os.environ.get(
-    "TRAVEL_ERP_DEMO",
-    "0" if os.environ.get("FLASK_ENV", "").lower() == "production" else "1",
-).lower() in ("1", "true", "yes")
+DEMO_MODE = os.environ.get("TRAVEL_ERP_DEMO", "0").lower() in ("1", "true", "yes")
+IS_RENDER_EPHEMERAL = (
+    os.environ.get("RENDER", "").lower() == "true"
+    and "/var/data" not in str(DATABASE).replace("\\", "/")
+)
 ALLOW_INSTANT_PAYOUT = os.environ.get("TRAVEL_ERP_INSTANT_PAYOUT", "0").lower() in ("1", "true", "yes")
 SEAT_HOLD_HOURS = max(1, int(os.environ.get("TRAVEL_ERP_SEAT_HOLD_HOURS", "24")))
 
@@ -982,6 +983,7 @@ def inject_globals() -> dict[str, Any]:
         "has_permission": has_permission,
         "demo_mode": DEMO_MODE,
         "allow_instant_payout": ALLOW_INSTANT_PAYOUT,
+        "is_render_ephemeral": IS_RENDER_EPHEMERAL,
         "admin_roles_map": ADMIN_ROLE_DEFINITIONS,
         "new_idempotency_key": lambda: secrets.token_urlsafe(16),
     }
@@ -991,6 +993,42 @@ def inject_globals() -> dict[str, Any]:
 def format_inr(value: Any) -> str:
     amount = Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
     return f"₹{amount:,.0f}"
+
+
+@app.template_filter("humanize")
+def humanize_label(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return "—"
+    return text.replace("_", " ").replace("-", " ").title()
+
+
+@app.template_filter("pretty_audit")
+def pretty_audit_value(value: Any) -> str:
+    if value is None:
+        return "—"
+    raw = str(value).strip()
+    if not raw:
+        return "—"
+    if raw.startswith("{") and raw.endswith("}"):
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                parts = []
+                for k, v in obj.items():
+                    if k in ("rule_id", "package_id") and v == 0:
+                        continue
+                    label = str(k).replace("_", " ").title()
+                    if isinstance(v, int) and k.endswith("_paise"):
+                        val_str = f"₹{v / 100:,.2f}"
+                        label = label.replace(" Paise", "")
+                    else:
+                        val_str = str(v).replace("_", " ").title() if isinstance(v, str) and "_" in v else str(v)
+                    parts.append(f"{label}: {val_str}")
+                return " · ".join(parts) if parts else "—"
+        except (TypeError, ValueError):
+            pass
+    return raw.replace("_", " ").title() if "_" in raw and " " not in raw else raw
 
 
 def safe_local_next(value: str | None) -> str | None:
@@ -2386,6 +2424,7 @@ def dashboard() -> Any:
                     "ym": r["ym"],
                     "x": x,
                     "y": y,
+                    "bar_pct": max(8, round((int(r["rev_paise"]) / max_rev) * 100)),
                     "rev_paise": int(r["rev_paise"]),
                     "cnt": int(r["cnt"]),
                 })
@@ -2417,10 +2456,16 @@ def dashboard() -> Any:
         ).fetchall()
 
     package_occupancy = g.db.execute(
-        """SELECT title, destination, capacity, reserved,
-                  ROUND(CAST(reserved AS FLOAT) / MAX(1, capacity) * 100, 1) as occupancy_pct,
-                  (capacity - reserved) as available
-           FROM packages WHERE status='active' ORDER BY reserved DESC, capacity DESC LIMIT 6"""
+        f"""SELECT p.title, p.destination, p.capacity,
+                   COALESCE(SUM(CASE WHEN b.status != 'cancelled' THEN b.travellers ELSE 0 END), 0) AS reserved,
+                   ROUND(CAST(COALESCE(SUM(CASE WHEN b.status != 'cancelled' THEN b.travellers ELSE 0 END), 0) AS FLOAT) / MAX(1, p.capacity) * 100, 1) AS occupancy_pct,
+                   MAX(0, p.capacity - COALESCE(SUM(CASE WHEN b.status != 'cancelled' THEN b.travellers ELSE 0 END), 0)) AS available
+            FROM packages p
+            LEFT JOIN bookings b ON b.package_id = p.id {booking_period_sql}
+            WHERE p.status='active'
+            GROUP BY p.id
+            ORDER BY reserved DESC, p.id ASC LIMIT 6""",
+        date_params,
     ).fetchall() if role == "admin" else []
 
     partner_sales = g.db.execute(
@@ -2470,8 +2515,8 @@ def dashboard() -> Any:
            JOIN users u ON u.id = a.user_id
            LEFT JOIN agents p ON p.id = a.parent_id
            LEFT JOIN users pu ON pu.id = p.user_id
-           WHERE a.status IN ('active', 'suspended')
-           ORDER BY a.depth ASC, a.id ASC"""
+           WHERE a.status IN ('active', 'suspended', 'pending_approval')
+           ORDER BY CASE a.status WHEN 'pending_approval' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, a.depth ASC, a.id ASC"""
     ).fetchall() if role == "admin" else []
 
     agent_tree_nodes: list[dict[str, Any]] = []
@@ -2488,7 +2533,7 @@ def dashboard() -> Any:
                     continue
                 elif lv in (1, 2, 3) and ad["depth"] != lv:
                     continue
-            if ag_status in ("active", "suspended") and ad["status"] != ag_status:
+            if ag_status in ("active", "suspended", "pending_approval") and ad["status"] != ag_status:
                 continue
             if ag_kyc in ("pending", "verified", "rejected") and ad["kyc_status"] != ag_kyc:
                 continue
@@ -4093,8 +4138,61 @@ def verify_partner_kyc(agent_id: int) -> Any:
             {"kyc_status": prev},
             {"kyc_status": kyc_status, "notes": kyc_notes or None},
         )
-    flash(f"KYC for {ag['name']} ({ag['code']}) marked {kyc_status}.", "success")
+    flash(f"Updated KYC for {ag['name']} ({ag['code']}) to {kyc_status}.", "success")
     return redirect(url_for("dashboard", view="agent_detail", id=agent_id))
+
+
+@app.post("/admin/partners/create")
+@permission_required("agent_manage")
+def create_partner_direct() -> Any:
+    """Allow Admin to create an active partner directly so they appear permanently in Partner Hierarchy immediately."""
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    phone = request.form.get("phone", "").strip()
+    password = request.form.get("password", "")
+    sponsor_code = request.form.get("sponsor_code", "").strip().upper()
+
+    try:
+        if not name or len(name) > 80 or "@" not in email or len(email) > 254:
+            raise ValueError("Enter a valid full name and email address.")
+        if len(password) < 8:
+            raise ValueError("Partner password must be at least 8 characters.")
+        parent = None
+        if sponsor_code:
+            parent = find_agent_by_code(g.db, sponsor_code)
+            if not parent or parent["status"] != "active":
+                raise ValueError(f"Active sponsor code '{sponsor_code}' not found.")
+
+        with immediate_tx(g.db):
+            if g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+                raise ValueError("An account with that email already exists.")
+            cur_u = g.db.execute(
+                "INSERT INTO users(name, email, password_hash, role, is_active) VALUES (?, ?, ?, 'agent', 1)",
+                (name, email, generate_password_hash(password)),
+            )
+            user_id = cur_u.lastrowid
+            depth = (parent["depth"] + 1) if parent else 1
+            new_code = generate_unique_referral_code(g.db, depth=depth)
+            cur_a = g.db.execute(
+                """INSERT INTO agents(user_id, code, level, depth, path, parent_id, status, phone, kyc_status, approved_by, approved_at)
+                   VALUES (?, ?, ?, ?, '/', ?, 'active', ?, 'verified', ?, datetime('now'))""",
+                (user_id, new_code, depth, depth, parent["id"] if parent else None, phone or None, g.user["id"]),
+            )
+            agent_id = cur_a.lastrowid
+            path = f"{parent['path']}{agent_id}/" if parent else f"/{agent_id}/"
+            g.db.execute("UPDATE agents SET path=? WHERE id=?", (path, agent_id))
+            get_or_create_ledger_account(g.db, f"COMM_AGENT_{agent_id}", f"Partner {new_code} Commission Account", "liability")
+            audit(
+                f"Partner {new_code} created directly by Admin",
+                "agent",
+                agent_id,
+                None,
+                {"code": new_code, "status": "active", "depth": depth},
+            )
+        flash(f"Partner {name} created cleanly as Active Level {depth} Partner ({new_code}).", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="agents"))
 
 
 @app.post("/admin/finance/entries")
