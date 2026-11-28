@@ -15,8 +15,23 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
+def current_monthly_cycle(ref_date: date | None = None) -> tuple[str, str]:
+    """Return 28th-to-28th 1-month operational cycle (e.g., 2026-11-28 to 2026-12-28)."""
+    d = ref_date or date.today()
+    if d.day >= 28:
+        start_d = d.replace(day=28)
+        ny, nm = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+        end_d = date(ny, nm, 28)
+    else:
+        py, pm = (d.year - 1, 12) if d.month == 1 else (d.year, d.month - 1)
+        start_d = date(py, pm, 28)
+        end_d = d.replace(day=28)
+    return start_d.isoformat(), end_d.isoformat()
+
+
 DATE_PRESETS: list[tuple[str, str]] = [
     ("all", "All Time"),
+    ("monthly_cycle", "Monthly Cycle (28th–28th)"),
     ("today", "Today"),
     ("7d", "Last 7 Days"),
     ("30d", "Last 30 Days"),
@@ -37,6 +52,10 @@ def resolve_date_range(
     key = (period or "all").strip().lower()
     s_raw = (start_str or "").strip()
     e_raw = (end_str or "").strip()
+
+    if key == "monthly_cycle":
+        cs, ce = current_monthly_cycle(today_d)
+        return key, f"Monthly Cycle ({cs} to {ce})", cs, ce
 
     if key == "today":
         iso = today_d.isoformat()
@@ -709,4 +728,353 @@ def export_report_pdf(dataset: dict[str, Any], period_label: str) -> bytes:
         columns=dataset["columns"],
         rows=dataset["rows"],
         summary_pairs=dataset["totals"],
+    )
+
+
+def build_monthly_history_bundle(
+    db: sqlite3.Connection,
+    start_iso: str,
+    end_iso: str,
+) -> dict[str, Any]:
+    """Collect every operational history table cleanly for a given inclusive [start_iso, end_iso] window."""
+    bookings = [
+        dict(r)
+        for r in db.execute(
+            """SELECT b.id, b.reference, b.created_at, b.travel_date, b.return_date, b.travellers,
+                      b.total_paise, b.status, b.payment_method, b.payment_ref,
+                      COALESCE(b.guest_name, cu.name) AS guest_name,
+                      COALESCE(b.guest_email, cu.email) AS guest_email,
+                      b.guest_phone, p.title AS package_title, p.destination,
+                      COALESCE(a.code, 'DIRECT') AS agent_code
+               FROM bookings b
+               JOIN packages p ON p.id = b.package_id
+               JOIN users cu ON cu.id = b.customer_id
+               LEFT JOIN agents a ON a.id = b.agent_id
+               WHERE date(b.created_at) >= ? AND date(b.created_at) <= ?
+               ORDER BY b.created_at DESC, b.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    agents = [
+        dict(r)
+        for r in db.execute(
+            """SELECT a.id, a.code, a.depth, a.status, COALESCE(a.kyc_status, 'pending') AS kyc_status,
+                      a.phone, a.created_at, u.name, u.email,
+                      COALESCE(p.code, 'PLATFORM') AS sponsor_code,
+                      COALESCE((SELECT SUM(wt.amount_paise) FROM wallet_transactions wt WHERE wt.agent_id = a.id), 0) AS wallet_balance_paise
+               FROM agents a
+               JOIN users u ON u.id = a.user_id
+               LEFT JOIN agents p ON p.id = a.parent_id
+               WHERE date(a.created_at) >= ? AND date(a.created_at) <= ?
+               ORDER BY a.created_at DESC, a.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    customers = [
+        dict(r)
+        for r in db.execute(
+            """SELECT u.id, u.name, u.email, u.created_at,
+                      (SELECT COUNT(*) FROM bookings b WHERE b.customer_id = u.id) AS total_bookings
+               FROM users u
+               WHERE u.role = 'customer' AND date(u.created_at) >= ? AND date(u.created_at) <= ?
+               ORDER BY u.created_at DESC, u.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    ledger_entries = [
+        dict(r)
+        for r in db.execute(
+            """SELECT le.id, lt.tx_ref, b.reference AS booking_ref,
+                      COALESCE(a.code, 'PLATFORM') AS agent_code,
+                      le.entry_type, le.debit_paise, le.credit_paise, le.description, le.created_at
+               FROM ledger_entries le
+               JOIN ledger_transactions lt ON lt.id = le.transaction_id
+               LEFT JOIN bookings b ON b.id = lt.booking_id
+               LEFT JOIN agents a ON a.id = le.agent_id
+               WHERE date(le.created_at) >= ? AND date(le.created_at) <= ?
+               ORDER BY le.created_at DESC, le.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    wallet_transactions = [
+        dict(r)
+        for r in db.execute(
+            """SELECT wt.id, a.code AS agent_code, u.name AS agent_name, wt.kind,
+                      wt.amount_paise, wt.reference, wt.created_at
+               FROM wallet_transactions wt
+               JOIN agents a ON a.id = wt.agent_id
+               JOIN users u ON u.id = a.user_id
+               WHERE date(wt.created_at) >= ? AND date(wt.created_at) <= ?
+               ORDER BY wt.created_at DESC, wt.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    withdrawals = [
+        dict(r)
+        for r in db.execute(
+            """SELECT w.id, a.code AS agent_code, u.name AS agent_name, w.amount_paise,
+                      w.status, w.bank_name, w.payout_reference, w.created_at
+               FROM withdrawals w
+               JOIN agents a ON a.id = w.agent_id
+               JOIN users u ON u.id = a.user_id
+               WHERE date(w.created_at) >= ? AND date(w.created_at) <= ?
+               ORDER BY w.created_at DESC, w.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    refunds = [
+        dict(r)
+        for r in db.execute(
+            """SELECT r.id, r.refund_ref, b.reference AS booking_ref, r.amount_paise,
+                      r.refund_method, r.reason, r.status, r.created_at
+               FROM refunds r
+               JOIN bookings b ON b.id = r.booking_id
+               WHERE date(r.created_at) >= ? AND date(r.created_at) <= ?
+               ORDER BY r.created_at DESC, r.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    finance_entries = [
+        dict(r)
+        for r in db.execute(
+            """SELECT fe.id, fe.entry_date, fe.category, fe.reference, fe.description,
+                      fe.amount_paise, fe.created_at
+               FROM finance_entries fe
+               WHERE date(COALESCE(fe.entry_date, fe.created_at)) >= ? AND date(COALESCE(fe.entry_date, fe.created_at)) <= ?
+               ORDER BY fe.entry_date DESC, fe.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    sent_emails = [
+        dict(r)
+        for r in db.execute(
+            """SELECT id, booking_ref, recipient_name, recipient_email, email_type, subject, status, created_at
+               FROM sent_emails
+               WHERE date(created_at) >= ? AND date(created_at) <= ?
+               ORDER BY created_at DESC, id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    inquiries = [
+        dict(r)
+        for r in db.execute(
+            """SELECT id, name, email, subject, message, status, created_at
+               FROM contact_inquiries
+               WHERE date(created_at) >= ? AND date(created_at) <= ?
+               ORDER BY created_at DESC, id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    reviews = [
+        dict(r)
+        for r in db.execute(
+            """SELECT r.id, u.name AS customer_name, b.reference AS booking_ref, r.rating, r.body, r.created_at
+               FROM reviews r
+               JOIN users u ON u.id = r.customer_id
+               JOIN bookings b ON b.id = r.booking_id
+               WHERE date(r.created_at) >= ? AND date(r.created_at) <= ?
+               ORDER BY r.created_at DESC, r.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+    audit_logs = [
+        dict(r)
+        for r in db.execute(
+            """SELECT l.id, l.action, COALESCE(u.name, 'System') AS actor, l.record_type,
+                      l.record_id, l.previous_value, l.new_value, l.created_at
+               FROM audit_logs l
+               LEFT JOIN users u ON u.id = l.actor_id
+               WHERE date(l.created_at) >= ? AND date(l.created_at) <= ?
+               ORDER BY l.created_at DESC, l.id DESC""",
+            (start_iso, end_iso),
+        ).fetchall()
+    ]
+
+    gross_paise = sum(int(b["total_paise"]) for b in bookings if b["status"] != "cancelled")
+    collected_paise = sum(int(b["total_paise"]) for b in bookings if b["status"] in ("confirmed", "completed"))
+    payout_paise = sum(int(w["amount_paise"]) for w in withdrawals if w["status"] == "completed")
+    refund_paise = sum(int(rf["amount_paise"]) for rf in refunds if rf["status"] == "processed")
+    total_records = (
+        len(bookings) + len(agents) + len(customers) + len(ledger_entries)
+        + len(wallet_transactions) + len(withdrawals) + len(refunds)
+        + len(finance_entries) + len(sent_emails) + len(inquiries)
+        + len(reviews) + len(audit_logs)
+    )
+    return {
+        "start_date": start_iso,
+        "end_date": end_iso,
+        "bookings": bookings,
+        "agents": agents,
+        "customers": customers,
+        "ledger_entries": ledger_entries,
+        "wallet_transactions": wallet_transactions,
+        "withdrawals": withdrawals,
+        "refunds": refunds,
+        "finance_entries": finance_entries,
+        "sent_emails": sent_emails,
+        "inquiries": inquiries,
+        "reviews": reviews,
+        "audit_logs": audit_logs,
+        "summary": {
+            "total_records": total_records,
+            "gross_paise": gross_paise,
+            "collected_paise": collected_paise,
+            "payout_paise": payout_paise,
+            "refund_paise": refund_paise,
+        },
+    }
+
+
+def export_monthly_history_xlsx(bundle: dict[str, Any]) -> bytes:
+    """Export complete monthly operational history across categorized Excel worksheets."""
+    wb = Workbook()
+    dark_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    orange_fill = PatternFill(start_color="EA580C", end_color="EA580C", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True, size=10)
+    title_font = Font(color="0F172A", bold=True, size=13)
+    bold_font = Font(bold=True, size=10)
+
+    ws_sum = wb.active
+    ws_sum.title = "Cycle Summary"
+    ws_sum.append([f"TravelEasy ERP — Monthly History Archive ({bundle['start_date']} to {bundle['end_date']})"])
+    ws_sum["A1"].font = title_font
+    ws_sum.append([f"Generated on: {date.today().isoformat()}"])
+    ws_sum.append([])
+    ws_sum.append(["Category", "Record Count / Value"])
+    for cell in ws_sum[4]:
+        cell.fill = orange_fill
+        cell.font = header_font
+    summary_rows = [
+        ("Bookings Created", len(bundle["bookings"])),
+        ("Gross Booking Volume", format_inr_text(bundle["summary"]["gross_paise"])),
+        ("Collected Cash", format_inr_text(bundle["summary"]["collected_paise"])),
+        ("Agents / Partners Registered", len(bundle["agents"])),
+        ("Customers Registered", len(bundle["customers"])),
+        ("Commission Ledger Lines", len(bundle["ledger_entries"])),
+        ("Wallet Transactions", len(bundle["wallet_transactions"])),
+        ("Withdrawals / Payouts", len(bundle["withdrawals"])),
+        ("Completed Payout Value", format_inr_text(bundle["summary"]["payout_paise"])),
+        ("Refunds Recorded", len(bundle["refunds"])),
+        ("Finance / Expense Entries", len(bundle["finance_entries"])),
+        ("Dispatched Emails", len(bundle["sent_emails"])),
+        ("Contact Inquiries", len(bundle["inquiries"])),
+        ("Traveler Reviews", len(bundle["reviews"])),
+        ("Security Audit Trail Events", len(bundle["audit_logs"])),
+        ("Total Records in Cycle", bundle["summary"]["total_records"]),
+    ]
+    for lbl, val in summary_rows:
+        ws_sum.append([lbl, val])
+        ws_sum.cell(row=ws_sum.max_row, column=1).font = bold_font
+    ws_sum.column_dimensions["A"].width = 34
+    ws_sum.column_dimensions["B"].width = 24
+
+    def _add_sheet(title: str, headers: list[str], rows_data: list[list[Any]]) -> None:
+        ws = wb.create_sheet(title=title[:31])
+        ws.append(headers)
+        for cell in ws[1]:
+            cell.fill = dark_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+        for r in rows_data:
+            ws.append(r)
+        for ci in range(1, len(headers) + 1):
+            col_l = get_column_letter(ci)
+            max_len = max([len(str(c.value or "")) for c in ws[col_l]] + [12])
+            ws.column_dimensions[col_l].width = min(44, max_len + 4)
+
+    _add_sheet(
+        "Bookings",
+        ["Ref", "Created At", "Guest", "Email", "Package", "Travel Date", "Return Date", "Guests", "Agent Code", "Payment", "Status", "Total (INR)"],
+        [[b["reference"], b["created_at"], b["guest_name"], b["guest_email"], b["package_title"], b["travel_date"], b["return_date"] or "", b["travellers"], b["agent_code"], b["payment_method"] or "", b["status"], format_inr_text(b["total_paise"])] for b in bundle["bookings"]],
+    )
+    _add_sheet(
+        "Agents Created",
+        ["ID", "Code", "Name", "Email", "Phone", "Level", "Sponsor", "KYC", "Status", "Wallet (INR)", "Created At"],
+        [[a["id"], a["code"], a["name"], a["email"], a["phone"] or "", f"L{a['depth']}", a["sponsor_code"], a["kyc_status"], a["status"], format_inr_text(a["wallet_balance_paise"]), a["created_at"]] for a in bundle["agents"]],
+    )
+    _add_sheet(
+        "Customers",
+        ["ID", "Name", "Email", "Total Bookings", "Registered At"],
+        [[c["id"], c["name"], c["email"], c["total_bookings"], c["created_at"]] for c in bundle["customers"]],
+    )
+    _add_sheet(
+        "Commission Ledger",
+        ["Tx Ref", "Booking Ref", "Agent", "Entry Type", "Debit (INR)", "Credit (INR)", "Description", "Created At"],
+        [[le["tx_ref"], le["booking_ref"] or "", le["agent_code"], le["entry_type"], format_inr_text(le["debit_paise"]), format_inr_text(le["credit_paise"]), le["description"], le["created_at"]] for le in bundle["ledger_entries"]],
+    )
+    _add_sheet(
+        "Wallet & Payouts",
+        ["Type", "Ref / ID", "Agent", "Bank / Method", "Status / Kind", "Amount (INR)", "Created At"],
+        [[
+            "Wallet Tx", f"WT-{wt['id']}", wt["agent_code"], wt["reference"] or "", wt["kind"], format_inr_text(wt["amount_paise"]), wt["created_at"]
+        ] for wt in bundle["wallet_transactions"]] + [[
+            "Withdrawal", w["payout_reference"] or f"WD-{w['id']}", w["agent_code"], w["bank_name"] or "", w["status"], format_inr_text(w["amount_paise"]), w["created_at"]
+        ] for w in bundle["withdrawals"]],
+    )
+    _add_sheet(
+        "Finance & Refunds",
+        ["Type", "Ref", "Category / Method", "Description / Reason", "Status", "Amount (INR)", "Date"],
+        [[
+            "Refund", rf["refund_ref"], rf["refund_method"], rf["reason"], rf["status"], format_inr_text(rf["amount_paise"]), rf["created_at"]
+        ] for rf in bundle["refunds"]] + [[
+            "Finance Entry", fe["reference"] or f"FIN-{fe['id']}", fe["category"], fe["description"], "recorded", format_inr_text(fe["amount_paise"]), fe["entry_date"]
+        ] for fe in bundle["finance_entries"]],
+    )
+    _add_sheet(
+        "Emails & Inquiries",
+        ["Type", "Person", "Email", "Topic / Subject", "Status", "Created At"],
+        [[
+            f"Email ({em['email_type']})", em["recipient_name"] or "", em["recipient_email"], em["subject"], em["status"], em["created_at"]
+        ] for em in bundle["sent_emails"]] + [[
+            "Inquiry", iq["name"], iq["email"], f"{iq['subject']}: {iq['message'][:80]}", iq["status"], iq["created_at"]
+        ] for iq in bundle["inquiries"]],
+    )
+    _add_sheet(
+        "Audit Trail",
+        ["ID", "Action", "Actor", "Record Type", "Record ID", "Previous", "New Value", "Timestamp"],
+        [[al["id"], al["action"], al["actor"], al["record_type"], al["record_id"], al["previous_value"] or "", al["new_value"] or "", al["created_at"]] for al in bundle["audit_logs"]],
+    )
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_monthly_history_pdf(bundle: dict[str, Any]) -> bytes:
+    """Export complete monthly cycle summary + bookings, agents, payouts, and audit log as printable PDF."""
+    rows: list[list[str]] = []
+    for b in bundle["bookings"]:
+        rows.append(["Booking", b["reference"], b["created_at"][:16], f"{b['guest_name']} · {b['package_title']} ({b['agent_code']})", format_inr_text(b["total_paise"]), b["status"].title()])
+    for a in bundle["agents"]:
+        rows.append(["Agent Created", a["code"], a["created_at"][:16], f"{a['name']} ({a['email']}) · Sponsor: {a['sponsor_code']}", format_inr_text(a["wallet_balance_paise"]), a["status"].title()])
+    for c in bundle["customers"]:
+        rows.append(["Customer", f"CU-{c['id']}", c["created_at"][:16], f"{c['name']} ({c['email']})", f"{c['total_bookings']} trips", "Registered"])
+    for w in bundle["withdrawals"]:
+        rows.append(["Payout", w["payout_reference"] or f"WD-{w['id']}", w["created_at"][:16], f"{w['agent_name']} ({w['agent_code']}) · {w['bank_name'] or 'Bank'}", format_inr_text(w["amount_paise"]), w["status"].title()])
+    for rf in bundle["refunds"]:
+        rows.append(["Refund", rf["refund_ref"], rf["created_at"][:16], f"{rf['booking_ref']} · {rf['reason']}", format_inr_text(rf["amount_paise"]), rf["status"].title()])
+    for fe in bundle["finance_entries"]:
+        rows.append(["Finance", fe["reference"] or f"FIN-{fe['id']}", fe["entry_date"], f"{fe['category']} · {fe['description']}", format_inr_text(fe["amount_paise"]), "Recorded"])
+    for al in bundle["audit_logs"][:120]:
+        rows.append(["Audit", f"LOG-{al['id']}", al["created_at"][:16], f"{al['action']} ({al['actor']} · {al['record_type']} #{al['record_id']})", "—", "Logged"])
+
+    return build_entity_statement_pdf(
+        title=f"Monthly Operational History Archive ({bundle['start_date']} to {bundle['end_date']})",
+        subtitle=f"Complete Cycle Dump | Generated: {date.today().isoformat()} | Total Records: {bundle['summary']['total_records']}",
+        meta_pairs=[
+            ("Bookings", str(len(bundle["bookings"]))),
+            ("Agents Created", str(len(bundle["agents"]))),
+            ("Customers", str(len(bundle["customers"]))),
+            ("Commission Lines", str(len(bundle["ledger_entries"]))),
+            ("Payouts", str(len(bundle["withdrawals"]))),
+            ("Audit Logs", str(len(bundle["audit_logs"]))),
+        ],
+        columns=["Category", "Reference", "Date / Time", "Details", "Amount / Metric", "Status"],
+        rows=rows,
+        summary_pairs=[
+            ("Gross Booking Volume", format_inr_text(bundle["summary"]["gross_paise"])),
+            ("Collected Cash", format_inr_text(bundle["summary"]["collected_paise"])),
+            ("Payouts Completed", format_inr_text(bundle["summary"]["payout_paise"])),
+            ("Refunds Processed", format_inr_text(bundle["summary"]["refund_paise"])),
+        ],
     )

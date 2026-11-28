@@ -119,6 +119,7 @@
         {% endif %}
         {% if has_permission('audit') %}
           <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}"><span>◷</span> Activity Audit</a>
+          <a class="nav-link {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}"><span>🗓️</span> Monthly History &amp; Purge</a>
         {% endif %}
         {% if has_permission('security') %}
           <a class="nav-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}"><span>🛡️</span> Admin Team &amp; RBAC <span class="nav-count">{{ admin_users|length if admin_users is defined else 1 }}</span></a>
@@ -265,6 +266,9 @@
             <a class="mobile-drawer-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}">
               <span class="link-icon">◷</span> Activity Audit
             </a>
+            <a class="mobile-drawer-link {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}">
+              <span class="link-icon">🗓️</span> Monthly History &amp; Purge
+            </a>
           {% endif %}
           {% if has_permission('security') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}">
@@ -358,8 +362,8 @@
 
         {% if is_render_ephemeral %}
           <div class="admin-alerts-banner" style="background: #fef2f2; border: 1.5px solid #fca5a5; color: #991b1b; margin-bottom: 16px;">
-            <span>🗄️ <strong>Cloud Ephemeral Disk Warning:</strong> This Render container does not have a persistent volume attached (<code>/var/data</code>). Any agents or bookings saved on Render Free Plan will reset on container sleep or deploy unless backed by a Persistent Disk or external database.</span>
-            <a class="admin-alert-link" href="{{ url_for('dashboard', view='audit') }}">Backup Data ➔</a>
+            <span>🗄️ <strong>Render Free Ephemeral Storage Notice:</strong> On Render Free tier without a persistent <code>/var/data</code> disk, deploying updates or container sleep resets local SQLite files and wipes newly entered agents/bookings. Attach a Persistent Disk at <code>/var/data</code> (<code>TRAVEL_ERP_DATABASE=/var/data/travel_erp.sqlite3</code>) or download backups regularly.</span>
+            <a class="admin-alert-link" href="{{ url_for('dashboard', view='monthly_archive') }}">Monthly Archive &amp; Export ➔</a>
           </div>
         {% endif %}
 
@@ -528,6 +532,7 @@
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='wallet') }}"><span>💰 Payout Queue</span> {% if stats.pending_withdrawals %}<span class="tab-badge" style="background: #ea580c; color: #fff;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='commissions') }}"><span>◈ Commission Matrix</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='audit') }}"><span>◷ Audit Trail</span></a>
+          <a class="admin-tab-btn {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}"><span>🗓️ Monthly History ({{ cycle_default_start[5:] }}–{{ cycle_default_end[5:] }})</span></a>
         </nav>
 
         <!-- GRAPHICAL EXECUTIVE INTELLIGENCE & ANALYTICS SECTION -->
@@ -3314,6 +3319,185 @@
               {% endfor %}
             </tbody>
           </table>
+        </div>
+      </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW: MONTHLY HISTORY ARCHIVE, DOWNLOAD & CYCLE PURGE -->
+    <!-- =================================================================== -->
+    {% elif view == 'monthly_archive' and g.user.role == 'admin' and monthly_archive_bundle %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">MONTHLY HISTORY CYCLE · {{ m_start }} TO {{ m_end }}</span>
+          <h1>Monthly History <em>Archive &amp; Cycle Reset.</em></h1>
+          <p class="muted">Inspect every booking, partner registration, commission line, payout, email, inquiry, and audit event for your monthly window (default: 28th to 28th). Download the complete archive first before erasing a completed month.</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="{{ url_for('export_monthly_history', m_start=m_start, m_end=m_end, fmt='xlsx') }}" class="button button-green">⬇ Download Excel (.xlsx)</a>
+          <a href="{{ url_for('export_monthly_history', m_start=m_start, m_end=m_end, fmt='pdf') }}" class="button button-dark" style="background:#ea580c;">⬇ Download PDF</a>
+        </div>
+      </section>
+
+      <form method="get" action="{{ url_for('dashboard') }}" class="date-filter-bar">
+        <input type="hidden" name="view" value="monthly_archive">
+        <strong style="font-size: 11.5px; color: #0f172a;">📅 Cycle Window:</strong>
+        <a class="mini-action" href="{{ url_for('dashboard', view='monthly_archive', m_start=cycle_default_start, m_end=cycle_default_end) }}" style="{% if m_start == cycle_default_start and m_end == cycle_default_end %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}">Current Cycle ({{ cycle_default_start }} → {{ cycle_default_end }})</a>
+        <div style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap;">
+          <input type="date" name="m_start" value="{{ m_start }}" required style="height: 32px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+          <span style="font-size: 12px; color: #64748b;">to</span>
+          <input type="date" name="m_end" value="{{ m_end }}" required style="height: 32px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
+          <button type="submit" class="mini-action" style="background: #0f172a; color: #fff; border-color: #0f172a; height: 32px;">Load History</button>
+        </div>
+      </form>
+
+      <section class="admin-kpi-grid" style="margin-bottom: 20px;">
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>Total Cycle Records</span></div>
+          <strong>{{ monthly_archive_bundle.summary.total_records }}</strong>
+          <div class="admin-kpi-sub"><span>{{ m_start }} to {{ m_end }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>Bookings &amp; Revenue</span></div>
+          <strong>{{ monthly_archive_bundle.bookings|length }} · {{ (monthly_archive_bundle.summary.gross_paise / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Collected: {{ (monthly_archive_bundle.summary.collected_paise / 100)|inr }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>Agents &amp; Customers</span></div>
+          <strong>{{ monthly_archive_bundle.agents|length }} / {{ monthly_archive_bundle.customers|length }}</strong>
+          <div class="admin-kpi-sub"><span>New Partners / Travellers</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>Payouts, Refunds &amp; Logs</span></div>
+          <strong>{{ monthly_archive_bundle.withdrawals|length }} / {{ monthly_archive_bundle.audit_logs|length }}</strong>
+          <div class="admin-kpi-sub"><span>Payouts: {{ (monthly_archive_bundle.summary.payout_paise / 100)|inr }}</span></div>
+        </article>
+      </section>
+
+      <!-- Step 1 & Step 2: Download-Before-Erase Cycle Purge Panel -->
+      <section class="panel form-panel" style="margin-bottom: 22px; border-left: 4px solid {{ '#dc2626' if (monthly_archive_downloaded and monthly_archive_downloaded.start == m_start and monthly_archive_downloaded.end == m_end) else '#ea580c' }};">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow" style="color: #c2410c;">TWO-STEP CYCLE ARCHIVE &amp; CLEANSE</span>
+            <h2>Download Full Month Archive, Then Erase Cycle History</h2>
+            <p class="muted" style="font-size: 13px; margin: 4px 0 0;">
+              Data stays stored permanently across every login/logout until you explicitly download this period and confirm <code>ERASE</code>. Admin accounts, Tour Packages, and Commission Rules are always preserved, and an automatic SQLite snapshot backup is created right before clearing.
+            </p>
+          </div>
+        </div>
+        {% set cycle_ready = monthly_archive_downloaded and monthly_archive_downloaded.start == m_start and monthly_archive_downloaded.end == m_end %}
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; align-items: center;">
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px;">
+            <strong style="font-size: 13px; color: #0f172a; display: block; margin-bottom: 8px;">Step 1: Download History ({{ m_start }} → {{ m_end }})</strong>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <a href="{{ url_for('export_monthly_history', m_start=m_start, m_end=m_end, fmt='xlsx') }}" class="button button-green" style="padding: 8px 14px; font-size: 12px;">⬇ Excel Workbook (.xlsx)</a>
+              <a href="{{ url_for('export_monthly_history', m_start=m_start, m_end=m_end, fmt='pdf') }}" class="button button-dark" style="padding: 8px 14px; font-size: 12px;">⬇ PDF Report</a>
+            </div>
+            {% if cycle_ready %}
+              <p style="margin: 8px 0 0; font-size: 12px; color: #15803d; font-weight: 700;">✓ Downloaded ({{ monthly_archive_downloaded.fmt|upper }}) at {{ monthly_archive_downloaded.downloaded_at }} — Step 2 unlocked.</p>
+            {% else %}
+              <p style="margin: 8px 0 0; font-size: 12px; color: #b45309; font-weight: 600;">Download Excel or PDF first to unlock Step 2 erase.</p>
+            {% endif %}
+          </div>
+
+          <form method="post" action="{{ url_for('erase_monthly_history') }}" onsubmit="return confirm('Erase all downloaded cycle history for {{ m_start }} to {{ m_end }}? A full SQLite snapshot backup will be created first.');" style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; padding: 14px 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="m_start" value="{{ m_start }}">
+            <input type="hidden" name="m_end" value="{{ m_end }}">
+            <label style="font-size: 12px; font-weight: 700; color: #881337; flex: 1; min-width: 170px;">
+              Step 2: Type <code>ERASE</code> to Purge Cycle
+              <input name="confirm_text" type="text" placeholder="Type ERASE" required {% if not cycle_ready %}disabled{% endif %} style="height: 36px; width: 100%; margin-top: 4px; background: #fff;">
+            </label>
+            <button type="submit" class="button" {% if not cycle_ready %}disabled style="height: 36px; background: #cbd5e1; color: #64748b; border: none; cursor: not-allowed;"{% else %}style="height: 36px; background: #dc2626; color: #fff; border: none;"{% endif %}>
+              🗑 Erase Month History
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- All Monthly History Categories Shown Cleanly -->
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">CYCLE BOOKINGS ({{ monthly_archive_bundle.bookings|length }})</span><h2>Bookings Created in {{ m_start }} → {{ m_end }}</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Ref</th><th>Created</th><th>Guest</th><th>Package</th><th>Agent</th><th>Status</th><th>Total</th></tr></thead>
+          <tbody>
+            {% for b in monthly_archive_bundle.bookings %}
+              <tr>
+                <td><a href="{{ url_for('dashboard', view='booking_detail', id=b.id) }}"><strong>#{{ b.reference }}</strong></a></td>
+                <td><small>{{ b.created_at[:16]|replace('T',' ') }}</small></td>
+                <td>{{ b.guest_name }}<br><small class="cell-sub">{{ b.guest_email }}</small></td>
+                <td>{{ b.package_title }} ({{ b.travel_date }})</td>
+                <td><code>{{ b.agent_code }}</code></td>
+                <td><span class="status-badge status-{{ b.status }}">{{ b.status|title }}</span></td>
+                <td><strong>{{ (b.total_paise / 100)|inr }}</strong></td>
+              </tr>
+            {% else %}<tr><td colspan="7" class="empty-cell">No bookings created during {{ m_start }} to {{ m_end }}.</td></tr>{% endfor %}
+          </tbody></table>
+        </div>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">PARTNERS &amp; AGENTS ({{ monthly_archive_bundle.agents|length }})</span><h2>Agents Created in {{ m_start }} → {{ m_end }}</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Code</th><th>Partner Name</th><th>Tier</th><th>Sponsor</th><th>KYC</th><th>Status</th><th>Wallet</th><th>Registered</th></tr></thead>
+          <tbody>
+            {% for a in monthly_archive_bundle.agents %}
+              <tr>
+                <td><a href="{{ url_for('dashboard', view='agent_detail', id=a.id) }}"><code>{{ a.code }}</code></a></td>
+                <td><strong>{{ a.name }}</strong><br><small class="cell-sub">{{ a.email }}</small></td>
+                <td>Level {{ a.depth }}</td>
+                <td><code>{{ a.sponsor_code }}</code></td>
+                <td>{{ a.kyc_status|title }}</td>
+                <td><span class="status-badge status-{{ 'confirmed' if a.status == 'active' else 'pending' }}">{{ a.status|title }}</span></td>
+                <td><strong>{{ (a.wallet_balance_paise / 100)|inr }}</strong></td>
+                <td><small>{{ a.created_at[:16]|replace('T',' ') }}</small></td>
+              </tr>
+            {% else %}<tr><td colspan="8" class="empty-cell">No agents registered during {{ m_start }} to {{ m_end }}.</td></tr>{% endfor %}
+          </tbody></table>
+        </div>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">PAYOUTS, LEDGER, FINANCE &amp; COMMUNICATIONS</span><h2>Financial, Email &amp; Inquiry Records in Cycle</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Category</th><th>Ref</th><th>Details</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+          <tbody>
+            {% for w in monthly_archive_bundle.withdrawals %}
+              <tr><td>Withdrawal</td><td><code>{{ w.payout_reference or ('WD-' ~ w.id) }}</code></td><td>{{ w.agent_name }} ({{ w.agent_code }})</td><td><strong>{{ (w.amount_paise/100)|inr }}</strong></td><td>{{ w.status|title }}</td><td><small>{{ w.created_at[:16] }}</small></td></tr>
+            {% endfor %}
+            {% for rf in monthly_archive_bundle.refunds %}
+              <tr><td>Refund</td><td><code>{{ rf.refund_ref }}</code></td><td>{{ rf.booking_ref }} · {{ rf.reason }}</td><td><strong>{{ (rf.amount_paise/100)|inr }}</strong></td><td>{{ rf.status|title }}</td><td><small>{{ rf.created_at[:16] }}</small></td></tr>
+            {% endfor %}
+            {% for fe in monthly_archive_bundle.finance_entries %}
+              <tr><td>Finance Entry</td><td><code>{{ fe.reference or ('FIN-' ~ fe.id) }}</code></td><td>{{ fe.category|replace('_',' ')|title }} · {{ fe.description }}</td><td><strong>{{ (fe.amount_paise/100)|inr }}</strong></td><td>Recorded</td><td><small>{{ fe.entry_date }}</small></td></tr>
+            {% endfor %}
+            {% for em in monthly_archive_bundle.sent_emails %}
+              <tr><td>Email</td><td><code>{{ em.booking_ref or '-' }}</code></td><td>{{ em.recipient_email }} · {{ em.subject }}</td><td>—</td><td>{{ em.status|title }}</td><td><small>{{ em.created_at[:16] }}</small></td></tr>
+            {% endfor %}
+            {% for iq in monthly_archive_bundle.inquiries %}
+              <tr><td>Inquiry</td><td><code>INQ-{{ iq.id }}</code></td><td>{{ iq.name }} · {{ iq.subject }}</td><td>—</td><td>{{ iq.status|title }}</td><td><small>{{ iq.created_at[:16] }}</small></td></tr>
+            {% endfor %}
+            {% if not monthly_archive_bundle.withdrawals and not monthly_archive_bundle.refunds and not monthly_archive_bundle.finance_entries and not monthly_archive_bundle.sent_emails and not monthly_archive_bundle.inquiries %}
+              <tr><td colspan="6" class="empty-cell">No payouts, refunds, finance entries, emails, or inquiries recorded in this window.</td></tr>
+            {% endif %}
+          </tbody></table>
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-heading"><div><span class="eyebrow">AUDIT EVENTS ({{ monthly_archive_bundle.audit_logs|length }})</span><h2>Complete Audit Activity Log in {{ m_start }} → {{ m_end }}</h2></div></div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Activity</th><th>Actor</th><th>Record</th><th>Details</th><th>Timestamp</th></tr></thead>
+          <tbody>
+            {% for log in monthly_archive_bundle.audit_logs %}
+              <tr>
+                <td><strong>{{ log.action }}</strong></td>
+                <td>{{ log.actor }}</td>
+                <td>{{ log.record_type|humanize }} · #{{ log.record_id }}</td>
+                <td><small>{{ log.previous_value|pretty_audit }} → <strong>{{ log.new_value|pretty_audit }}</strong></small></td>
+                <td><small>{{ log.created_at[:16]|replace('T',' ') }}</small></td>
+              </tr>
+            {% else %}<tr><td colspan="5" class="empty-cell">No audit logs recorded in {{ m_start }} to {{ m_end }}.</td></tr>{% endfor %}
+          </tbody></table>
         </div>
       </section>
 

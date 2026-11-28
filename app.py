@@ -348,8 +348,16 @@ def connect_db() -> sqlite3.Connection:
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
     db.execute("PRAGMA busy_timeout = 15000")
-    db.execute("PRAGMA synchronous = NORMAL")
+    db.execute("PRAGMA synchronous = FULL")
     return db
+
+
+def _checkpoint_wal(db: sqlite3.Connection) -> None:
+    """Flush SQLite WAL frames cleanly back into the primary database file."""
+    try:
+        db.execute("PRAGMA wal_checkpoint(PASSIVE)")
+    except sqlite3.Error:
+        pass
 
 
 def create_sqlite_backup(tag: str = "auto") -> Path | None:
@@ -947,6 +955,8 @@ def prepare_request() -> None:
 def close_db(_error: BaseException | None) -> None:
     db = g.pop("db", None)
     if db is not None:
+        if request.method == "POST":
+            _checkpoint_wal(db)
         db.close()
 
 
@@ -2183,6 +2193,7 @@ ADMIN_VIEW_PERMISSIONS = {
     "reviews": "reviews",
     "emails": "emails",
     "audit": "audit",
+    "monthly_archive": "audit",
     "security": "security",
 }
 
@@ -3071,6 +3082,26 @@ def dashboard() -> Any:
     stats["active_seat_holds"] = expired_holds_count
     retention_summary = build_retention_summary(g.db) if role == "admin" else None
 
+    cycle_default_start, cycle_default_end = admin_reports.current_monthly_cycle()
+    m_start = request.args.get("m_start", "").strip() or cycle_default_start
+    m_end = request.args.get("m_end", "").strip() or cycle_default_end
+    try:
+        date.fromisoformat(m_start)
+    except ValueError:
+        m_start = cycle_default_start
+    try:
+        date.fromisoformat(m_end)
+    except ValueError:
+        m_end = cycle_default_end
+    if m_start > m_end:
+        m_start, m_end = m_end, m_start
+    monthly_archive_bundle = (
+        admin_reports.build_monthly_history_bundle(g.db, m_start, m_end)
+        if role == "admin" and view == "monthly_archive"
+        else None
+    )
+    monthly_archive_downloaded = session.get("monthly_archive_downloaded") if role == "admin" else None
+
     return render_template(
         "dashboard.html", view=view, period=period, period_label=period_label,
         start_date=start_iso or start_date_arg, end_date=end_iso or end_date_arg,
@@ -3113,6 +3144,10 @@ def dashboard() -> Any:
         report_key=report_key, report_q=report_q, report_sort=report_sort, report_dataset=report_dataset,
         report_rows_page=report_rows_page, report_page=report_page, report_total_pages=report_total_pages,
         report_per_page=report_per_page,
+        m_start=m_start, m_end=m_end,
+        cycle_default_start=cycle_default_start, cycle_default_end=cycle_default_end,
+        monthly_archive_bundle=monthly_archive_bundle,
+        monthly_archive_downloaded=monthly_archive_downloaded,
     )
 
 
@@ -4581,6 +4616,250 @@ def export_departure_manifest(departure_id: int) -> Response:
         )
     )
     return _export_bytes_response(payload, fmt, f"manifest_{dep['departure_date']}_{departure_id}")
+
+
+def _resolve_cycle_dates(raw_s: str | None, raw_e: str | None) -> tuple[str, str]:
+    ds, de = admin_reports.current_monthly_cycle()
+    s_val = (raw_s or "").strip() or ds
+    e_val = (raw_e or "").strip() or de
+    try:
+        date.fromisoformat(s_val)
+    except ValueError:
+        s_val = ds
+    try:
+        date.fromisoformat(e_val)
+    except ValueError:
+        e_val = de
+    if s_val > e_val:
+        s_val, e_val = e_val, s_val
+    return s_val, e_val
+
+
+@app.get("/admin/monthly-history/export")
+@permission_required("audit", "reports")
+def export_monthly_history() -> Response:
+    m_start, m_end = _resolve_cycle_dates(request.args.get("m_start"), request.args.get("m_end"))
+    fmt = request.args.get("fmt", "xlsx").strip().lower()
+    if fmt not in ("xlsx", "pdf"):
+        fmt = "xlsx"
+    bundle = admin_reports.build_monthly_history_bundle(g.db, m_start, m_end)
+    payload = (
+        admin_reports.export_monthly_history_xlsx(bundle)
+        if fmt == "xlsx"
+        else admin_reports.export_monthly_history_pdf(bundle)
+    )
+    session["monthly_archive_downloaded"] = {
+        "start": m_start,
+        "end": m_end,
+        "fmt": fmt,
+        "downloaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    with immediate_tx(g.db):
+        audit(
+            f"Monthly history archive downloaded ({fmt.upper()}) for {m_start} to {m_end}",
+            "system",
+            "monthly_export",
+            None,
+            {"start": m_start, "end": m_end, "records": bundle["summary"]["total_records"]},
+        )
+    return _export_bytes_response(payload, fmt, f"monthly_history_{m_start}_to_{m_end}")
+
+
+@app.post("/admin/monthly-history/erase")
+@permission_required("security", "audit")
+def erase_monthly_history() -> Any:
+    """Erase transactional & registration history for a monthly cycle ONLY after archiving/downloading it first."""
+    m_start, m_end = _resolve_cycle_dates(request.form.get("m_start"), request.form.get("m_end"))
+    confirm_text = request.form.get("confirm_text", "").strip().upper()
+    downloaded = session.get("monthly_archive_downloaded") or {}
+
+    if downloaded.get("start") != m_start or downloaded.get("end") != m_end:
+        flash(
+            f"Download the Monthly History archive ({m_start} to {m_end}) in Excel or PDF BEFORE erasing it.",
+            "error",
+        )
+        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+
+    if confirm_text != "ERASE":
+        flash("Type ERASE exactly in the confirmation box to erase this month's downloaded history.", "error")
+        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+
+    create_sqlite_backup(tag=f"pre_erase_{m_start}_to_{m_end}")
+
+    erased_counts: dict[str, int] = {}
+    with immediate_tx(g.db):
+        b_ids = [
+            r[0]
+            for r in g.db.execute(
+                "SELECT id FROM bookings WHERE date(created_at) >= ? AND date(created_at) <= ?",
+                (m_start, m_end),
+            ).fetchall()
+        ]
+        b_ph = ",".join("?" * len(b_ids)) if b_ids else ""
+
+        if b_ids:
+            erased_counts["reviews"] = g.db.execute(
+                f"DELETE FROM reviews WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
+                [m_start, m_end, *b_ids],
+            ).rowcount
+            erased_counts["refunds"] = g.db.execute(
+                f"DELETE FROM refunds WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
+                [m_start, m_end, *b_ids],
+            ).rowcount
+            erased_counts["sent_emails"] = g.db.execute(
+                f"DELETE FROM sent_emails WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
+                [m_start, m_end, *b_ids],
+            ).rowcount
+            erased_counts["finance_entries"] = g.db.execute(
+                f"DELETE FROM finance_entries WHERE (date(COALESCE(entry_date, created_at)) >= ? AND date(COALESCE(entry_date, created_at)) <= ?) OR booking_id IN ({b_ph})",
+                [m_start, m_end, *b_ids],
+            ).rowcount
+            tx_ids = [
+                r[0]
+                for r in g.db.execute(
+                    f"SELECT id FROM ledger_transactions WHERE (date(created_at) >= ? AND date(created_at) <= ?) OR booking_id IN ({b_ph})",
+                    [m_start, m_end, *b_ids],
+                ).fetchall()
+            ]
+        else:
+            erased_counts["reviews"] = g.db.execute(
+                "DELETE FROM reviews WHERE date(created_at) >= ? AND date(created_at) <= ?", (m_start, m_end)
+            ).rowcount
+            erased_counts["refunds"] = g.db.execute(
+                "DELETE FROM refunds WHERE date(created_at) >= ? AND date(created_at) <= ?", (m_start, m_end)
+            ).rowcount
+            erased_counts["sent_emails"] = g.db.execute(
+                "DELETE FROM sent_emails WHERE date(created_at) >= ? AND date(created_at) <= ?", (m_start, m_end)
+            ).rowcount
+            erased_counts["finance_entries"] = g.db.execute(
+                "DELETE FROM finance_entries WHERE date(COALESCE(entry_date, created_at)) >= ? AND date(COALESCE(entry_date, created_at)) <= ?",
+                (m_start, m_end),
+            ).rowcount
+            tx_ids = [
+                r[0]
+                for r in g.db.execute(
+                    "SELECT id FROM ledger_transactions WHERE date(created_at) >= ? AND date(created_at) <= ?",
+                    (m_start, m_end),
+                ).fetchall()
+            ]
+
+        if tx_ids:
+            tx_ph = ",".join("?" * len(tx_ids))
+            erased_counts["ledger_entries"] = g.db.execute(
+                f"DELETE FROM ledger_entries WHERE transaction_id IN ({tx_ph})", tx_ids
+            ).rowcount
+            g.db.execute(f"DELETE FROM ledger_transactions WHERE id IN ({tx_ph})", tx_ids)
+        else:
+            erased_counts["ledger_entries"] = 0
+
+        erased_counts["wallet_transactions"] = g.db.execute(
+            "DELETE FROM wallet_transactions WHERE date(created_at) >= ? AND date(created_at) <= ?",
+            (m_start, m_end),
+        ).rowcount
+        erased_counts["withdrawals"] = g.db.execute(
+            "DELETE FROM withdrawals WHERE date(created_at) >= ? AND date(created_at) <= ?",
+            (m_start, m_end),
+        ).rowcount
+
+        if b_ids:
+            erased_counts["bookings"] = g.db.execute(
+                f"DELETE FROM bookings WHERE id IN ({b_ph})", b_ids
+            ).rowcount
+        else:
+            erased_counts["bookings"] = 0
+
+        # Reconcile package_departures and packages seat counters from remaining active bookings
+        g.db.execute(
+            """UPDATE package_departures
+               SET confirmed_seats = COALESCE((
+                       SELECT SUM(travellers) FROM bookings b
+                       WHERE b.departure_id = package_departures.id AND b.status IN ('confirmed', 'completed')
+                   ), 0),
+                   pending_seats = COALESCE((
+                       SELECT SUM(travellers) FROM bookings b
+                       WHERE b.departure_id = package_departures.id AND b.status = 'pending'
+                   ), 0)"""
+        )
+        g.db.execute(
+            """UPDATE packages
+               SET reserved = MIN(capacity, COALESCE((
+                   SELECT SUM(travellers) FROM bookings b
+                   WHERE b.package_id = packages.id AND b.status != 'cancelled'
+               ), 0))"""
+        )
+
+        erased_counts["inquiries"] = g.db.execute(
+            "DELETE FROM contact_inquiries WHERE date(created_at) >= ? AND date(created_at) <= ?",
+            (m_start, m_end),
+        ).rowcount
+        erased_counts["audit_logs"] = g.db.execute(
+            "DELETE FROM audit_logs WHERE date(created_at) >= ? AND date(created_at) <= ?",
+            (m_start, m_end),
+        ).rowcount
+
+        # Remove agents created inside this cycle ONLY if they hold zero remaining activity outside this cycle
+        cand_agents = g.db.execute(
+            """SELECT a.id, a.user_id FROM agents a
+               WHERE date(a.created_at) >= ? AND date(a.created_at) <= ?
+                 AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.agent_id = a.id)
+                 AND NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.agent_id = a.id)
+                 AND NOT EXISTS (SELECT 1 FROM withdrawals w WHERE w.agent_id = a.id)
+                 AND NOT EXISTS (SELECT 1 FROM ledger_entries le WHERE le.agent_id = a.id)""",
+            (m_start, m_end),
+        ).fetchall()
+        if cand_agents:
+            a_ids = [r[0] for r in cand_agents]
+            au_ids = [r[1] for r in cand_agents]
+            a_ph = ",".join("?" * len(a_ids))
+            au_ph = ",".join("?" * len(au_ids))
+            g.db.execute(f"UPDATE agents SET parent_id = NULL WHERE parent_id IN ({a_ph})", a_ids)
+            acc_codes = [f"COMM_AGENT_{aid}" for aid in a_ids]
+            ac_ph = ",".join("?" * len(acc_codes))
+            g.db.execute(
+                f"DELETE FROM ledger_accounts WHERE code IN ({ac_ph}) AND NOT EXISTS (SELECT 1 FROM ledger_entries le WHERE le.account_id = ledger_accounts.id)",
+                acc_codes,
+            )
+            erased_counts["agents"] = g.db.execute(f"DELETE FROM agents WHERE id IN ({a_ph})", a_ids).rowcount
+            g.db.execute(f"DELETE FROM users WHERE id IN ({au_ph}) AND role='agent'", au_ids)
+        else:
+            erased_counts["agents"] = 0
+
+        # Remove customers registered inside this cycle ONLY if they hold zero remaining bookings/reviews
+        cand_customers = [
+            r[0]
+            for r in g.db.execute(
+                """SELECT u.id FROM users u
+                   WHERE u.role = 'customer' AND date(u.created_at) >= ? AND date(u.created_at) <= ?
+                     AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.customer_id = u.id)
+                     AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.customer_id = u.id)""",
+                (m_start, m_end),
+            ).fetchall()
+        ]
+        if cand_customers:
+            cu_ph = ",".join("?" * len(cand_customers))
+            erased_counts["customers"] = g.db.execute(
+                f"DELETE FROM users WHERE id IN ({cu_ph}) AND role='customer'", cand_customers
+            ).rowcount
+        else:
+            erased_counts["customers"] = 0
+
+        audit(
+            f"Monthly cycle {m_start} to {m_end} history erased after {downloaded.get('fmt', 'archive').upper()} export",
+            "system",
+            "monthly_erase",
+            {"start": m_start, "end": m_end, "downloaded_at": downloaded.get("downloaded_at")},
+            erased_counts,
+        )
+
+    _checkpoint_wal(g.db)
+    session.pop("monthly_archive_downloaded", None)
+    flash(
+        f"Erased cycle history ({m_start} to {m_end}): {erased_counts['bookings']} booking(s), "
+        f"{erased_counts['agents']} agent(s), {erased_counts['customers']} customer(s), "
+        f"{erased_counts['audit_logs']} audit log(s). A pre-erase SQLite backup snapshot was saved.",
+        "success",
+    )
+    return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
 
 
 @app.errorhandler(403)
