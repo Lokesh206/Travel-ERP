@@ -112,7 +112,24 @@
           <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('crm') %}
-          <a class="nav-link {{ 'active' if view == 'crm' }}" href="{{ url_for('dashboard', view='crm') }}"><span>🤝</span> CRM &amp; Leads</a>
+          <details {{ 'open' if view == 'crm' }} style="margin: 2px 0;">
+            <summary class="nav-link {{ 'active' if view == 'crm' }}" style="cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+              <span><span>🔄</span> CRM Suite</span>
+              <span style="font-size: 10px;">▾</span>
+            </summary>
+            <div style="padding-left: 16px; display: grid; gap: 2px; margin-top: 2px; margin-bottom: 4px;">
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'enquiry' }}" href="{{ url_for('dashboard', view='crm', crm_tab='enquiry') }}" style="font-size: 12px; padding: 6px 10px;"><span>📞</span> Enquiry</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'supplier_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='supplier_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📅</span> Supplier Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'package_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='package_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Package Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'group_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='group_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Group Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'hotel_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='hotel_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Hotel Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'flight_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='flight_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Flight Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'car_rental_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='car_rental_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Car Rental Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'id_proof' }}" href="{{ url_for('dashboard', view='crm', crm_tab='id_proof') }}" style="font-size: 12px; padding: 6px 10px;"><span>🪪</span> ID Proof</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'inventory' }}" href="{{ url_for('dashboard', view='crm', crm_tab='inventory') }}" style="font-size: 12px; padding: 6px 10px;"><span>📊</span> Inventory</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'online_leads' }}" href="{{ url_for('dashboard', view='crm', crm_tab='online_leads') }}" style="font-size: 12px; padding: 6px 10px;"><span>📞</span> Online Leads</a>
+            </div>
+          </details>
         {% endif %}
         {% if has_permission('suppliers') %}
           <a class="nav-link {{ 'active' if view == 'suppliers' }}" href="{{ url_for('dashboard', view='suppliers') }}"><span>🏨</span> Suppliers &amp; Payouts</a>
@@ -3115,68 +3132,73 @@
         </div>
       </section>
 
-      <!-- Commission Rules Breakdown Cards (Live from Commission Rule Matrix) -->
-      <section class="content-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px;">
+      <!-- Commission Rules Breakdown Cards (L1=10%, L2=5%, L3=3%, L4=2%, L5 Extra) -->
+      <section class="content-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;">
         <div class="panel" style="border-top: 4px solid #095ec2;">
-          <span class="eyebrow" style="color: #095ec2;">GUARANTEED FLAT CUT</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Platform Owner: {{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}%</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Guaranteed flat platform owner commission credited to the Owner liability ledger account.</p>
+          <span class="eyebrow" style="color: #095ec2;">PLATFORM OWNER CUT</span>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">Owner: {{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}%</h3>
+          <p style="font-size: 12.5px; color: #64748b; margin: 0;">Guaranteed flat platform owner share credited on confirmed bookings.</p>
         </div>
         <div class="panel" style="border-top: 4px solid #059669;">
-          <span class="eyebrow" style="color: #059669;">DIRECT PRODUCER REWARD</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Booking Agent: {{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}%</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Credited directly to the booking partner's wallet account regardless of depth tier.</p>
+          <span class="eyebrow" style="color: #059669;">L1 DIRECT AGENT RATE</span>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">L1 Booking Agent: {{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}%</h3>
+          <p style="font-size: 12.5px; color: #64748b; margin: 0;">Direct commission credited to the booking partner's wallet.</p>
         </div>
         <div class="panel" style="border-top: 4px solid #f5a623;">
-          <span class="eyebrow" style="color: #d97706;">CASCADING OVERRIDES</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">D1 {{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}% · D2 {{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}% · D3 {{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}%</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Upline overrides by distance from booking agent: Parent (Dist 1), Grandparent (Dist 2), Apex (Dist 3).</p>
+          <span class="eyebrow" style="color: #d97706;">L2 – L4 HIERARCHY OVERRIDES</span>
+          <h3 style="margin: 6px 0 8px; font-size: 17px;">L2 {{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}% · L3 {{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}% · L4 {{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}%</h3>
+          <p style="font-size: 12.5px; color: #64748b; margin: 0;">Upline hierarchy split: L2 Parent ({{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}%), L3 Grandparent ({{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}%), L4 Apex ({{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}%).</p>
         </div>
-        <div class="panel" style="border-top: 4px solid #dc2626;">
-          <span class="eyebrow" style="color: #dc2626;">DEPTH BOUNDARY CONSTRAINT</span>
-          <h3 style="margin: 6px 0 8px; font-size: 18px;">Max Override Depth: {{ global_commission_rule.max_override_depth }}</h3>
-          <p style="font-size: 13px; color: #64748b; margin: 0;">Beyond depth {{ global_commission_rule.max_override_depth }} (at Level 5+), intermediate overrides drop to 0%.</p>
+        <div class="panel" style="border-top: 4px solid #7c3aed;">
+          <span class="eyebrow" style="color: #7c3aed;">L5 EXTRA TIER OPTION &amp; DEPTH</span>
+          <h3 style="margin: 6px 0 8px; font-size: 18px;">L5 / Extra: {{ '%.2g'|format((global_commission_rule.dist4_bps or 0) / 100) }}% · Depth {{ global_commission_rule.max_override_depth }}</h3>
+          <p style="font-size: 12.5px; color: #64748b; margin: 8px 0 0;">
+            <button type="button" class="mini-action" onclick="loadCommissionRuleIntoEditor('', {{ '%.2g'|format(global_commission_rule.owner_bps/100) }}, {{ '%.2g'|format(global_commission_rule.agent_direct_bps/100) }}, {{ '%.2g'|format(global_commission_rule.dist1_bps/100) }}, {{ '%.2g'|format(global_commission_rule.dist2_bps/100) }}, {{ '%.2g'|format(global_commission_rule.dist3_bps/100) }}, {{ '%.2g'|format((global_commission_rule.dist4_bps or 0)/100) }}, {{ global_commission_rule.max_override_depth }})">✎ Edit Global Rates</button>
+          </p>
         </div>
       </section>
 
       <!-- Commission Rule Matrix Configuration Editor -->
-      <section class="panel form-panel" style="margin-bottom: 24px; border-left: 4px solid #059669;">
+      <section class="panel form-panel" id="commission-matrix-editor" style="margin-bottom: 24px; border-left: 4px solid #059669;">
         <div class="panel-heading">
           <div>
-            <span class="eyebrow" style="color: #059669;">CENTRAL COMMISSION RULE MATRIX</span>
-            <h2>Configure Global Default or Package Override</h2>
-            <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">Changes apply cleanly to future settlements; existing bookings stay locked to their recorded <code>rule_snapshot_json</code>.</p>
+            <span class="eyebrow" style="color: #059669;">EDIT &amp; ASSIGN COMMISSION HIERARCHY</span>
+            <h2>Configure Global Default or Package Override (L1–L5)</h2>
+            <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">Default hierarchy: L1 10%, L2 5%, L3 3%, L4 2% + Optional L5 / Extra Slot. Changes apply cleanly to new settlements while protecting existing ledgers.</p>
           </div>
         </div>
-        <form method="post" action="{{ url_for('update_commission_rule_matrix') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end;">
+        <form method="post" action="{{ url_for('update_commission_rule_matrix') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label style="font-size: 12px; font-weight: 700;">Rule Scope
-            <select name="package_id" style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px;">
+            <select name="package_id" id="comm-pkg-select" style="height: 38px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px;">
               <option value="">Global Default Rule</option>
               {% for pkg in all_packages %}
-                <option value="{{ pkg.id }}">Override: {{ pkg.title }}</option>
+                <option value="{{ pkg.id }}">Package: {{ pkg.title }}</option>
               {% endfor %}
             </select>
           </label>
           <label style="font-size: 12px; font-weight: 700;">Owner Cut (%)
-            <input name="owner_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}" required style="height: 38px;">
+            <input name="owner_pct" id="comm-owner-pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}" required style="height: 38px;">
           </label>
-          <label style="font-size: 12px; font-weight: 700;">Booking Agent (%)
-            <input name="agent_direct_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}" required style="height: 38px;">
+          <label style="font-size: 12px; font-weight: 700;">L1 Direct Agent (%)
+            <input name="agent_direct_pct" id="comm-l1-pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}" required style="height: 38px;">
           </label>
-          <label style="font-size: 12px; font-weight: 700;">Dist 1 Override (%)
-            <input name="dist1_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}" required style="height: 38px;">
+          <label style="font-size: 12px; font-weight: 700;">L2 Parent (%)
+            <input name="dist1_pct" id="comm-l2-pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}" required style="height: 38px;">
           </label>
-          <label style="font-size: 12px; font-weight: 700;">Dist 2 Override (%)
-            <input name="dist2_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}" required style="height: 38px;">
+          <label style="font-size: 12px; font-weight: 700;">L3 Upline (%)
+            <input name="dist2_pct" id="comm-l3-pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}" required style="height: 38px;">
           </label>
-          <label style="font-size: 12px; font-weight: 700;">Dist 3 Override (%)
-            <input name="dist3_pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}" required style="height: 38px;">
+          <label style="font-size: 12px; font-weight: 700;">L4 Apex (%)
+            <input name="dist3_pct" id="comm-l4-pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}" required style="height: 38px;">
           </label>
-          <label style="font-size: 12px; font-weight: 700;">Max Override Depth
-            <input name="max_override_depth" type="number" min="0" max="4" value="{{ global_commission_rule.max_override_depth }}" required style="height: 38px;">
+          <label style="font-size: 12px; font-weight: 700;">L5 Extra Option (%)
+            <input name="dist4_pct" id="comm-l5-pct" type="number" step="0.1" min="0" max="50" value="{{ '%.2g'|format((global_commission_rule.dist4_bps or 0) / 100) }}" required style="height: 38px;">
           </label>
-          <button type="submit" class="button button-green" style="height: 38px;">Save Rule Matrix ✓</button>
+          <label style="font-size: 12px; font-weight: 700;">Max Depth (0–5)
+            <input name="max_override_depth" id="comm-max-depth" type="number" min="0" max="5" value="{{ global_commission_rule.max_override_depth }}" required style="height: 38px;">
+          </label>
+          <button type="submit" class="button button-green" style="height: 38px;">Save / Update Matrix ✓</button>
         </form>
 
         {% if package_commission_rules %}
@@ -3184,8 +3206,9 @@
             <strong style="font-size: 12.5px; color: #0f2942;">Active Package Overrides ({{ package_commission_rules|length }})</strong>
             <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px;">
               {% for pr in package_commission_rules %}
-                <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; font-size: 12px;">
-                  <span><strong>{{ pr.package_title }}</strong> · Owner {{ '%.2g'|format(pr.owner_bps/100) }}% · Agent {{ '%.2g'|format(pr.agent_direct_bps/100) }}% · D1/2/3 {{ '%.2g'|format(pr.dist1_bps/100) }}/{{ '%.2g'|format(pr.dist2_bps/100) }}/{{ '%.2g'|format(pr.dist3_bps/100) }}%</span>
+                <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                  <span><strong>{{ pr.package_title }}</strong> · Owner {{ '%.2g'|format(pr.owner_bps/100) }}% · L1 {{ '%.2g'|format(pr.agent_direct_bps/100) }}% · L2 {{ '%.2g'|format(pr.dist1_bps/100) }}% · L3 {{ '%.2g'|format(pr.dist2_bps/100) }}% · L4 {{ '%.2g'|format(pr.dist3_bps/100) }}% · L5 {{ '%.2g'|format((pr.dist4_bps or 0)/100) }}%</span>
+                  <button type="button" class="mini-action" onclick="loadCommissionRuleIntoEditor('{{ pr.package_id }}', {{ '%.2g'|format(pr.owner_bps/100) }}, {{ '%.2g'|format(pr.agent_direct_bps/100) }}, {{ '%.2g'|format(pr.dist1_bps/100) }}, {{ '%.2g'|format(pr.dist2_bps/100) }}, {{ '%.2g'|format(pr.dist3_bps/100) }}, {{ '%.2g'|format((pr.dist4_bps or 0)/100) }}, {{ pr.max_override_depth }})">Edit ✎</button>
                   <form method="post" action="{{ url_for('update_commission_rule_matrix') }}" style="margin:0;">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="package_id" value="{{ pr.package_id }}">
@@ -3197,6 +3220,19 @@
             </div>
           </div>
         {% endif %}
+        <script>
+          function loadCommissionRuleIntoEditor(pkgId, own, l1, l2, l3, l4, l5, depth) {
+            document.getElementById('comm-pkg-select').value = String(pkgId || '');
+            document.getElementById('comm-owner-pct').value = own;
+            document.getElementById('comm-l1-pct').value = l1;
+            document.getElementById('comm-l2-pct').value = l2;
+            document.getElementById('comm-l3-pct').value = l3;
+            document.getElementById('comm-l4-pct').value = l4;
+            document.getElementById('comm-l5-pct').value = l5;
+            document.getElementById('comm-max-depth').value = depth;
+            document.getElementById('commission-matrix-editor').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        </script>
       </section>
 
       <!-- Agent-Wise Commission Statements -->
@@ -3562,12 +3598,58 @@
     {% elif view == 'emails' and g.user.role == 'admin' %}
       <section class="page-heading">
         <div>
-          <span class="eyebrow">TRANSACTIONAL COMMUNICATIONS</span>
-          <h1>Dispatched Emails &amp; <em>Travel Vouchers.</em></h1>
-          <p class="muted">Live audit trail of all confirmation receipts, payment verifications, and trip completion certificates delivered to travelers and partners.</p>
+          <span class="eyebrow">TRANSACTIONAL COMMUNICATIONS &amp; LIVE SMTP</span>
+          <h1>Dispatched Emails &amp; <em>SMTP Configuration.</em></h1>
+          <p class="muted">Configure real Gmail/SMTP delivery for Forgot Password recovery links, Booking Confirmations, and PDF Invoices, and inspect every outbound log.</p>
         </div>
       </section>
 
+      <!-- Live Email Delivery Status & Gmail / SMTP Setup -->
+      <section class="panel form-panel" style="margin-bottom: 20px; border-left: 4px solid {{ '#059669' if smtp_config.configured else '#ea580c' }};">
+        <div class="panel-heading" style="flex-wrap: wrap; gap: 10px;">
+          <div>
+            <span class="eyebrow" style="color: {{ '#059669' if smtp_config.configured else '#ea580c' }};">
+              {{ 'LIVE SMTP CONNECTED (' ~ smtp_config.source|upper ~ ')' if smtp_config.configured else 'LOCAL OUTBOX ONLY — NO SMTP SERVER CONFIGURED' }}
+            </span>
+            <h2>Real Inbox Delivery Settings (Gmail / Custom SMTP)</h2>
+            <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">
+              Why emails weren't arriving: without an SMTP host and App Password configured, messages are stored locally in the Outbox ledger only.
+              For Gmail: enable 2-Step Verification &rarr; create a 16-char <strong>App Password</strong> &rarr; enter <code>smtp.gmail.com</code>, Port <code>587</code>, and your Gmail below (or set <code>TRAVEL_ERP_SMTP_*</code> env vars in Render).
+            </p>
+          </div>
+          <button type="button" class="mini-action" onclick="document.getElementById('smtp-host-input').value='smtp.gmail.com'; document.getElementById('smtp-port-input').value='587'; document.getElementById('smtp-tls-input').checked=true;">⚡ Fill Gmail Preset</button>
+        </div>
+
+        <form method="post" action="{{ url_for('save_smtp_settings') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label style="font-size: 12px; font-weight: 700;">SMTP Host
+            <input id="smtp-host-input" name="smtp_host" type="text" value="{{ smtp_config.host or '' }}" placeholder="smtp.gmail.com" required style="height: 36px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">Port
+            <input id="smtp-port-input" name="smtp_port" type="number" value="{{ smtp_config.port or 587 }}" required style="height: 36px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">SMTP Username / Gmail
+            <input name="smtp_user" type="email" value="{{ smtp_config.user or '' }}" placeholder="yourbusiness@gmail.com" required style="height: 36px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">App Password
+            <input name="smtp_password" type="password" placeholder="{{ '•••••••• (Saved — enter to change)' if smtp_config.password else '16-char Gmail App Password' }}" style="height: 36px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700;">From Address
+            <input name="smtp_from" type="email" value="{{ smtp_config.from_addr if smtp_config.from_addr != 'no-reply@traveleasy.local' else '' }}" placeholder="yourbusiness@gmail.com" style="height: 36px;">
+          </label>
+          <label style="font-size: 12px; font-weight: 700; display:flex; align-items:center; gap:6px; height:36px;">
+            <input id="smtp-tls-input" name="smtp_use_tls" type="checkbox" value="1" {{ 'checked' if smtp_config.use_tls }}> Use STARTTLS (Port 587)
+          </label>
+          <button type="submit" class="button button-dark" style="min-height: 36px;">Save SMTP Config ✓</button>
+        </form>
+
+        <form method="post" action="{{ url_for('send_test_email') }}" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <strong style="font-size: 12px; color: #0f172a;">Verify Live Delivery:</strong>
+          <input name="test_email" type="email" required value="{{ g.user.email }}" placeholder="recipient@gmail.com" style="height: 34px; width: 250px;">
+          <button type="submit" class="button button-green" style="min-height: 34px; padding: 6px 14px;">Send Test Email ↗</button>
+        </form>
+      </section>
 
       <section class="panel table-panel">
         <div class="panel-heading">
@@ -3586,7 +3668,7 @@
                 <th>BOOKING REF</th>
                 <th>MESSAGE TYPE</th>
                 <th>SUBJECT</th>
-                <th>ACTIONS</th>
+                <th>CHANNEL / ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -3612,7 +3694,7 @@
                     {% elif em.email_type == 'password_reset' %}
                       <span class="status-badge" style="background:#e0f2fe; color:#0369a1; font-size: 9px; padding: 3px 8px;">RESET LINK</span>
                     {% else %}
-                      <span class="status-badge status-pending" style="font-size: 9px; padding: 3px 8px;">RESERVED</span>
+                      <span class="status-badge status-pending" style="font-size: 9px; padding: 3px 8px;">{{ em.email_type|upper }}</span>
                     {% endif %}
                   </td>
                   <td>
@@ -3620,13 +3702,15 @@
                     {% if em.attachment_name %}
                       <span class="cell-sub" style="color: #095ec2; font-size: 10.5px;">📎 {{ em.attachment_name }} ({{ ((em.attachment_size or 0) / 1024)|round(1) }} KB)</span>
                     {% endif %}
+                    {% if em.delivery_error %}
+                      <span class="cell-sub" style="color: #b45309; font-size: 10px;">{{ em.delivery_error }}</span>
+                    {% endif %}
                   </td>
-                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <td style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                    <span class="status-badge {{ 'status-confirmed' if em.delivery_channel == 'smtp' else 'status-pending' }}" style="font-size: 9.5px;">{{ (em.delivery_channel or 'local_outbox')|replace('_',' ')|upper }}</span>
                     {% if em.booking_ref %}
                       <a href="{{ url_for('booking_invoice_pdf', reference=em.booking_ref) }}" class="mini-action" style="text-decoration: none;">⬇ Invoice PDF</a>
                       <a href="{{ url_for('booking_voucher', reference=em.booking_ref) }}" target="_blank" class="mini-action" style="text-decoration: none;">Voucher ↗</a>
-                    {% else %}
-                      <span class="cell-sub">{{ (em.delivery_channel or 'outbox')|replace('_',' ')|title }}</span>
                     {% endif %}
                   </td>
                 </tr>
@@ -4407,6 +4491,19 @@
       </section>
 
       {% if has_permission('agent_manage') %}
+        <section class="panel form-panel" style="margin-bottom: 16px; border-left: 4px solid #095ec2;">
+          <form method="post" action="{{ url_for('update_partner_tier', agent_id=agent_detail.id) }}" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <strong style="font-size: 12.5px; color: #0f172a;">Edit Hierarchy Tier (Current: Level {{ agent_detail.depth }}):</strong>
+            <select name="level" style="height: 34px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px;">
+              {% for lv, pct_lbl in [(1, 'Level 1 (L1 - 10%)'), (2, 'Level 2 (L2 - 5%)'), (3, 'Level 3 (L3 - 3%)'), (4, 'Level 4 (L4 - 2%)'), (5, 'Level 5 (L5 - Extra Option)')] %}
+                <option value="{{ lv }}" {{ 'selected' if agent_detail.depth == lv }}>{{ pct_lbl }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="mini-action" style="background: #095ec2; color: #fff; border-color: #095ec2;">Update Partner Level ✓</button>
+          </form>
+        </section>
+
         <section class="panel form-panel" style="margin-bottom: 20px; border-left: 4px solid #ea580c;">
           <div class="panel-heading">
             <div><span class="eyebrow">KYC VERIFICATION WORKFLOW</span><h2>Update KYC Status &amp; Document</h2></div>
@@ -5125,28 +5222,28 @@
               <div class="tier-rate">Platform Owner Ledger</div>
             </div>
             <div class="calc-result-card highlight">
-              <div class="tier-title">Booking Agent (10.0%)</div>
+              <div class="tier-title">Booking Agent L1 (10.0%)</div>
               <div class="tier-amount" id="res-t1">₹5,700</div>
               <div class="tier-rate">Kabir Singh (TE-L4-1004)</div>
             </div>
             <div class="calc-result-card">
-              <div class="tier-title">Dist 1 Parent (2.0%)</div>
-              <div class="tier-amount" id="res-t2">₹1,140</div>
+              <div class="tier-title">Upline L2 (5.0%)</div>
+              <div class="tier-amount" id="res-t2">₹2,850</div>
               <div class="tier-rate">Nisha Rao (TE-L3-1003)</div>
             </div>
             <div class="calc-result-card">
-              <div class="tier-title">Dist 2 Upline (3.0%)</div>
+              <div class="tier-title">Upline L3 (3.0%)</div>
               <div class="tier-amount" id="res-t3">₹1,710</div>
               <div class="tier-rate">Rohan Das (TE-L2-1002)</div>
             </div>
             <div class="calc-result-card">
-              <div class="tier-title">Dist 3 Root (4.0%)</div>
-              <div class="tier-amount" id="res-t4">₹2,280</div>
+              <div class="tier-title">Root L4 (2.0%)</div>
+              <div class="tier-amount" id="res-t4">₹1,140</div>
               <div class="tier-rate">Priya Sharma (TE-L1-1001)</div>
             </div>
             <div class="calc-result-card" style="background: #25422e; color: #fff;">
-              <div class="tier-title" style="color: #cce8c5;">Ops Escrow (71.0%)</div>
-              <div class="tier-amount" id="res-platform" style="color: #fff;">₹40,470</div>
+              <div class="tier-title" style="color: #cce8c5;">Ops Escrow (70.0%)</div>
+              <div class="tier-amount" id="res-platform" style="color: #fff;">₹39,900</div>
               <div class="tier-rate" style="color: #e5c07b;">Vendor &amp; Tour Escrow</div>
             </div>
           </div>
@@ -5154,108 +5251,342 @@
       </section>
 
     <!-- =================================================================== -->
-    <!-- VIEW: CRM & LEADS PIPELINE -->
+    <!-- VIEW: 10-MODULE STRUCTURED CRM SUITE -->
     <!-- =================================================================== -->
     {% elif view == 'crm' and g.user.role == 'admin' %}
+      {% set crm_tabs_meta = [
+        ('enquiry', '📞 Enquiry'),
+        ('supplier_quotation', '📅 Supplier Quotation'),
+        ('package_quotation', '📄 Package Quotation'),
+        ('group_quotation', '📄 Group Quotation'),
+        ('hotel_quotation', '📄 Hotel Quotation'),
+        ('flight_quotation', '📄 Flight Quotation'),
+        ('car_rental_quotation', '📄 Car Rental Quotation'),
+        ('id_proof', '🪪 ID Proof'),
+        ('inventory', '📊 Inventory'),
+        ('online_leads', '📞 Online Leads'),
+      ] %}
       <section class="page-heading">
         <div>
-          <span class="eyebrow">SALES PIPELINE &amp; CONVERSIONS</span>
-          <h1>CRM Leads, <em>Follow-Ups &amp; Quotations.</em></h1>
-          <p class="muted">Track enquiries from initial capture through staff assignment, call follow-ups, custom quotes, and converted bookings.</p>
+          <span class="eyebrow">ENTERPRISE CRM SUITE · {{ crm_tab|replace('_',' ')|upper }}</span>
+          <h1>CRM Operations <em>&amp; Quotations Hub.</em></h1>
+          <p class="muted">Complete structured workflow across Enquiries, Supplier/Package/Group/Hotel/Flight/Car Quotations, ID Proof Vault, Inventory Allotments, and Online Leads.</p>
         </div>
       </section>
+
+      <nav class="admin-tab-nav" aria-label="CRM Sub-Modules" style="margin-bottom: 18px;">
+        {% for tkey, tlabel in crm_tabs_meta %}
+          <a class="admin-tab-btn {{ 'active' if crm_tab == tkey }}" href="{{ url_for('dashboard', view='crm', crm_tab=tkey) }}"><span>{{ tlabel }}</span></a>
+        {% endfor %}
+      </nav>
 
       <section class="admin-kpi-grid" style="margin-bottom: 20px;">
-        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>TOTAL LEADS</span></div><strong>{{ crm_summary.total }}</strong><div class="admin-kpi-sub"><span>Open Pipeline: {{ crm_summary.open }}</span></div></article>
-        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>QUOTED LEADS</span></div><strong>{{ crm_summary.quoted }}</strong><div class="admin-kpi-sub"><span>Active proposals sent</span></div></article>
-        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>WON DEALS</span></div><strong>{{ crm_summary.won }}</strong><div class="admin-kpi-sub"><span>{{ crm_summary.conversion_pct }}% Conversion</span></div></article>
-        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>PIPELINE VALUE</span></div><strong>{{ (crm_summary.pipeline_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Open estimated budgets</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ENQUIRIES &amp; LEADS</span></div><strong>{{ crm_summary.total }}</strong><div class="admin-kpi-sub"><span>Open: {{ crm_summary.open }} · Online: {{ crm_summary.online_leads }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ACTIVE QUOTATIONS</span></div><strong>{{ crm_quotations_list|length }}</strong><div class="admin-kpi-sub"><span>Quoted Leads: {{ crm_summary.quoted }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>WON &amp; PIPELINE</span></div><strong>{{ (crm_summary.pipeline_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>{{ crm_summary.won }} Won ({{ crm_summary.conversion_pct }}%)</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ID PROOFS &amp; INVENTORY</span></div><strong>{{ crm_id_proofs_list|length }} Docs</strong><div class="admin-kpi-sub"><span>{{ crm_summary.id_proofs_pending }} Pending · {{ crm_summary.inventory_blocks }} Inventory Blocks</span></div></article>
       </section>
 
-      <section class="panel form-panel" style="margin-bottom: 20px;">
-        <div class="panel-heading"><div><span class="eyebrow">CAPTURE LEAD</span><h2>Add New CRM Lead</h2></div></div>
-        <form method="post" action="{{ url_for('create_crm_lead') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input name="name" type="text" required placeholder="Lead Name" style="height: 36px;">
-          <input name="email" type="email" placeholder="Email" style="height: 36px;">
-          <input name="phone" type="tel" placeholder="Phone / WhatsApp" style="height: 36px;">
-          <select name="source" style="height: 36px;">
-            <option value="Website">Website</option>
-            <option value="WhatsApp">WhatsApp</option>
-            <option value="Referral Partner">Referral Partner</option>
-            <option value="Phone Call">Phone Call</option>
-          </select>
-          <select name="package_id" style="height: 36px;">
-            <option value="">Any Package…</option>
-            {% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
-          </select>
-          <select name="assigned_to" style="height: 36px;">
-            {% for st in crm_staff %}<option value="{{ st.id }}">{{ st.name }} ({{ st.admin_role }})</option>{% endfor %}
-          </select>
-          <input name="budget" type="number" step="1" min="0" placeholder="Est. Budget ₹" style="height: 36px;">
-          <input name="notes" type="text" placeholder="Requirements / dates" style="height: 36px;">
-          <button type="submit" class="button button-dark" style="min-height: 36px;">+ Create Lead</button>
-        </form>
-      </section>
+      {% if crm_tab in ('enquiry', 'online_leads') %}
+        <section class="panel form-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">{{ 'ONLINE LEAD CAPTURE' if crm_tab == 'online_leads' else 'NEW ENQUIRY' }}</span><h2>Capture New {{ 'Online Lead' if crm_tab == 'online_leads' else 'Customer / Partner Enquiry' }}</h2></div></div>
+          <form method="post" action="{{ url_for('create_crm_lead') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="name" type="text" required placeholder="Traveller / Client Name" style="height: 36px;">
+            <input name="email" type="email" placeholder="Email" style="height: 36px;">
+            <input name="phone" type="tel" placeholder="Phone / WhatsApp" style="height: 36px;">
+            <select name="source" style="height: 36px;">
+              <option value="{{ 'Online Leads' if crm_tab == 'online_leads' else 'Website' }}">{{ 'Online Leads' if crm_tab == 'online_leads' else 'Website' }}</option>
+              <option value="WhatsApp">WhatsApp</option>
+              <option value="Referral Partner">Referral Partner</option>
+              <option value="Phone Call">Phone Call</option>
+            </select>
+            <select name="package_id" style="height: 36px;">
+              <option value="">Any Package…</option>
+              {% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
+            </select>
+            <select name="assigned_to" style="height: 36px;">
+              {% for st in crm_staff %}<option value="{{ st.id }}">{{ st.name }} ({{ st.admin_role }})</option>{% endfor %}
+            </select>
+            <input name="budget" type="number" step="1" min="0" placeholder="Est. Budget ₹" style="height: 36px;">
+            <input name="notes" type="text" placeholder="Requirements / dates" style="height: 36px;">
+            <button type="submit" class="button button-dark" style="min-height: 36px;">+ Add to Pipeline</button>
+          </form>
+        </section>
 
-      <section class="panel table-panel" style="margin-bottom: 20px;">
-        <div class="panel-heading"><div><span class="eyebrow">ACTIVE PIPELINE</span><h2>Leads ({{ crm_leads_list|length }})</h2></div></div>
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th>LEAD</th><th>SOURCE / TRIP</th><th>ASSIGNED TO</th><th>STAGE</th><th>QUOTES &amp; LOGS</th><th>FOLLOW-UP / QUOTE</th></tr></thead>
-            <tbody>
-              {% for ld in crm_leads_list %}
-                <tr>
-                  <td><strong>{{ ld.name }}</strong><br><small class="muted">{{ ld.email or '—' }} · {{ ld.phone or '' }}</small></td>
-                  <td>{{ ld.source }}<br><small class="muted">{{ ld.package_title or 'Custom' }} {% if ld.budget_paise %}· {{ (ld.budget_paise/100)|inr }}{% endif %}</small></td>
-                  <td>{{ ld.assigned_name or 'Unassigned' }}</td>
-                  <td>
-                    <form method="post" action="{{ url_for('update_crm_lead', lead_id=ld.id) }}" style="display:flex; gap:4px; align-items:center;">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                      <select name="stage" style="height: 28px; font-size: 11px;">
-                        {% for stg in ['new','contacted','qualified','quoted','won','lost'] %}
-                          <option value="{{ stg }}" {{ 'selected' if ld.stage == stg }}>{{ stg|title }}</option>
-                        {% endfor %}
-                      </select>
-                      <button class="mini-action">Save</button>
-                    </form>
-                  </td>
-                  <td><small>{{ ld.followup_count }} follow-up(s) · {{ ld.quote_count }} quote(s)</small></td>
-                  <td>
-                    <form method="post" action="{{ url_for('add_crm_followup', lead_id=ld.id) }}" style="display:flex; gap:4px; margin-bottom:4px; flex-wrap:wrap;">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                      <input name="summary" type="text" required minlength="4" placeholder="Call note…" style="height: 28px; width: 130px; font-size: 11px;">
-                      <input name="next_followup_date" type="date" style="height: 28px; font-size: 11px;">
-                      <button class="mini-action">+ Log</button>
-                    </form>
-                    <form method="post" action="{{ url_for('create_crm_quotation', lead_id=ld.id) }}" style="display:flex; gap:4px; flex-wrap:wrap;">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                      <input name="amount" type="number" required min="500" placeholder="Quote ₹" style="height: 28px; width: 90px; font-size: 11px;">
-                      <input name="travellers" type="number" min="1" value="2" style="height: 28px; width: 52px; font-size: 11px;">
-                      <button class="mini-action" style="background:#fff7ed; color:#c2410c;">Send Quote</button>
-                    </form>
-                  </td>
-                </tr>
-              {% else %}
-                <tr><td colspan="6" class="empty-cell">No CRM leads yet. Add a lead above or promote a Contact Inbox message.</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <section class="panel table-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">ACTIVE {{ 'ONLINE LEADS' if crm_tab == 'online_leads' else 'ENQUIRIES' }}</span><h2>{{ crm_leads_list|length }} Pipeline Records</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>LEAD / CLIENT</th><th>SOURCE &amp; PACKAGE</th><th>ASSIGNED</th><th>STAGE</th><th>LOGS &amp; QUOTES</th><th>QUICK FOLLOW-UP / QUOTE</th></tr></thead>
+              <tbody>
+                {% for ld in crm_leads_list %}
+                  <tr>
+                    <td><strong>{{ ld.name }}</strong><br><small class="muted">{{ ld.email or '—' }} · {{ ld.phone or '' }}</small></td>
+                    <td>{{ ld.source }}<br><small class="muted">{{ ld.package_title or 'Custom' }} {% if ld.budget_paise %}· {{ (ld.budget_paise/100)|inr }}{% endif %}</small></td>
+                    <td>{{ ld.assigned_name or 'Unassigned' }}</td>
+                    <td>
+                      <form method="post" action="{{ url_for('update_crm_lead', lead_id=ld.id) }}" style="display:flex; gap:4px; align-items:center;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <select name="stage" style="height: 28px; font-size: 11px;">
+                          {% for stg in ['new','contacted','qualified','quoted','won','lost'] %}
+                            <option value="{{ stg }}" {{ 'selected' if ld.stage == stg }}>{{ stg|title }}</option>
+                          {% endfor %}
+                        </select>
+                        <button class="mini-action">Save</button>
+                      </form>
+                    </td>
+                    <td><small>{{ ld.followup_count }} follow-up(s) · {{ ld.quote_count }} quote(s)</small></td>
+                    <td>
+                      <form method="post" action="{{ url_for('add_crm_followup', lead_id=ld.id) }}" style="display:flex; gap:4px; margin-bottom:4px; flex-wrap:wrap;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input name="summary" type="text" required minlength="4" placeholder="Follow-up note…" style="height: 28px; width: 130px; font-size: 11px;">
+                        <input name="next_followup_date" type="date" style="height: 28px; font-size: 11px;">
+                        <button class="mini-action">+ Log</button>
+                      </form>
+                      <form method="post" action="{{ url_for('create_crm_quotation', lead_id=ld.id) }}" style="display:flex; gap:4px; flex-wrap:wrap;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input name="amount" type="number" required min="500" placeholder="Quote ₹" style="height: 28px; width: 90px; font-size: 11px;">
+                        <input name="travellers" type="number" min="1" value="2" style="height: 28px; width: 52px; font-size: 11px;">
+                        <button class="mini-action" style="background:#fff7ed; color:#c2410c;">Send Quote</button>
+                      </form>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="6" class="empty-cell">No leads found for this filter.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {% if crm_tab == 'online_leads' and crm_online_inquiries %}
+          <section class="panel table-panel" style="margin-bottom: 20px;">
+            <div class="panel-heading"><div><span class="eyebrow">LIVE WEBSITE FORM &amp; CHAT FEED</span><h2>Incoming Website Inquiries ({{ crm_online_inquiries|length }})</h2></div></div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>FROM</th><th>SUBJECT</th><th>MESSAGE</th><th>STATUS</th><th>ACTION</th></tr></thead>
+                <tbody>
+                  {% for iq in crm_online_inquiries %}
+                    <tr>
+                      <td><strong>{{ iq.name }}</strong><br><small class="muted">{{ iq.email }}</small></td>
+                      <td>{{ iq.subject }}</td>
+                      <td><small>{{ iq.message[:110] }}</small></td>
+                      <td><span class="status-badge status-{{ 'pending' if iq.status == 'new' else 'completed' }}">{{ iq.status|title }}</span></td>
+                      <td>
+                        <form method="post" action="{{ url_for('convert_inquiry_to_lead', inquiry_id=iq.id) }}" style="margin:0;">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <button class="mini-action">+ Promote to Lead</button>
+                        </form>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {% endif %}
+
+      {% elif crm_tab in ('supplier_quotation', 'package_quotation', 'group_quotation', 'hotel_quotation', 'flight_quotation', 'car_rental_quotation') %}
+        {% set qtitle = crm_tab|replace('_', ' ')|title %}
+        {% set cat_quotes = crm_quotations_list|selectattr('quote_category', 'equalto', crm_tab)|list %}
+        <section class="panel form-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">{{ qtitle|upper }} WORKSPACE</span><h2>Create {{ qtitle }}</h2></div></div>
+          <form method="post" action="{{ url_for('create_standalone_crm_quotation') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="quote_category" value="{{ crm_tab }}">
+            <input type="hidden" name="crm_tab" value="{{ crm_tab }}">
+            <label style="font-size: 11.5px; font-weight: 700;">Lead / Client
+              <select name="lead_id" required style="height: 36px;">
+                <option value="">Select Lead…</option>
+                {% for ld in crm_leads_list %}<option value="{{ ld.id }}">{{ ld.name }} ({{ ld.source }})</option>{% endfor %}
+              </select>
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">Package (Optional)
+              <select name="package_id" style="height: 36px;">
+                <option value="">Any / Custom</option>
+                {% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
+              </select>
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">Supplier Partner
+              <select name="supplier_id" style="height: 36px;">
+                <option value="">Direct / Optional</option>
+                {% for sp in crm_suppliers_list %}<option value="{{ sp.id }}">{{ sp.name }} ({{ sp.category }})</option>{% endfor %}
+              </select>
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">Pax / Units
+              <input name="travellers" type="number" min="1" max="500" value="2" style="height: 36px;">
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">Quoted Total (₹)
+              <input name="amount" type="number" step="0.01" min="100" required placeholder="e.g. 48500" style="height: 36px;">
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">Valid Until
+              <input name="valid_until" type="date" style="height: 36px;">
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">{{ 'Vehicle / Sector / Hotel Specs' if crm_tab != 'package_quotation' else 'Inclusions Summary' }}
+              <input name="details_summary" type="text" placeholder="e.g. DEL-DXB / 4-Star MAP / Innova" style="height: 36px;">
+            </label>
+            <button type="submit" class="button button-dark" style="min-height: 36px;">Issue {{ qtitle }} ↗</button>
+          </form>
+        </section>
+
+        <section class="panel table-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">ISSUED QUOTATIONS</span><h2>{{ qtitle }} Register ({{ cat_quotes|length }})</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>QUOTE REF</th><th>LEAD / CLIENT</th><th>PACKAGE / SUPPLIER</th><th>PAX</th><th>AMOUNT</th><th>VALID UNTIL</th><th>STATUS</th></tr></thead>
+              <tbody>
+                {% for qt in cat_quotes %}
+                  <tr>
+                    <td><code>{{ qt.quote_ref }}</code></td>
+                    <td><strong>{{ qt.lead_name }}</strong><br><small class="muted">{{ qt.lead_email or '' }}</small></td>
+                    <td>{{ qt.package_title or qt.supplier_name or 'Custom Quote' }}<br><small class="muted">{{ qt.notes or '' }}</small></td>
+                    <td>{{ qt.travellers }}</td>
+                    <td><strong>{{ (qt.quoted_paise / 100)|inr }}</strong></td>
+                    <td>{{ qt.valid_until or 'Open' }}</td>
+                    <td>
+                      <form method="post" action="{{ url_for('update_crm_quotation_status', quote_id=qt.id) }}" style="display:flex; gap:4px; align-items:center; margin:0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="crm_tab" value="{{ crm_tab }}">
+                        <select name="status" style="height: 28px; font-size: 11px;">
+                          {% for qs in ['draft','sent','accepted','expired'] %}
+                            <option value="{{ qs }}" {{ 'selected' if qt.status == qs }}>{{ qs|title }}</option>
+                          {% endfor %}
+                        </select>
+                        <button class="mini-action">Update</button>
+                      </form>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="7" class="empty-cell">No {{ qtitle|lower }} records yet. Issue one above.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      {% elif crm_tab == 'id_proof' %}
+        <section class="panel form-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">PASSPORT · AADHAAR · PAN · VISA VAULT</span><h2>Upload Traveller ID Proof</h2></div></div>
+          <form method="post" action="{{ url_for('create_crm_id_proof') }}" enctype="multipart/form-data" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="traveller_name" type="text" required placeholder="Traveller Full Name" style="height: 36px;">
+            <input name="contact_info" type="text" placeholder="Email or Phone" style="height: 36px;">
+            <select name="doc_type" style="height: 36px;">
+              <option value="Passport">Passport</option>
+              <option value="Aadhaar Card">Aadhaar Card</option>
+              <option value="PAN Card">PAN Card</option>
+              <option value="Visa">Visa</option>
+              <option value="Driving License">Driving License</option>
+            </select>
+            <input name="doc_number" type="text" required placeholder="Document Number" style="height: 36px;">
+            <input name="expiry_date" type="date" title="Expiry Date (Optional)" style="height: 36px;">
+            <input name="booking_ref" type="text" placeholder="Booking Ref (Optional)" style="height: 36px;">
+            <input name="doc_file" type="file" accept=".png,.jpg,.jpeg,.pdf" style="font-size: 11px;">
+            <button type="submit" class="button button-dark" style="min-height: 36px;">+ Save ID Proof</button>
+          </form>
+        </section>
+
+        <section class="panel table-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">KYC DOCUMENT REGISTER</span><h2>ID Proof Verification Queue ({{ crm_id_proofs_list|length }})</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>TRAVELLER</th><th>DOC TYPE &amp; NO</th><th>EXPIRY / BOOKING</th><th>STATUS</th><th>FILE &amp; VERIFY</th></tr></thead>
+              <tbody>
+                {% for ip in crm_id_proofs_list %}
+                  <tr>
+                    <td><strong>{{ ip.traveller_name }}</strong><br><small class="muted">{{ ip.contact_info or '—' }}</small></td>
+                    <td>{{ ip.doc_type }}<br><code>{{ ip.doc_number }}</code></td>
+                    <td>{{ ip.expiry_date or 'No Expiry' }}<br><small class="muted">{{ ip.booking_ref or (ip.lead_name or '—') }}</small></td>
+                    <td><span class="status-badge {{ 'status-confirmed' if ip.verification_status == 'verified' else ('status-cancelled' if ip.verification_status == 'rejected' else 'status-pending') }}">{{ ip.verification_status|title }}</span></td>
+                    <td style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                      {% if ip.doc_file %}<a href="{{ url_for('download_crm_id_proof', proof_id=ip.id) }}" class="mini-action" style="text-decoration:none;">⬇ Doc</a>{% endif %}
+                      <form method="post" action="{{ url_for('verify_crm_id_proof', proof_id=ip.id) }}" style="display:flex; gap:4px; margin:0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button name="verification_status" value="verified" class="mini-action">Verify ✓</button>
+                        <button name="verification_status" value="rejected" class="mini-action danger-action">Reject ✕</button>
+                      </form>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="5" class="empty-cell">No ID Proof records uploaded yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      {% elif crm_tab == 'inventory' %}
+        <section class="panel form-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">CONTRACTED ROOM, FLIGHT &amp; FLEET ALLOTMENTS</span><h2>Add Supplier Inventory Block</h2></div></div>
+          <form method="post" action="{{ url_for('create_crm_inventory') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="item_name" type="text" required placeholder="Inventory Item / Block Name" style="height: 36px;">
+            <select name="category" style="height: 36px;">
+              <option value="Hotel Rooms">Hotel Rooms</option>
+              <option value="Flight Seats">Flight Seats</option>
+              <option value="Car / Transport">Car / Transport</option>
+              <option value="Package Block">Package Block</option>
+            </select>
+            <select name="supplier_id" style="height: 36px;">
+              <option value="">Select Supplier…</option>
+              {% for sp in crm_suppliers_list %}<option value="{{ sp.id }}">{{ sp.name }}</option>{% endfor %}
+            </select>
+            <input name="total_units" type="number" min="1" value="20" required placeholder="Total Units" style="height: 36px;">
+            <input name="unit_cost" type="number" step="0.01" min="0" placeholder="Unit Cost ₹" style="height: 36px;">
+            <input name="valid_until" type="date" style="height: 36px;">
+            <button type="submit" class="button button-dark" style="min-height: 36px;">+ Add Inventory</button>
+          </form>
+        </section>
+
+        <section class="panel table-panel" style="margin-bottom: 20px;">
+          <div class="panel-heading"><div><span class="eyebrow">LIVE SUPPLIER &amp; SEAT INVENTORY</span><h2>Contracted Allotments ({{ crm_inventory_list|length }}) &amp; Tour Packages ({{ all_packages|length }})</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>ITEM / BLOCK</th><th>CATEGORY</th><th>SUPPLIER</th><th>ALLOCATED / TOTAL</th><th>AVAILABLE</th><th>UNIT COST</th><th>UPDATE</th></tr></thead>
+              <tbody>
+                {% for ib in crm_inventory_list %}
+                  <tr>
+                    <td><strong>{{ ib.item_name }}</strong><br><small class="muted">Valid until {{ ib.valid_until or 'Open' }}</small></td>
+                    <td>{{ ib.category }}</td>
+                    <td>{{ ib.supplier_name or 'In-House' }}</td>
+                    <td>{{ ib.used_units }} / {{ ib.total_units }}</td>
+                    <td><strong style="color: {{ '#047857' if ib.available_units > 0 else '#b91c1c' }};">{{ ib.available_units }} left</strong></td>
+                    <td>{{ (ib.unit_cost_paise / 100)|inr }}</td>
+                    <td>
+                      <form method="post" action="{{ url_for('update_crm_inventory', block_id=ib.id) }}" style="display:flex; gap:4px; align-items:center; margin:0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input name="used_units" type="number" min="0" max="{{ ib.total_units }}" value="{{ ib.used_units }}" style="width: 58px; height: 28px; font-size: 11px;">
+                        <select name="status" style="height: 28px; font-size: 11px;">
+                          <option value="active" {{ 'selected' if ib.status == 'active' }}>Active</option>
+                          <option value="depleted" {{ 'selected' if ib.status == 'depleted' }}>Depleted</option>
+                          <option value="closed" {{ 'selected' if ib.status == 'closed' }}>Closed</option>
+                        </select>
+                        <button class="mini-action">Save</button>
+                      </form>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="7" class="empty-cell">No supplier inventory blocks added yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
 
       {% if crm_quotations_list or crm_followups_list %}
         <section class="panel table-panel">
-          <div class="panel-heading"><div><span class="eyebrow">PROPOSALS &amp; CALL HISTORY</span><h2>Recent Quotations ({{ crm_quotations_list|length }}) &amp; Follow-Ups ({{ crm_followups_list|length }})</h2></div></div>
+          <div class="panel-heading"><div><span class="eyebrow">CROSS-CRM ACTIVITY FEED</span><h2>All Recent Quotations ({{ crm_quotations_list|length }}) &amp; Follow-Ups ({{ crm_followups_list|length }})</h2></div></div>
           <div class="table-scroll">
             <table>
-              <thead><tr><th>TYPE / REF</th><th>LEAD</th><th>PACKAGE / CHANNEL</th><th>AMOUNT / NEXT DATE</th><th>ACTOR</th><th>CREATED</th></tr></thead>
+              <thead><tr><th>REF / TYPE</th><th>CATEGORY</th><th>LEAD</th><th>AMOUNT / NOTE</th><th>STATUS / NEXT</th></tr></thead>
               <tbody>
-                {% for qt in crm_quotations_list %}
-                  <tr><td><code>{{ qt.quote_ref }}</code></td><td>{{ qt.lead_name }}</td><td>{{ qt.package_title or 'Custom' }} ({{ qt.travellers }} pax)</td><td><strong>{{ (qt.quoted_paise/100)|inr }}</strong></td><td>{{ qt.creator_name or 'Admin' }}</td><td>{{ qt.created_at[:16] }}</td></tr>
+                {% for qt in crm_quotations_list[:15] %}
+                  <tr><td><code>{{ qt.quote_ref }}</code></td><td>{{ (qt.quote_category or 'package_quotation')|replace('_',' ')|title }}</td><td>{{ qt.lead_name }}</td><td><strong>{{ (qt.quoted_paise/100)|inr }}</strong> ({{ qt.travellers }} pax)</td><td><span class="status-badge">{{ qt.status|title }}</span></td></tr>
                 {% endfor %}
-                {% for fu in crm_followups_list %}
-                  <tr><td>Follow-up ({{ fu.followup_type|title }})</td><td>{{ fu.lead_name }}</td><td>{{ fu.summary }}</td><td>Next: {{ fu.next_followup_date or '—' }}</td><td>{{ fu.actor_name or 'Admin' }}</td><td>{{ fu.created_at[:16] }}</td></tr>
+                {% for fu in crm_followups_list[:10] %}
+                  <tr><td>Follow-up</td><td>{{ fu.followup_type|title }}</td><td>{{ fu.lead_name }}</td><td>{{ fu.summary }}</td><td>Next: {{ fu.next_followup_date or '—' }}</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -5579,9 +5910,9 @@
       const fmt = (num) => '₹' + Math.round(num).toLocaleString('en-IN');
       const owner = val * 0.10;
       const t1 = val * 0.10;
-      const t2 = val * 0.02;
+      const t2 = val * 0.05;
       const t3 = val * 0.03;
-      const t4 = val * 0.04;
+      const t4 = val * 0.02;
       const totalComm = owner + t1 + t2 + t3 + t4;
       const plat = val - totalComm;
 

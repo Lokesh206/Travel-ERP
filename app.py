@@ -226,7 +226,7 @@ CREATE TABLE IF NOT EXISTS contact_inquiries (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS commission_rules (
-    level INTEGER PRIMARY KEY CHECK (level BETWEEN 1 AND 4),
+    level INTEGER PRIMARY KEY CHECK (level BETWEEN 1 AND 5),
     rate_bps INTEGER NOT NULL CHECK (rate_bps BETWEEN 0 AND 10000)
 );
 CREATE TABLE IF NOT EXISTS wallet_transactions (
@@ -324,10 +324,11 @@ CREATE TABLE IF NOT EXISTS commission_rule_matrix (
     package_id INTEGER REFERENCES packages(id) ON DELETE CASCADE,
     owner_bps INTEGER NOT NULL DEFAULT 1000 CHECK (owner_bps BETWEEN 0 AND 10000),
     agent_direct_bps INTEGER NOT NULL DEFAULT 1000 CHECK (agent_direct_bps BETWEEN 0 AND 10000),
-    dist1_bps INTEGER NOT NULL DEFAULT 200 CHECK (dist1_bps BETWEEN 0 AND 10000),
+    dist1_bps INTEGER NOT NULL DEFAULT 500 CHECK (dist1_bps BETWEEN 0 AND 10000),
     dist2_bps INTEGER NOT NULL DEFAULT 300 CHECK (dist2_bps BETWEEN 0 AND 10000),
-    dist3_bps INTEGER NOT NULL DEFAULT 400 CHECK (dist3_bps BETWEEN 0 AND 10000),
-    max_override_depth INTEGER NOT NULL DEFAULT 4 CHECK (max_override_depth BETWEEN 0 AND 4),
+    dist3_bps INTEGER NOT NULL DEFAULT 200 CHECK (dist3_bps BETWEEN 0 AND 10000),
+    dist4_bps INTEGER NOT NULL DEFAULT 0 CHECK (dist4_bps BETWEEN 0 AND 10000),
+    max_override_depth INTEGER NOT NULL DEFAULT 5 CHECK (max_override_depth BETWEEN 0 AND 5),
     is_active INTEGER NOT NULL DEFAULT 1,
     updated_by INTEGER REFERENCES users(id),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -451,26 +452,57 @@ def parse_upcoming_dates(dates_str: str) -> list[dict[str, str]]:
     return result
 
 
+def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
+    """Resolve SMTP settings from environment variables first, falling back to Admin app_settings."""
+    cfg_db: dict[str, str] = {}
+    if db is not None:
+        try:
+            for r in db.execute(
+                "SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'smtp_%'"
+            ).fetchall():
+                cfg_db[str(r[0])] = str(r[1] or "")
+        except Exception:
+            pass
+    host = (os.environ.get("TRAVEL_ERP_SMTP_HOST") or os.environ.get("SMTP_HOST") or cfg_db.get("smtp_host") or "").strip()
+    port_raw = os.environ.get("TRAVEL_ERP_SMTP_PORT") or os.environ.get("SMTP_PORT") or cfg_db.get("smtp_port") or "587"
+    try:
+        port = int(port_raw)
+    except ValueError:
+        port = 587
+    user = (os.environ.get("TRAVEL_ERP_SMTP_USER") or os.environ.get("SMTP_USER") or cfg_db.get("smtp_user") or "").strip()
+    password = (os.environ.get("TRAVEL_ERP_SMTP_PASSWORD") or os.environ.get("SMTP_PASSWORD") or cfg_db.get("smtp_password") or "").strip()
+    sender = (os.environ.get("TRAVEL_ERP_SMTP_FROM") or os.environ.get("SMTP_FROM") or cfg_db.get("smtp_from") or user or "no-reply@traveleasy.local").strip()
+    tls_raw = (os.environ.get("TRAVEL_ERP_SMTP_TLS") or os.environ.get("SMTP_USE_TLS") or cfg_db.get("smtp_use_tls") or "true").strip().lower()
+    use_tls = tls_raw in ("1", "true", "yes", "on")
+    env_override = bool((os.environ.get("TRAVEL_ERP_SMTP_HOST") or os.environ.get("SMTP_HOST") or "").strip())
+    return {
+        "host": host,
+        "port": port,
+        "user": user,
+        "password": password,
+        "from_addr": sender,
+        "use_tls": use_tls,
+        "configured": bool(host),
+        "source": "environment" if env_override else ("database" if host else "unconfigured"),
+    }
+
+
 def _smtp_send(
     recipient_email: str,
     subject: str,
     html_body: str,
     attachment_bytes: bytes | None = None,
     attachment_name: str | None = None,
-) -> str:
-    """Deliver email via SMTP when configured; return delivery channel status."""
-    smtp_host = os.environ.get("TRAVEL_ERP_SMTP_HOST") or os.environ.get("SMTP_HOST", "")
-    if not smtp_host.strip():
-        return "local_outbox"
-    smtp_port = int(os.environ.get("TRAVEL_ERP_SMTP_PORT") or os.environ.get("SMTP_PORT", "587"))
-    smtp_user = os.environ.get("TRAVEL_ERP_SMTP_USER") or os.environ.get("SMTP_USER", "")
-    smtp_pass = os.environ.get("TRAVEL_ERP_SMTP_PASSWORD") or os.environ.get("SMTP_PASSWORD", "")
-    smtp_from = os.environ.get("TRAVEL_ERP_SMTP_FROM") or os.environ.get("SMTP_FROM") or smtp_user or "no-reply@traveleasy.local"
-    use_tls = (os.environ.get("TRAVEL_ERP_SMTP_TLS") or os.environ.get("SMTP_USE_TLS", "true")).lower() in ("1", "true", "yes")
+    db: sqlite3.Connection | None = None,
+) -> tuple[str, str | None]:
+    """Deliver email via SMTP when configured; return (delivery_channel, error_detail)."""
+    cfg = _get_smtp_config(db)
+    if not cfg["host"]:
+        return "local_outbox", "SMTP host not configured (saved to Admin Dispatched Emails outbox)."
 
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = smtp_from
+    msg["From"] = cfg["from_addr"]
     msg["To"] = recipient_email
     plain_text = re.sub(r"<[^>]+>", " ", html_body)
     plain_text = re.sub(r"\s+", " ", plain_text).strip()
@@ -484,16 +516,22 @@ def _smtp_send(
             filename=attachment_name,
         )
     try:
-        with smtplib.SMTP(smtp_host.strip(), smtp_port, timeout=10) as server:
-            if use_tls:
-                server.starttls()
-            if smtp_user:
-                server.login(smtp_user, smtp_pass)
-            server.send_message(msg)
-        return "smtp"
+        if cfg["port"] == 465 and not cfg["use_tls"]:
+            with smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=12) as server:
+                if cfg["user"]:
+                    server.login(cfg["user"], cfg["password"])
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(cfg["host"], cfg["port"], timeout=12) as server:
+                if cfg["use_tls"]:
+                    server.starttls()
+                if cfg["user"]:
+                    server.login(cfg["user"], cfg["password"])
+                server.send_message(msg)
+        return "smtp", None
     except Exception as err:
         print("SMTP delivery warning:", err)
-        return "local_outbox"
+        return "smtp_failed", str(err)[:240]
 
 
 def dispatch_email(
@@ -507,30 +545,52 @@ def dispatch_email(
     booking_ref: str | None = None,
     attachment_bytes: bytes | None = None,
     attachment_name: str | None = None,
-) -> None:
+) -> tuple[str, str | None]:
     """Persist outbound transactional email to sent_emails and attempt SMTP dispatch."""
-    channel = _smtp_send(recipient_email, subject, body_html, attachment_bytes, attachment_name)
+    channel, err_detail = _smtp_send(recipient_email, subject, body_html, attachment_bytes, attachment_name, db=db)
     att_size = len(attachment_bytes) if attachment_bytes else 0
     try:
-        db.execute(
-            """INSERT INTO sent_emails
-               (booking_id, booking_ref, recipient_email, recipient_name, subject, email_type, body_html, status, attachment_name, attachment_size, delivery_channel)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, ?)""",
-            (
-                booking_id,
-                booking_ref,
-                recipient_email,
-                recipient_name,
-                subject,
-                email_type,
-                body_html,
-                attachment_name,
-                att_size,
-                channel,
-            ),
-        )
+        se_cols_now = {r[1] for r in db.execute("PRAGMA table_info(sent_emails)").fetchall()}
+        if "delivery_error" in se_cols_now:
+            db.execute(
+                """INSERT INTO sent_emails
+                   (booking_id, booking_ref, recipient_email, recipient_name, subject, email_type, body_html, status, attachment_name, attachment_size, delivery_channel, delivery_error)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, ?, ?)""",
+                (
+                    booking_id,
+                    booking_ref,
+                    recipient_email,
+                    recipient_name,
+                    subject,
+                    email_type,
+                    body_html,
+                    attachment_name,
+                    att_size,
+                    channel,
+                    err_detail,
+                ),
+            )
+        else:
+            db.execute(
+                """INSERT INTO sent_emails
+                   (booking_id, booking_ref, recipient_email, recipient_name, subject, email_type, body_html, status, attachment_name, attachment_size, delivery_channel)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, ?)""",
+                (
+                    booking_id,
+                    booking_ref,
+                    recipient_email,
+                    recipient_name,
+                    subject,
+                    email_type,
+                    body_html,
+                    attachment_name,
+                    att_size,
+                    channel,
+                ),
+            )
     except Exception as e:
         print("Email logging error:", e)
+    return channel, err_detail
 
 
 def _fetch_full_booking_for_doc(db: sqlite3.Connection, booking_id: int) -> dict[str, Any] | None:
@@ -730,6 +790,99 @@ def _check_rate_limit(bucket: str, limit: int = 15, window_sec: int = 60) -> boo
         hits.append(now)
         _RATE_BUCKETS[key] = hits
         return True
+
+
+def _seed_crm_demo_if_empty(db: sqlite3.Connection) -> None:
+    """Populate realistic CRM demo records ONLY when CRM/Supplier tables are empty (never overwrites user data)."""
+    try:
+        if db.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0] == 0:
+            sup_rows = [
+                ("Himalayan Crest Resorts", "Hotel / Resort", "Rohan Verma", "reservations@himalayancrest.example", "+91 98160 11220", "Manali / Shimla", "02AABCH1234F1Z2", "Preferred 4-star mountain property contract"),
+                ("SkyLine Air Consolidator", "Flight Consolidator", "Neha Kulkarni", "desk@skylineair.example", "+91 98200 44550", "Mumbai / Delhi", "27AABCS8821K1Z8", "Group & FIT airfare net rates"),
+                ("Deccan Royal Chauffeurs", "Fleet / Transport", "Suresh Gowda", "dispatch@deccanfleet.example", "+91 98450 33110", "Bengaluru / Mysuru", "29AABCD9012M1Z4", "Innova Crysta & Tempo Traveller fleet"),
+                ("Malabar Lagoon Retreats", "DMC / Local Guide", "Anjali Menon", "ops@malabarlagoon.example", "+91 98470 77889", "Kochi / Alappuzha", "32AABCM5541N1Z1", "Houseboat & Munnar circuit DMC"),
+            ]
+            db.executemany(
+                """INSERT INTO suppliers(name, category, contact_person, email, phone, city, gstin, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                sup_rows,
+            )
+
+        if db.execute("SELECT COUNT(*) FROM crm_leads").fetchone()[0] == 0:
+            admin_row = db.execute("SELECT id FROM users WHERE role='admin' ORDER BY id ASC LIMIT 1").fetchone()
+            adm_id = admin_row["id"] if admin_row else None
+            pkg_rows = db.execute("SELECT id FROM packages ORDER BY id ASC LIMIT 4").fetchall()
+            p1 = pkg_rows[0]["id"] if len(pkg_rows) > 0 else None
+            p2 = pkg_rows[1]["id"] if len(pkg_rows) > 1 else p1
+            p3 = pkg_rows[2]["id"] if len(pkg_rows) > 2 else p1
+            p4 = pkg_rows[3]["id"] if len(pkg_rows) > 3 else p1
+
+            demo_leads = [
+                ("Aarav Deshmukh", "aarav.deshmukh@example.com", "+91 98220 12345", "Website", p1, adm_id, "new", 14500000, "Family enquiry for 4 adults in December"),
+                ("Sneha Iyer", "sneha.iyer@example.com", "+91 98451 67890", "Online Leads", p2, adm_id, "contacted", 8500000, "Honeymoon package with mountain resort & private cab"),
+                ("Karanbir Gill Corp Group", "karan.gill@corpexample.com", "+91 98111 90876", "Referral Partner", p3, adm_id, "quoted", 48000000, "Corporate offsite group for 18 delegates in Dubai"),
+                ("Pooja Chatterjee", "pooja.c@example.com", "+91 98300 54321", "WhatsApp", p4, adm_id, "qualified", 13200000, "Needs international flights + Bali villa stays"),
+            ]
+            db.executemany(
+                """INSERT INTO crm_leads(name, email, phone, source, interested_package_id, assigned_to, stage, budget_paise, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                demo_leads,
+            )
+
+            lead_ids = [r[0] for r in db.execute("SELECT id FROM crm_leads ORDER BY id ASC").fetchall()]
+            sup_ids = [r[0] for r in db.execute("SELECT id FROM suppliers ORDER BY id ASC").fetchall()]
+            if lead_ids:
+                db.execute(
+                    """INSERT INTO crm_followups(lead_id, actor_id, followup_type, summary, next_followup_date)
+                       VALUES (?, ?, 'call', 'Shared preliminary itinerary and checked passport validity', ?)""",
+                    (lead_ids[0], adm_id, (date.today() + timedelta(days=2)).isoformat()),
+                )
+            if len(lead_ids) >= 4 and len(sup_ids) >= 4:
+                cq_rows = [
+                    (lead_ids[0], "QT-PKG-1001", p1, 4, 14200000, (date.today() + timedelta(days=10)).isoformat(), "Complete tour package quote with breakfasts", "sent", adm_id, "package_quotation", None, json.dumps({"summary": "Includes hotel, transfers & sightseeing"})),
+                    (lead_ids[2], "QT-GRP-1002", p3, 18, 46500000, (date.today() + timedelta(days=14)).isoformat(), "18 pax corporate group quote (twin sharing)", "sent", adm_id, "group_quotation", None, json.dumps({"group_size": 18, "rooming": "9 Twin Rooms + Gala Dinner"})),
+                    (lead_ids[1], "QT-HTL-1003", p2, 2, 4400000, (date.today() + timedelta(days=7)).isoformat(), "5 Nights Deluxe Mountain Suite (MAP)", "sent", adm_id, "hotel_quotation", sup_ids[0], json.dumps({"hotel": "Himalayan Crest Resorts", "nights": 5, "meal_plan": "MAP (Breakfast + Dinner)"})),
+                    (lead_ids[3], "QT-FLT-1004", p4, 2, 6800000, (date.today() + timedelta(days=5)).isoformat(), "BLR -> DPS Round-Trip Economy Airfare", "sent", adm_id, "flight_quotation", sup_ids[1], json.dumps({"sector": "BLR <-> DPS", "airline": "Air India / IndiGo", "cabin": "Economy 20kg"})),
+                    (lead_ids[1], "QT-CAR-1005", p2, 4, 1850000, (date.today() + timedelta(days=7)).isoformat(), "Innova Crysta 6 Days Himachal Circuit", "sent", adm_id, "car_rental_quotation", sup_ids[2], json.dumps({"vehicle": "Innova Crysta AC", "days": 6, "route": "Chandigarh-Shimla-Manali"})),
+                    (lead_ids[0], "QT-SUP-1006", p1, 4, 9600000, (date.today() + timedelta(days=12)).isoformat(), "Net DMC Land Cost from Malabar/Partner Supplier", "accepted", adm_id, "supplier_quotation", sup_ids[3], json.dumps({"supplier": "Malabar Lagoon Retreats", "net_cost": "Rs 96,000"})),
+                ]
+                db.executemany(
+                    """INSERT OR IGNORE INTO crm_quotations
+                       (lead_id, quote_ref, package_id, travellers, quoted_paise, valid_until, notes, status, created_by, quote_category, supplier_id, details_json)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    cq_rows,
+                )
+
+        if db.execute("SELECT COUNT(*) FROM crm_id_proofs").fetchone()[0] == 0:
+            admin_row = db.execute("SELECT id FROM users WHERE role='admin' ORDER BY id ASC LIMIT 1").fetchone()
+            adm_id = admin_row["id"] if admin_row else None
+            lead_row = db.execute("SELECT id FROM crm_leads ORDER BY id ASC LIMIT 1").fetchone()
+            lid = lead_row["id"] if lead_row else None
+            db.executemany(
+                """INSERT INTO crm_id_proofs(traveller_name, contact_info, lead_id, doc_type, doc_number, expiry_date, verification_status, verified_by, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    ("Aarav Deshmukh", "aarav.deshmukh@example.com", lid, "Passport", "P9823411", "2031-08-15", "verified", adm_id, "Front & back passport scan verified"),
+                    ("Sneha Iyer", "sneha.iyer@example.com", lid, "Aadhaar Card", "4412-8890-1204", None, "pending", None, "Awaiting address page check"),
+                    ("Karanbir Gill", "karan.gill@corpexample.com", lid, "PAN & Passport", "AAACG8821K", "2030-03-20", "verified", adm_id, "Corporate GST & ID checked"),
+                ],
+            )
+
+        if db.execute("SELECT COUNT(*) FROM crm_inventory_blocks").fetchone()[0] == 0:
+            sup_ids = [r[0] for r in db.execute("SELECT id FROM suppliers ORDER BY id ASC LIMIT 3").fetchall()]
+            pkg_row = db.execute("SELECT id FROM packages ORDER BY id ASC LIMIT 1").fetchone()
+            pid = pkg_row["id"] if pkg_row else None
+            db.executemany(
+                """INSERT INTO crm_inventory_blocks(item_name, category, supplier_id, package_id, total_units, used_units, unit_cost_paise, valid_until, status, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)""",
+                [
+                    ("Manali Valley Wing — 20 Deluxe Rooms", "Hotel Rooms", sup_ids[0] if sup_ids else None, pid, 20, 6, 450000, "2027-03-31", "Pre-blocked winter peak season rooms"),
+                    ("DEL-DXB Winter Charter Seat Block", "Flight Seats", sup_ids[1] if len(sup_ids) > 1 else None, pid, 30, 10, 2250000, "2027-02-28", "Group fare fixed allotment"),
+                    ("Innova Crysta Fleet — South & North", "Car / Transport", sup_ids[2] if len(sup_ids) > 2 else None, pid, 12, 3, 350000, "2027-04-30", "Dedicated chauffeur vehicles"),
+                ],
+            )
+    except Exception as err:
+        print("CRM demo seed warning:", err)
 
 
 def _format_departure_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -1529,7 +1682,117 @@ def initialize_db() -> None:
                 created_by INTEGER REFERENCES users(id),
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
+
+            CREATE TABLE IF NOT EXISTS crm_id_proofs (
+                id INTEGER PRIMARY KEY,
+                traveller_name TEXT NOT NULL,
+                contact_info TEXT,
+                lead_id INTEGER REFERENCES crm_leads(id) ON DELETE SET NULL,
+                booking_ref TEXT,
+                doc_type TEXT NOT NULL,
+                doc_number TEXT NOT NULL,
+                expiry_date TEXT,
+                doc_file TEXT,
+                verification_status TEXT NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+                verified_by INTEGER REFERENCES users(id),
+                notes TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS crm_inventory_blocks (
+                id INTEGER PRIMARY KEY,
+                item_name TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('Hotel Rooms', 'Flight Seats', 'Car / Transport', 'Package Block')),
+                supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+                package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL,
+                total_units INTEGER NOT NULL CHECK (total_units >= 0),
+                used_units INTEGER NOT NULL DEFAULT 0 CHECK (used_units >= 0),
+                unit_cost_paise INTEGER NOT NULL DEFAULT 0,
+                valid_until TEXT,
+                status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'depleted', 'closed')),
+                notes TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
         """)
+
+        # Phase 6 Additive Extensions (Pre-backup + Zero Data Loss)
+        se_cols_p6 = [r[1] for r in db.execute("PRAGMA table_info(sent_emails)").fetchall()]
+        if "delivery_error" not in se_cols_p6:
+            db.execute("ALTER TABLE sent_emails ADD COLUMN delivery_error TEXT")
+
+        cq_cols_p6 = [r[1] for r in db.execute("PRAGMA table_info(crm_quotations)").fetchall()]
+        for col, col_def in [
+            ("quote_category", "TEXT NOT NULL DEFAULT 'package_quotation'"),
+            ("supplier_id", "INTEGER"),
+            ("details_json", "TEXT"),
+        ]:
+            if col not in cq_cols_p6:
+                db.execute(f"ALTER TABLE crm_quotations ADD COLUMN {col} {col_def}")
+
+        crm_matrix_cols = [r[1] for r in db.execute("PRAGMA table_info(commission_rule_matrix)").fetchall()]
+        crm_ddl_row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='commission_rule_matrix'"
+        ).fetchone()
+        crm_ddl = (crm_ddl_row["sql"] or "") if crm_ddl_row else ""
+        if "dist4_bps" not in crm_matrix_cols or "BETWEEN 0 AND 4" in crm_ddl:
+            if DATABASE.exists():
+                create_sqlite_backup(tag="pre_phase6_crm_comm_smtp")
+            db.commit()
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute("BEGIN")
+            db.execute("""
+                CREATE TABLE commission_rule_matrix_v6 (
+                    id INTEGER PRIMARY KEY,
+                    package_id INTEGER REFERENCES packages(id) ON DELETE CASCADE,
+                    owner_bps INTEGER NOT NULL DEFAULT 1000 CHECK (owner_bps BETWEEN 0 AND 10000),
+                    agent_direct_bps INTEGER NOT NULL DEFAULT 1000 CHECK (agent_direct_bps BETWEEN 0 AND 10000),
+                    dist1_bps INTEGER NOT NULL DEFAULT 500 CHECK (dist1_bps BETWEEN 0 AND 10000),
+                    dist2_bps INTEGER NOT NULL DEFAULT 300 CHECK (dist2_bps BETWEEN 0 AND 10000),
+                    dist3_bps INTEGER NOT NULL DEFAULT 200 CHECK (dist3_bps BETWEEN 0 AND 10000),
+                    dist4_bps INTEGER NOT NULL DEFAULT 0 CHECK (dist4_bps BETWEEN 0 AND 10000),
+                    max_override_depth INTEGER NOT NULL DEFAULT 5 CHECK (max_override_depth BETWEEN 0 AND 5),
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    updated_by INTEGER REFERENCES users(id),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                )
+            """)
+            dist4_expr = "COALESCE(dist4_bps, 0)" if "dist4_bps" in crm_matrix_cols else "0"
+            db.execute(
+                f"""INSERT INTO commission_rule_matrix_v6
+                    (id, package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, dist4_bps, max_override_depth, is_active, updated_by, updated_at)
+                    SELECT id, package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, {dist4_expr}, max_override_depth, is_active, updated_by, updated_at
+                    FROM commission_rule_matrix"""
+            )
+            db.execute("DROP TABLE commission_rule_matrix")
+            db.execute("ALTER TABLE commission_rule_matrix_v6 RENAME TO commission_rule_matrix")
+            db.commit()
+            db.execute("PRAGMA foreign_keys = ON")
+
+        cr_ddl_row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='commission_rules'"
+        ).fetchone()
+        cr_ddl = (cr_ddl_row["sql"] or "") if cr_ddl_row else ""
+        if "BETWEEN 1 AND 4" in cr_ddl:
+            db.commit()
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute("BEGIN")
+            db.execute("""
+                CREATE TABLE commission_rules_v6 (
+                    level INTEGER PRIMARY KEY CHECK (level BETWEEN 1 AND 5),
+                    rate_bps INTEGER NOT NULL CHECK (rate_bps BETWEEN 0 AND 10000)
+                )
+            """)
+            db.execute("INSERT INTO commission_rules_v6 (level, rate_bps) SELECT level, rate_bps FROM commission_rules")
+            db.execute("DROP TABLE commission_rules")
+            db.execute("ALTER TABLE commission_rules_v6 RENAME TO commission_rules")
+            db.commit()
+            db.execute("PRAGMA foreign_keys = ON")
 
         lt_cols = [r[1] for r in db.execute("PRAGMA table_info(ledger_transactions)").fetchall()]
         if "rule_snapshot_json" not in lt_cols:
@@ -1554,12 +1817,35 @@ def initialize_db() -> None:
                 (role_key, role_meta["label"], json.dumps(role_meta["permissions"]), role_meta["description"]),
             )
 
-        # Ensure global default commission rule matches approved 10% Owner + 10% Agent + 2%/3%/4% L1-L4 rules
+        # Ensure Commission Hierarchy defaults match L1-10%, L2-5%, L3-3%, L4-2% (+ L5 extra option 0% & Owner 10%)
+        db.executemany(
+            "INSERT OR IGNORE INTO commission_rules(level, rate_bps) VALUES (?, ?)",
+            [(1, 1000), (2, 500), (3, 300), (4, 200), (5, 0)],
+        )
+        old_cr = {
+            r["level"]: r["rate_bps"]
+            for r in db.execute("SELECT level, rate_bps FROM commission_rules").fetchall()
+        }
+        if (old_cr.get(1), old_cr.get(2), old_cr.get(3), old_cr.get(4)) == (500, 200, 100, 50):
+            db.executemany(
+                "UPDATE commission_rules SET rate_bps=? WHERE level=?",
+                [(1000, 1), (500, 2), (300, 3), (200, 4)],
+            )
+
+        # Upgrade untouched legacy global matrix row (2%/3%/4%) to L1=10%, L2=5%, L3=3%, L4=2%, L5=0%
+        db.execute(
+            """UPDATE commission_rule_matrix
+               SET dist1_bps = 500, dist2_bps = 300, dist3_bps = 200, dist4_bps = 0, max_override_depth = 5
+               WHERE package_id IS NULL AND is_active = 1
+                 AND owner_bps = 1000 AND agent_direct_bps = 1000
+                 AND dist1_bps = 200 AND dist2_bps = 300 AND dist3_bps = 400"""
+        )
+
         if db.execute("SELECT COUNT(*) FROM commission_rule_matrix WHERE package_id IS NULL AND is_active=1").fetchone()[0] == 0:
             db.execute(
                 """INSERT INTO commission_rule_matrix
-                   (package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, max_override_depth, is_active)
-                   VALUES (NULL, 1000, 1000, 200, 300, 400, 4, 1)"""
+                   (package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, dist4_bps, max_override_depth, is_active)
+                   VALUES (NULL, 1000, 1000, 500, 300, 200, 0, 5, 1)"""
             )
 
     try:
@@ -1570,6 +1856,7 @@ def initialize_db() -> None:
 
     with connect_db() as db:
         sync_package_departures(db)
+        _seed_crm_demo_if_empty(db)
         db.commit()
 
     ensure_daily_backup()
@@ -1973,7 +2260,7 @@ def get_effective_commission_rule(db: sqlite3.Connection, package_id: int | None
     row = None
     if package_id is not None:
         row = db.execute(
-            """SELECT id, package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, max_override_depth
+            """SELECT id, package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, COALESCE(dist4_bps, 0) AS dist4_bps, max_override_depth
                FROM commission_rule_matrix
                WHERE package_id=? AND is_active=1
                ORDER BY id DESC LIMIT 1""",
@@ -1981,7 +2268,7 @@ def get_effective_commission_rule(db: sqlite3.Connection, package_id: int | None
         ).fetchone()
     if not row:
         row = db.execute(
-            """SELECT id, package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, max_override_depth
+            """SELECT id, package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, COALESCE(dist4_bps, 0) AS dist4_bps, max_override_depth
                FROM commission_rule_matrix
                WHERE package_id IS NULL AND is_active=1
                ORDER BY id DESC LIMIT 1"""
@@ -1995,6 +2282,7 @@ def get_effective_commission_rule(db: sqlite3.Connection, package_id: int | None
             "dist1_bps": int(row["dist1_bps"]),
             "dist2_bps": int(row["dist2_bps"]),
             "dist3_bps": int(row["dist3_bps"]),
+            "dist4_bps": int(row["dist4_bps"] if "dist4_bps" in row.keys() else 0),
             "max_override_depth": int(row["max_override_depth"]),
         }
     return {
@@ -2002,10 +2290,11 @@ def get_effective_commission_rule(db: sqlite3.Connection, package_id: int | None
         "package_id": 0,
         "owner_bps": 1000,
         "agent_direct_bps": 1000,
-        "dist1_bps": 200,
+        "dist1_bps": 500,
         "dist2_bps": 300,
-        "dist3_bps": 400,
-        "max_override_depth": 4,
+        "dist3_bps": 200,
+        "dist4_bps": 0,
+        "max_override_depth": 5,
     }
 
 
@@ -2076,13 +2365,18 @@ def process_booking_ledger(db: sqlite3.Connection, booking_id: int) -> int | Non
                 (agent["id"], agent_cut, booking["reference"], f"Direct booking commission ({agent_pct:g}%)"),
             )
 
-    # C. Cascading overrides for intermediate levels up to max_override_depth (default 4)
+    # C. Cascading overrides for intermediate levels up to max_override_depth (default 5: L2=5%, L3=3%, L4=2%, L5/Extra=dist4)
     overrides_total = 0
     max_depth = rule["max_override_depth"]
     if agent and agent["depth"] <= max_depth and max_depth > 0:
         path_parts = [int(p) for p in agent["path"].strip("/").split("/") if p and int(p) != agent["id"]]
         ancestor_ids = list(reversed(path_parts))
-        override_schedule = {1: rule["dist1_bps"], 2: rule["dist2_bps"], 3: rule["dist3_bps"]}
+        override_schedule = {
+            1: rule["dist1_bps"],
+            2: rule["dist2_bps"],
+            3: rule["dist3_bps"],
+            4: rule.get("dist4_bps", 0),
+        }
         for dist, sup_id in enumerate(ancestor_ids, start=1):
             rate_bps = override_schedule.get(dist, 0)
             if rate_bps > 0:
@@ -4295,11 +4589,25 @@ def dashboard() -> Any:
                ORDER BY oe.expense_date DESC, oe.id DESC LIMIT 50"""
         ).fetchall()
 
+    crm_tab = request.args.get("crm_tab", "enquiry").strip().lower()
+    if crm_tab not in (
+        "enquiry", "supplier_quotation", "package_quotation", "group_quotation",
+        "hotel_quotation", "flight_quotation", "car_rental_quotation",
+        "id_proof", "inventory", "online_leads",
+    ):
+        crm_tab = "enquiry"
     crm_leads_list: list[sqlite3.Row] = []
     crm_followups_list: list[sqlite3.Row] = []
     crm_quotations_list: list[sqlite3.Row] = []
+    crm_id_proofs_list: list[sqlite3.Row] = []
+    crm_inventory_list: list[sqlite3.Row] = []
+    crm_suppliers_list: list[sqlite3.Row] = []
+    crm_online_inquiries: list[sqlite3.Row] = []
     crm_staff: list[sqlite3.Row] = []
-    crm_summary: dict[str, Any] = {"total": 0, "open": 0, "quoted": 0, "won": 0, "conversion_pct": 0.0, "pipeline_paise": 0}
+    crm_summary: dict[str, Any] = {
+        "total": 0, "open": 0, "quoted": 0, "won": 0, "conversion_pct": 0.0,
+        "pipeline_paise": 0, "id_proofs_pending": 0, "inventory_blocks": 0, "online_leads": 0,
+    }
     if role == "admin" and view == "crm":
         crm_stage = request.args.get("crm_stage", "").strip().lower()
         crm_q = request.args.get("crm_q", "").strip()
@@ -4308,6 +4616,8 @@ def dashboard() -> Any:
         if crm_stage in ("new", "contacted", "qualified", "quoted", "won", "lost"):
             cw.append("l.stage = ?")
             cp.append(crm_stage)
+        if crm_tab == "online_leads":
+            cw.append("l.source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry')")
         if crm_q:
             cw.append("(l.name LIKE ? OR COALESCE(l.email,'') LIKE ? OR COALESCE(l.phone,'') LIKE ? OR l.source LIKE ?)")
             lp = f"%{crm_q}%"
@@ -4332,12 +4642,35 @@ def dashboard() -> Any:
                ORDER BY f.id DESC LIMIT 40"""
         ).fetchall()
         crm_quotations_list = g.db.execute(
-            """SELECT q.*, l.name AS lead_name, p.title AS package_title, u.name AS creator_name
+            """SELECT q.*, l.name AS lead_name, l.email AS lead_email, p.title AS package_title,
+                      s.name AS supplier_name, u.name AS creator_name
                FROM crm_quotations q
                JOIN crm_leads l ON l.id = q.lead_id
                LEFT JOIN packages p ON p.id = q.package_id
+               LEFT JOIN suppliers s ON s.id = q.supplier_id
                LEFT JOIN users u ON u.id = q.created_by
-               ORDER BY q.id DESC LIMIT 40"""
+               ORDER BY q.id DESC LIMIT 100"""
+        ).fetchall()
+        crm_id_proofs_list = g.db.execute(
+            """SELECT ip.*, l.name AS lead_name, vu.name AS verified_by_name
+               FROM crm_id_proofs ip
+               LEFT JOIN crm_leads l ON l.id = ip.lead_id
+               LEFT JOIN users vu ON vu.id = ip.verified_by
+               ORDER BY CASE ip.verification_status WHEN 'pending' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END, ip.id DESC"""
+        ).fetchall()
+        crm_inventory_list = g.db.execute(
+            """SELECT ib.*, s.name AS supplier_name, p.title AS package_title,
+                      MAX(0, ib.total_units - ib.used_units) AS available_units
+               FROM crm_inventory_blocks ib
+               LEFT JOIN suppliers s ON s.id = ib.supplier_id
+               LEFT JOIN packages p ON p.id = ib.package_id
+               ORDER BY ib.id DESC"""
+        ).fetchall()
+        crm_suppliers_list = g.db.execute(
+            "SELECT id, name, category FROM suppliers WHERE status='active' ORDER BY name"
+        ).fetchall()
+        crm_online_inquiries = g.db.execute(
+            "SELECT * FROM contact_inquiries ORDER BY CASE status WHEN 'new' THEN 0 ELSE 1 END, id DESC LIMIT 30"
         ).fetchall()
         crm_staff = g.db.execute(
             "SELECT id, name, admin_role FROM users WHERE role='admin' AND is_active=1 ORDER BY name"
@@ -4347,7 +4680,8 @@ def dashboard() -> Any:
                       COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN 1 ELSE 0 END), 0) AS open_cnt,
                       COALESCE(SUM(CASE WHEN stage='quoted' THEN 1 ELSE 0 END), 0) AS quoted_cnt,
                       COALESCE(SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END), 0) AS won_cnt,
-                      COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN budget_paise ELSE 0 END), 0) AS pipeline_paise
+                      COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN budget_paise ELSE 0 END), 0) AS pipeline_paise,
+                      COALESCE(SUM(CASE WHEN source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry') THEN 1 ELSE 0 END), 0) AS online_cnt
                FROM crm_leads"""
         ).fetchone()
         tot_l = int(c_agg["total"])
@@ -4359,6 +4693,9 @@ def dashboard() -> Any:
             "won": won_l,
             "conversion_pct": round((won_l / tot_l) * 100, 1) if tot_l else 0.0,
             "pipeline_paise": int(c_agg["pipeline_paise"]),
+            "id_proofs_pending": sum(1 for r in crm_id_proofs_list if r["verification_status"] == "pending"),
+            "inventory_blocks": len(crm_inventory_list),
+            "online_leads": int(c_agg["online_cnt"]),
         }
 
     suppliers_list: list[sqlite3.Row] = []
@@ -4517,6 +4854,7 @@ def dashboard() -> Any:
         (role,),
     ).fetchall()
 
+    smtp_config = _get_smtp_config(g.db) if role == "admin" else {}
     bookable_departures_by_pkg: dict[int, list[dict[str, Any]]] = {}
     for dep_item in _get_bookable_departures(g.db):
         bookable_departures_by_pkg.setdefault(int(dep_item["package_id"]), []).append(dep_item)
@@ -4568,8 +4906,11 @@ def dashboard() -> Any:
         finance_summary=finance_summary, finance_entries=finance_entries, refunds_list=refunds_list,
         operating_expenses_list=operating_expenses_list,
         finance_periodic_summaries=finance_periodic_summaries,
-        crm_leads_list=crm_leads_list, crm_followups_list=crm_followups_list,
-        crm_quotations_list=crm_quotations_list, crm_staff=crm_staff, crm_summary=crm_summary,
+        crm_tab=crm_tab, crm_leads_list=crm_leads_list, crm_followups_list=crm_followups_list,
+        crm_quotations_list=crm_quotations_list, crm_id_proofs_list=crm_id_proofs_list,
+        crm_inventory_list=crm_inventory_list, crm_suppliers_list=crm_suppliers_list,
+        crm_online_inquiries=crm_online_inquiries, crm_staff=crm_staff, crm_summary=crm_summary,
+        smtp_config=smtp_config,
         suppliers_list=suppliers_list, supplier_agreements_list=supplier_agreements_list,
         supplier_payments_list=supplier_payments_list, supplier_summary=supplier_summary,
         marketing_banners_list=marketing_banners_list, coupons_list=coupons_list,
@@ -4663,6 +5004,9 @@ def export_all_data() -> Response:
         ("announcements", "SELECT * FROM announcements ORDER BY id"),
         ("notifications", "SELECT * FROM notifications ORDER BY id"),
         ("operating_expenses", "SELECT * FROM operating_expenses ORDER BY id"),
+        ("crm_id_proofs", "SELECT * FROM crm_id_proofs ORDER BY id"),
+        ("crm_inventory_blocks", "SELECT * FROM crm_inventory_blocks ORDER BY id"),
+        ("app_settings", "SELECT setting_key, CASE WHEN setting_key='smtp_password' THEN '***' ELSE setting_value END AS setting_value, updated_at FROM app_settings ORDER BY setting_key"),
     ]
     for name, sql in tables:
         export_payload["tables"][name] = [dict(r) for r in g.db.execute(sql).fetchall()]
@@ -5340,17 +5684,26 @@ def delete_package(package_id: int) -> Any:
 def update_commissions() -> Any:
     try:
         rates = []
-        for level in range(1, 5):
-            value = Decimal(request.form.get(f"level_{level}", ""))
+        for level in range(1, 6):
+            raw_v = request.form.get(f"level_{level}", "").strip()
+            if level == 5 and not raw_v:
+                value = Decimal("0")
+            else:
+                value = Decimal(raw_v)
             if not value.is_finite() or value < 0 or value > 100:
                 raise ValueError("Commission rates must be between 0% and 100%.")
             rates.append((int(value * 100), level))
         if sum(rate for rate, _ in rates) > 10000:
-            raise ValueError("The total across all four levels cannot exceed 100%.")
+            raise ValueError("The total across all commission levels cannot exceed 100%.")
         with g.db:
-            g.db.executemany("UPDATE commission_rules SET rate_bps=? WHERE level=?", rates)
+            for rate_bps, lvl in rates:
+                g.db.execute(
+                    """INSERT INTO commission_rules(level, rate_bps) VALUES (?, ?)
+                       ON CONFLICT(level) DO UPDATE SET rate_bps = excluded.rate_bps""",
+                    (lvl, rate_bps),
+                )
             audit("Legacy commission rates updated", "commission_rules", "all-levels")
-        flash("Commission settings saved. Existing ledger entries are unchanged.", "success")
+        flash("Commission level percentages saved. Existing ledger entries remain unchanged.", "success")
     except (ValueError, InvalidOperation):
         flash("Enter valid commission percentages between 0 and 100.", "error")
     return redirect(url_for("dashboard", view="commissions"))
@@ -5375,17 +5728,18 @@ def update_commission_rule_matrix() -> Any:
 
         owner_pct = Decimal(request.form.get("owner_pct", "10"))
         agent_pct = Decimal(request.form.get("agent_direct_pct", "10"))
-        dist1_pct = Decimal(request.form.get("dist1_pct", "2"))
+        dist1_pct = Decimal(request.form.get("dist1_pct", "5"))
         dist2_pct = Decimal(request.form.get("dist2_pct", "3"))
-        dist3_pct = Decimal(request.form.get("dist3_pct", "4"))
-        max_depth = int(request.form.get("max_override_depth", "4"))
+        dist3_pct = Decimal(request.form.get("dist3_pct", "2"))
+        dist4_pct = Decimal(request.form.get("dist4_pct", "0"))
+        max_depth = int(request.form.get("max_override_depth", "5"))
 
-        for pct in (owner_pct, agent_pct, dist1_pct, dist2_pct, dist3_pct):
+        for pct in (owner_pct, agent_pct, dist1_pct, dist2_pct, dist3_pct, dist4_pct):
             if not pct.is_finite() or pct < 0 or pct > 50:
                 raise ValueError("Each commission share must be between 0% and 50%.")
-        if not 0 <= max_depth <= 4:
-            raise ValueError("Maximum override depth must be between 0 and 4 (hard ceiling at Level 5+ = 0%).")
-        total_pct = owner_pct + agent_pct + dist1_pct + dist2_pct + dist3_pct
+        if not 0 <= max_depth <= 5:
+            raise ValueError("Maximum override depth must be between 0 and 5.")
+        total_pct = owner_pct + agent_pct + dist1_pct + dist2_pct + dist3_pct + dist4_pct
         if total_pct > 100:
             raise ValueError("Combined commission shares cannot exceed 100%.")
 
@@ -5396,6 +5750,7 @@ def update_commission_rule_matrix() -> Any:
             int((dist1_pct * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)),
             int((dist2_pct * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)),
             int((dist3_pct * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)),
+            int((dist4_pct * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)),
             max_depth,
             g.user["id"],
         )
@@ -5410,8 +5765,8 @@ def update_commission_rule_matrix() -> Any:
                 g.db.execute("UPDATE commission_rule_matrix SET is_active=0 WHERE package_id=?", (pkg_id,))
             g.db.execute(
                 """INSERT INTO commission_rule_matrix
-                   (package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, max_override_depth, is_active, updated_by)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+                   (package_id, owner_bps, agent_direct_bps, dist1_bps, dist2_bps, dist3_bps, dist4_bps, max_override_depth, is_active, updated_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
                 vals,
             )
             new_rule = get_effective_commission_rule(g.db, pkg_id)
@@ -6870,28 +7225,48 @@ def add_crm_followup(lead_id: int) -> Any:
 @permission_required("crm")
 def create_crm_quotation(lead_id: int) -> Any:
     package_id = request.form.get("package_id", type=int)
-    travellers = max(1, min(50, request.form.get("travellers", type=int) or 2))
+    supplier_id = request.form.get("supplier_id", type=int)
+    quote_category = request.form.get("quote_category", "package_quotation").strip().lower()
+    if quote_category not in (
+        "supplier_quotation", "package_quotation", "group_quotation",
+        "hotel_quotation", "flight_quotation", "car_rental_quotation",
+    ):
+        quote_category = "package_quotation"
+    travellers = max(1, min(500, request.form.get("travellers", type=int) or 2))
     valid_until = request.form.get("valid_until", "").strip()[:20] or None
     notes = request.form.get("notes", "").strip()[:400]
+    details_note = request.form.get("details_summary", "").strip()[:240]
+    return_tab = request.form.get("crm_tab", quote_category).strip() or quote_category
     try:
         quoted_paise = money_to_paise(request.form.get("amount", ""))
         with immediate_tx(g.db):
             lead = g.db.execute("SELECT * FROM crm_leads WHERE id=?", (lead_id,)).fetchone()
             if not lead:
                 abort(404)
-            q_ref = f"QT-{secrets.token_hex(4).upper()}"
+            prefix_map = {
+                "supplier_quotation": "QT-SUP",
+                "package_quotation": "QT-PKG",
+                "group_quotation": "QT-GRP",
+                "hotel_quotation": "QT-HTL",
+                "flight_quotation": "QT-FLT",
+                "car_rental_quotation": "QT-CAR",
+            }
+            q_ref = f"{prefix_map.get(quote_category, 'QT')}-{secrets.token_hex(3).upper()}"
+            summary_txt = details_note or notes or quote_category.replace("_", " ").title()
+            details_json = json.dumps({"summary": summary_txt})
+            display_notes = (f"{details_note} — {notes}" if (details_note and notes) else (details_note or notes or None))
             g.db.execute(
-                """INSERT INTO crm_quotations(lead_id, quote_ref, package_id, travellers, quoted_paise, valid_until, notes, status, created_by)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?)""",
-                (lead_id, q_ref, package_id or lead["interested_package_id"], travellers, quoted_paise, valid_until, notes or None, g.user["id"]),
+                """INSERT INTO crm_quotations(lead_id, quote_ref, package_id, travellers, quoted_paise, valid_until, notes, status, created_by, quote_category, supplier_id, details_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?)""",
+                (lead_id, q_ref, package_id or lead["interested_package_id"], travellers, quoted_paise, valid_until, display_notes, g.user["id"], quote_category, supplier_id, details_json),
             )
             if lead["stage"] in ("new", "contacted", "qualified"):
                 g.db.execute("UPDATE crm_leads SET stage='quoted', updated_at=datetime('now') WHERE id=?", (lead_id,))
-            audit(f"CRM quotation {q_ref} created for lead #{lead_id}", "crm_quotation", q_ref, None, {"quoted_paise": quoted_paise})
-        flash(f"Quotation {q_ref} (₹{quoted_paise / 100:,.0f}) issued for {lead['name']}.", "success")
+            audit(f"CRM {quote_category} {q_ref} created for lead #{lead_id}", "crm_quotation", q_ref, None, {"quoted_paise": quoted_paise, "category": quote_category})
+        flash(f"Quotation {q_ref} (₹{quoted_paise / 100:,.0f}) created under {quote_category.replace('_', ' ').title()}.", "success")
     except ValueError as err:
         flash(str(err), "error")
-    return redirect(url_for("dashboard", view="crm"))
+    return redirect(url_for("dashboard", view="crm", crm_tab=return_tab))
 
 
 @app.post("/inquiries/<int:inquiry_id>/to-lead")
@@ -7232,6 +7607,260 @@ def api_mark_notifications_read() -> Any:
     if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return jsonify({"ok": True})
     return redirect(safe_local_next(request.form.get("return_to")) or url_for("dashboard"))
+
+
+# ==============================================================================
+# PHASE 6 ROUTES: 10-MODULE CRM HUB, SMTP LIVE EMAIL SETTINGS & PARTNER TIER EDIT
+# ==============================================================================
+
+@app.post("/admin/crm/quotations")
+@permission_required("crm")
+def create_standalone_crm_quotation() -> Any:
+    """Create any typed CRM quotation (Supplier, Package, Group, Hotel, Flight, Car Rental)."""
+    lead_id = request.form.get("lead_id", type=int)
+    if not lead_id:
+        flash("Select a CRM lead or enquiry for this quotation.", "error")
+        return redirect(url_for("dashboard", view="crm", crm_tab=request.form.get("crm_tab", "package_quotation")))
+    return create_crm_quotation(lead_id)
+
+
+@app.post("/admin/crm/quotations/<int:quote_id>/status")
+@permission_required("crm")
+def update_crm_quotation_status(quote_id: int) -> Any:
+    status = request.form.get("status", "sent").strip().lower()
+    crm_tab = request.form.get("crm_tab", "package_quotation").strip()
+    if status not in ("draft", "sent", "accepted", "expired"):
+        abort(400)
+    with immediate_tx(g.db):
+        qt = g.db.execute("SELECT * FROM crm_quotations WHERE id=?", (quote_id,)).fetchone()
+        if not qt:
+            abort(404)
+        g.db.execute("UPDATE crm_quotations SET status=? WHERE id=?", (status, quote_id))
+        if status == "accepted":
+            g.db.execute("UPDATE crm_leads SET stage='won', updated_at=datetime('now') WHERE id=?", (qt["lead_id"],))
+        audit(f"CRM quotation {qt['quote_ref']} marked {status}", "crm_quotation", qt["quote_ref"], qt["status"], status)
+    flash(f"Quotation {qt['quote_ref']} status updated to {status.title()}.", "success")
+    return redirect(url_for("dashboard", view="crm", crm_tab=crm_tab))
+
+
+@app.post("/admin/crm/id-proofs")
+@permission_required("crm")
+def create_crm_id_proof() -> Any:
+    traveller_name = request.form.get("traveller_name", "").strip()[:80]
+    contact_info = request.form.get("contact_info", "").strip()[:120]
+    lead_id = request.form.get("lead_id", type=int)
+    booking_ref = request.form.get("booking_ref", "").strip().upper()[:40]
+    doc_type = request.form.get("doc_type", "Passport").strip()[:40]
+    doc_number = request.form.get("doc_number", "").strip()[:60]
+    expiry_date = request.form.get("expiry_date", "").strip()[:20] or None
+    notes = request.form.get("notes", "").strip()[:240]
+    doc_file = request.files.get("doc_file")
+    try:
+        if len(traveller_name) < 2 or len(doc_number) < 3:
+            raise ValueError("Enter a valid traveller name and ID/Passport number.")
+        stored_name = None
+        if doc_file and getattr(doc_file, "filename", None):
+            ext = Path(secure_filename(doc_file.filename)).suffix.lower()
+            if ext not in ALLOWED_PROOF_EXTS:
+                raise ValueError("ID Proof document must be PNG, JPG, or PDF.")
+            id_dir = UPLOAD_DIR / "crm_id_proofs"
+            id_dir.mkdir(parents=True, exist_ok=True)
+            stored_name = f"idproof_{secrets.token_hex(6)}{ext}"
+            doc_file.save(id_dir / stored_name)
+        with immediate_tx(g.db):
+            cur = g.db.execute(
+                """INSERT INTO crm_id_proofs
+                   (traveller_name, contact_info, lead_id, booking_ref, doc_type, doc_number, expiry_date, doc_file, verification_status, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)""",
+                (traveller_name, contact_info or None, lead_id, booking_ref or None, doc_type, doc_number, expiry_date, stored_name, notes or None),
+            )
+            audit(f"CRM ID Proof added for {traveller_name} ({doc_type})", "crm_id_proof", cur.lastrowid)
+        flash(f"Saved {doc_type} ID proof for {traveller_name}.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="crm", crm_tab="id_proof"))
+
+
+@app.get("/admin/crm/id-proofs/<int:proof_id>/download")
+@permission_required("crm")
+def download_crm_id_proof(proof_id: int) -> Any:
+    row = g.db.execute("SELECT * FROM crm_id_proofs WHERE id=?", (proof_id,)).fetchone()
+    if not row or not row["doc_file"]:
+        abort(404)
+    target = (UPLOAD_DIR / "crm_id_proofs" / row["doc_file"]).resolve()
+    if not target.is_file() or (UPLOAD_DIR / "crm_id_proofs").resolve() not in target.parents:
+        abort(404)
+    return send_file(target, as_attachment=True, download_name=row["doc_file"])
+
+
+@app.post("/admin/crm/id-proofs/<int:proof_id>/verify")
+@permission_required("crm")
+def verify_crm_id_proof(proof_id: int) -> Any:
+    status = request.form.get("verification_status", "verified").strip().lower()
+    if status not in ("pending", "verified", "rejected"):
+        abort(400)
+    with immediate_tx(g.db):
+        row = g.db.execute("SELECT * FROM crm_id_proofs WHERE id=?", (proof_id,)).fetchone()
+        if not row:
+            abort(404)
+        g.db.execute(
+            "UPDATE crm_id_proofs SET verification_status=?, verified_by=? WHERE id=?",
+            (status, g.user["id"], proof_id),
+        )
+        audit(f"CRM ID Proof #{proof_id} set to {status}", "crm_id_proof", proof_id, row["verification_status"], status)
+    flash(f"ID Proof for {row['traveller_name']} marked {status}.", "success")
+    return redirect(url_for("dashboard", view="crm", crm_tab="id_proof"))
+
+
+@app.post("/admin/crm/inventory")
+@permission_required("crm")
+def create_crm_inventory() -> Any:
+    item_name = request.form.get("item_name", "").strip()[:120]
+    category = request.form.get("category", "Hotel Rooms").strip()
+    if category not in ("Hotel Rooms", "Flight Seats", "Car / Transport", "Package Block"):
+        category = "Hotel Rooms"
+    supplier_id = request.form.get("supplier_id", type=int)
+    package_id = request.form.get("package_id", type=int)
+    total_units = request.form.get("total_units", type=int) or 0
+    unit_cost_raw = request.form.get("unit_cost", "0").strip()
+    valid_until = request.form.get("valid_until", "").strip()[:20] or None
+    notes = request.form.get("notes", "").strip()[:240]
+    try:
+        if len(item_name) < 2 or total_units < 1:
+            raise ValueError("Provide an inventory block name and unit capacity >= 1.")
+        unit_cost_paise = money_to_paise(unit_cost_raw) if unit_cost_raw and float(unit_cost_raw) > 0 else 0
+        with immediate_tx(g.db):
+            cur = g.db.execute(
+                """INSERT INTO crm_inventory_blocks
+                   (item_name, category, supplier_id, package_id, total_units, used_units, unit_cost_paise, valid_until, status, notes)
+                   VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'active', ?)""",
+                (item_name, category, supplier_id, package_id, total_units, unit_cost_paise, valid_until, notes or None),
+            )
+            audit(f"CRM inventory block created: {item_name}", "crm_inventory", cur.lastrowid)
+        flash(f"Inventory block '{item_name}' ({total_units} units) saved.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="crm", crm_tab="inventory"))
+
+
+@app.post("/admin/crm/inventory/<int:block_id>/update")
+@permission_required("crm")
+def update_crm_inventory(block_id: int) -> Any:
+    used_units = request.form.get("used_units", type=int)
+    status = request.form.get("status", "active").strip().lower()
+    if status not in ("active", "depleted", "closed"):
+        status = "active"
+    try:
+        with immediate_tx(g.db):
+            row = g.db.execute("SELECT * FROM crm_inventory_blocks WHERE id=?", (block_id,)).fetchone()
+            if not row:
+                abort(404)
+            new_used = max(0, min(row["total_units"], used_units if used_units is not None else row["used_units"]))
+            eff_status = "depleted" if (new_used >= row["total_units"] and status == "active") else status
+            g.db.execute(
+                "UPDATE crm_inventory_blocks SET used_units=?, status=? WHERE id=?",
+                (new_used, eff_status, block_id),
+            )
+            audit(f"CRM inventory #{block_id} updated", "crm_inventory", block_id, {"used": row["used_units"]}, {"used": new_used, "status": eff_status})
+        flash(f"Updated '{row['item_name']}' ({row['total_units'] - new_used} available).", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="crm", crm_tab="inventory"))
+
+
+@app.post("/admin/emails/smtp-settings")
+@permission_required("emails", "security")
+def save_smtp_settings() -> Any:
+    """Save Gmail / SMTP server credentials cleanly in app_settings for real inbox delivery."""
+    host = request.form.get("smtp_host", "").strip()[:120]
+    port_raw = request.form.get("smtp_port", "587").strip()[:10]
+    user = request.form.get("smtp_user", "").strip()[:120]
+    password = request.form.get("smtp_password", "").strip()
+    sender = request.form.get("smtp_from", "").strip()[:120] or user
+    use_tls = "true" if request.form.get("smtp_use_tls") in ("1", "true", "on", None) else "false"
+    try:
+        port_int = int(port_raw) if port_raw.isdigit() else 587
+        if not host or not user:
+            raise ValueError("Enter SMTP Host (e.g. smtp.gmail.com) and SMTP Email / Username.")
+        if not 1 <= port_int <= 65535:
+            raise ValueError("SMTP Port must be between 1 and 65535 (e.g. 587).")
+        with immediate_tx(g.db):
+            pairs = [
+                ("smtp_host", host),
+                ("smtp_port", str(port_int)),
+                ("smtp_user", user),
+                ("smtp_from", sender or user),
+                ("smtp_use_tls", use_tls),
+            ]
+            if password:
+                pairs.append(("smtp_password", password))
+            for k, v in pairs:
+                g.db.execute(
+                    """INSERT INTO app_settings(setting_key, setting_value, updated_at)
+                       VALUES (?, ?, datetime('now'))
+                       ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')""",
+                    (k, v),
+                )
+            audit(f"SMTP settings updated ({host}:{port_int}, user={user})", "system", "smtp_settings")
+        flash(f"SMTP settings saved ({host}:{port_int}). Use 'Send Test Email' below to verify inbox delivery.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="emails"))
+
+
+@app.post("/admin/emails/test")
+@permission_required("emails", "security")
+def send_test_email() -> Any:
+    """Send a live diagnostic test email using active SMTP configuration."""
+    target = request.form.get("test_email", "").strip().lower()
+    if not target or "@" not in target:
+        flash("Enter a valid recipient email address for the test email.", "error")
+        return redirect(url_for("dashboard", view="emails"))
+    html = (
+        f"<div style='font-family:Segoe UI,Arial,sans-serif;padding:20px;border:1px solid #cbd5e1;border-radius:10px;'>"
+        f"<h2 style='color:#193826;margin:0 0 8px;'>TravelEasy Live Email Verification</h2>"
+        f"<p>This test email confirms your TravelEasy ERP SMTP delivery (Forgot Password links, Booking Invoices, Vouchers) is active.</p>"
+        f"<p style='font-size:12px;color:#64748b;'>Triggered by Admin: {escape(g.user['email'])}</p></div>"
+    )
+    with immediate_tx(g.db):
+        channel, err_detail = dispatch_email(
+            g.db,
+            recipient_email=target,
+            recipient_name="Test Recipient",
+            subject="TravelEasy ERP — Live SMTP Delivery Verification",
+            email_type="smtp_test",
+            body_html=html,
+        )
+    if channel == "smtp":
+        flash(f"Success! Real email delivered via SMTP to {target}. Check Inbox/Spam folder.", "success")
+    else:
+        flash(f"Email logged to Outbox ({channel}): {err_detail or 'Configure SMTP credentials above.'}", "error")
+    return redirect(url_for("dashboard", view="emails"))
+
+
+@app.post("/admin/partners/<int:agent_id>/tier")
+@permission_required("agent_manage")
+def update_partner_tier(agent_id: int) -> Any:
+    """Edit a partner agent's hierarchy tier/level (L1-L5) safely with audit logging."""
+    new_level = request.form.get("level", type=int)
+    if not new_level or not 1 <= new_level <= 5:
+        flash("Select a valid Partner Tier between Level 1 and Level 5.", "error")
+        return redirect(url_for("dashboard", view="agent_detail", id=agent_id))
+    with immediate_tx(g.db):
+        ag = g.db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
+        if not ag:
+            abort(404)
+        prev = {"level": ag["level"], "depth": ag["depth"]}
+        g.db.execute("UPDATE agents SET level=?, depth=? WHERE id=?", (new_level, new_level, agent_id))
+        audit(
+            f"Partner {ag['code']} hierarchy tier updated to L{new_level}",
+            "agent",
+            agent_id,
+            prev,
+            {"level": new_level, "depth": new_level},
+        )
+    flash(f"Partner {ag['code']} updated to Level {new_level} (L{new_level}).", "success")
+    return redirect(url_for("dashboard", view="agent_detail", id=agent_id))
 
 
 @app.errorhandler(403)
