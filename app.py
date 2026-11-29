@@ -1,21 +1,24 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
-from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, render_template_string, request, send_file, session, url_for
+from flask import Flask, Response, abort, flash, g, has_request_context, jsonify, redirect, render_template, render_template_string, request, send_file, session, url_for
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from markupsafe import escape
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -36,7 +39,9 @@ IS_RENDER_EPHEMERAL = (
     and "/var/data" not in str(DATABASE).replace("\\", "/")
 )
 ALLOW_INSTANT_PAYOUT = os.environ.get("TRAVEL_ERP_INSTANT_PAYOUT", "0").lower() in ("1", "true", "yes")
-SEAT_HOLD_HOURS = max(1, int(os.environ.get("TRAVEL_ERP_SEAT_HOLD_HOURS", "24")))
+SEAT_HOLD_HOURS = max(1, int(os.environ.get("TRAVEL_ERP_SEAT_HOLD_HOURS", "72")))
+PASSWORD_RESET_MAX_AGE = 1800  # 30 minutes
+BOOKING_ACTIVE_WINDOW_DAYS = 90
 
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, list[float]] = {}
@@ -50,17 +55,17 @@ ADMIN_ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
     "finance_admin": {
         "label": "Finance Admin",
         "description": "Payout settlements, wallet adjustments, commission ledger, finance & accounts, reports, and audit logs.",
-        "permissions": ["overview", "bookings", "booking_cancel", "commissions", "wallet", "wallet_review", "wallet_adjust", "finance", "customers", "reports", "audit", "backup_export"],
+        "permissions": ["overview", "bookings", "booking_cancel", "commissions", "wallet", "wallet_review", "wallet_adjust", "finance", "suppliers", "customers", "reports", "analytics", "audit", "backup_export"],
     },
     "booking_manager": {
         "label": "Booking Manager",
-        "description": "Manage bookings, payment recording, cancellations, departures, customers, and inquiries.",
-        "permissions": ["overview", "bookings", "booking_cancel", "departures", "customers", "inquiries", "emails", "reports"],
+        "description": "Manage bookings, payment recording, cancellations, departures, CRM leads, customers, and inquiries.",
+        "permissions": ["overview", "bookings", "booking_cancel", "departures", "customers", "crm", "inquiries", "emails", "reports"],
     },
     "operations_manager": {
         "label": "Operations Manager",
-        "description": "Manage tour packages, calendar departures, seat capacities, passenger lists, and operational bookings.",
-        "permissions": ["overview", "packages", "departures", "bookings", "inquiries", "reports"],
+        "description": "Manage tour packages, calendar departures, suppliers, passenger lists, and operational bookings.",
+        "permissions": ["overview", "packages", "departures", "suppliers", "bookings", "inquiries", "reports"],
     },
     "agent_manager": {
         "label": "Agent Manager",
@@ -69,13 +74,13 @@ ADMIN_ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
     "customer_support": {
         "label": "Customer Support",
-        "description": "Customer profiles, contact inbox, traveler reviews, dispatched emails, and read-only booking assistance.",
-        "permissions": ["overview", "bookings", "customers", "inquiries", "emails", "reviews"],
+        "description": "Customer profiles, CRM leads, contact inbox, traveler reviews, dispatched emails, and read-only booking assistance.",
+        "permissions": ["overview", "bookings", "customers", "crm", "inquiries", "emails", "reviews"],
     },
     "report_viewer": {
         "label": "Report Viewer",
-        "description": "Read-only access to overview metrics, finance summaries, customers, reports, and data exports.",
-        "permissions": ["overview", "bookings", "agents", "customers", "commissions", "finance", "reports", "audit", "backup_export"],
+        "description": "Read-only access to overview metrics, analytics forecasting, finance summaries, customers, reports, and data exports.",
+        "permissions": ["overview", "analytics", "bookings", "agents", "customers", "commissions", "finance", "reports", "audit", "backup_export"],
     },
 }
 
@@ -113,9 +118,18 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    email TEXT NOT NULL COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('admin', 'agent', 'customer')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(email, role)
+);
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS agents (
@@ -189,6 +203,9 @@ CREATE TABLE IF NOT EXISTS sent_emails (
     email_type TEXT NOT NULL,
     body_html TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'delivered',
+    attachment_name TEXT,
+    attachment_size INTEGER DEFAULT 0,
+    delivery_channel TEXT NOT NULL DEFAULT 'local_outbox',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS reviews (
@@ -434,57 +451,177 @@ def parse_upcoming_dates(dates_str: str) -> list[dict[str, str]]:
     return result
 
 
-def send_booking_email(booking: dict, email_type: str) -> None:
+def _smtp_send(
+    recipient_email: str,
+    subject: str,
+    html_body: str,
+    attachment_bytes: bytes | None = None,
+    attachment_name: str | None = None,
+) -> str:
+    """Deliver email via SMTP when configured; return delivery channel status."""
+    smtp_host = os.environ.get("TRAVEL_ERP_SMTP_HOST") or os.environ.get("SMTP_HOST", "")
+    if not smtp_host.strip():
+        return "local_outbox"
+    smtp_port = int(os.environ.get("TRAVEL_ERP_SMTP_PORT") or os.environ.get("SMTP_PORT", "587"))
+    smtp_user = os.environ.get("TRAVEL_ERP_SMTP_USER") or os.environ.get("SMTP_USER", "")
+    smtp_pass = os.environ.get("TRAVEL_ERP_SMTP_PASSWORD") or os.environ.get("SMTP_PASSWORD", "")
+    smtp_from = os.environ.get("TRAVEL_ERP_SMTP_FROM") or os.environ.get("SMTP_FROM") or smtp_user or "no-reply@traveleasy.local"
+    use_tls = (os.environ.get("TRAVEL_ERP_SMTP_TLS") or os.environ.get("SMTP_USE_TLS", "true")).lower() in ("1", "true", "yes")
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = smtp_from
+    msg["To"] = recipient_email
+    plain_text = re.sub(r"<[^>]+>", " ", html_body)
+    plain_text = re.sub(r"\s+", " ", plain_text).strip()
+    msg.set_content(plain_text)
+    msg.add_alternative(html_body, subtype="html")
+    if attachment_bytes and attachment_name:
+        msg.add_attachment(
+            attachment_bytes,
+            maintype="application",
+            subtype="pdf",
+            filename=attachment_name,
+        )
+    try:
+        with smtplib.SMTP(smtp_host.strip(), smtp_port, timeout=10) as server:
+            if use_tls:
+                server.starttls()
+            if smtp_user:
+                server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return "smtp"
+    except Exception as err:
+        print("SMTP delivery warning:", err)
+        return "local_outbox"
+
+
+def dispatch_email(
+    db: sqlite3.Connection,
+    recipient_email: str,
+    recipient_name: str,
+    subject: str,
+    email_type: str,
+    body_html: str,
+    booking_id: int | None = None,
+    booking_ref: str | None = None,
+    attachment_bytes: bytes | None = None,
+    attachment_name: str | None = None,
+) -> None:
+    """Persist outbound transactional email to sent_emails and attempt SMTP dispatch."""
+    channel = _smtp_send(recipient_email, subject, body_html, attachment_bytes, attachment_name)
+    att_size = len(attachment_bytes) if attachment_bytes else 0
+    try:
+        db.execute(
+            """INSERT INTO sent_emails
+               (booking_id, booking_ref, recipient_email, recipient_name, subject, email_type, body_html, status, attachment_name, attachment_size, delivery_channel)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, ?)""",
+            (
+                booking_id,
+                booking_ref,
+                recipient_email,
+                recipient_name,
+                subject,
+                email_type,
+                body_html,
+                attachment_name,
+                att_size,
+                channel,
+            ),
+        )
+    except Exception as e:
+        print("Email logging error:", e)
+
+
+def _fetch_full_booking_for_doc(db: sqlite3.Connection, booking_id: int) -> dict[str, Any] | None:
+    row = db.execute(
+        """SELECT b.*, p.title, p.destination, p.duration, p.category, p.image_file, p.price_paise,
+                  d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary,
+                  u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
+                  a.code AS agent_code, au.name AS agent_name
+           FROM bookings b
+           JOIN packages p ON p.id=b.package_id
+           LEFT JOIN package_details d ON d.package_id=p.id
+           JOIN users u ON u.id=b.customer_id
+           LEFT JOIN agents a ON a.id=b.agent_id
+           LEFT JOIN users au ON au.id=a.user_id
+           WHERE b.id=?""",
+        (booking_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | None = None) -> None:
+    conn = db or g.db
+    full_booking = _fetch_full_booking_for_doc(conn, int(booking["id"])) if booking.get("id") else None
+    merged_booking = {**booking, **(full_booking or {})}
+
     recipients = []
     # 1. Primary Guest / Traveller Email
-    guest_email = booking.get("guest_email") or booking.get("customer_email")
-    guest_name = booking.get("guest_name") or booking.get("customer_name") or "Valued Traveller"
+    guest_email = merged_booking.get("guest_email") or merged_booking.get("customer_email")
+    guest_name = merged_booking.get("guest_name") or merged_booking.get("customer_name") or "Valued Traveller"
     if guest_email:
         recipients.append((guest_email, guest_name, False))
 
     # 2. Agent / Partner Email (if booked with referral code or by agent)
-    if booking.get("agent_id"):
-        agent_user = g.db.execute(
+    if merged_booking.get("agent_id"):
+        agent_user = conn.execute(
             "SELECT u.name, u.email FROM agents a JOIN users u ON u.id=a.user_id WHERE a.id=?",
-            (booking["agent_id"],)
+            (merged_booking["agent_id"],),
         ).fetchone()
         if agent_user and agent_user["email"] != guest_email:
             recipients.append((agent_user["email"], f"Partner {agent_user['name']}", True))
 
-    safe_title = escape(booking["title"])
-    safe_dest = escape(booking["destination"])
-    safe_ref = escape(booking["reference"])
-    safe_travel_date = escape(booking["travel_date"])
-    safe_return_date = escape(booking.get("return_date") or booking.get("travel_date"))
-    safe_duration = escape(booking.get("duration", "Tour Duration"))
-    safe_transport = escape(booking.get("transport_mode", "Private AC Sedan / SUV"))
-    safe_pay_method = escape(booking.get("payment_method", "Online"))
-    safe_pay_ref = escape(booking["payment_ref"]) if booking.get("payment_ref") else ""
-    voucher_token = generate_voucher_token(booking["reference"])
-    voucher_link = url_for("booking_voucher", reference=booking["reference"], token=voucher_token, _external=True) if request else f"/bookings/{booking['reference']}/voucher?token={voucher_token}"
+    if not recipients:
+        return
+
+    safe_title = escape(merged_booking["title"])
+    safe_dest = escape(merged_booking["destination"])
+    safe_ref = escape(merged_booking["reference"])
+    safe_travel_date = escape(merged_booking["travel_date"])
+    safe_return_date = escape(merged_booking.get("return_date") or merged_booking["travel_date"])
+    safe_duration = escape(merged_booking.get("duration", "Tour Duration"))
+    safe_transport = escape(merged_booking.get("transport_mode", "Private AC Sedan / SUV"))
+    safe_pay_method = escape(merged_booking.get("payment_method", "Online"))
+    safe_pay_ref = escape(merged_booking["payment_ref"]) if merged_booking.get("payment_ref") else ""
+    voucher_token = generate_voucher_token(merged_booking["reference"])
+    if has_request_context():
+        voucher_link = url_for("booking_voucher", reference=merged_booking["reference"], token=voucher_token, _external=True)
+        invoice_link = url_for("booking_invoice_pdf", reference=merged_booking["reference"], token=voucher_token, _external=True)
+    else:
+        voucher_link = f"/bookings/{merged_booking['reference']}/voucher?token={voucher_token}"
+        invoice_link = f"/bookings/{merged_booking['reference']}/invoice?token={voucher_token}"
+
+    invoice_pdf_bytes: bytes | None = None
+    invoice_filename = f"TravelEasy_Invoice_{merged_booking['reference']}.pdf"
+    try:
+        invoice_pdf_bytes = admin_reports.build_booking_invoice_pdf(merged_booking)
+    except Exception as err:
+        print("Invoice PDF generation warning:", err)
 
     for rec_email, rec_name, is_agent_copy in recipients:
         safe_rec_name = escape(rec_name)
         if email_type == "booking_confirmed":
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Booking Confirmed: {booking['title']} (#{booking['reference']}) - TravelEasy Travel Desk"
+            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Booking Confirmed & Invoice Attached: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "BOOKING CONFIRMED"
             badge_color = "#1b5e20"
-            lead_msg = f"Dear {safe_rec_name}, your tour reservation has been successfully confirmed and verified with payment."
+            lead_msg = f"Dear {safe_rec_name}, your tour reservation has been successfully confirmed and your official PDF tax invoice is attached to this email."
         elif email_type == "trip_completed":
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Journey Completed: {booking['title']} (#{booking['reference']}) - Travel Report & Certificate"
+            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Journey Completed: {merged_booking['title']} (#{merged_booking['reference']}) - Invoice & Certificate"
             badge = "JOURNEY COMPLETED"
             badge_color = "#0369a1"
-            lead_msg = f"Dear {safe_rec_name}, congratulations on completing your incredible journey to {safe_dest}! We hope you carry lifetime memories."
+            lead_msg = f"Dear {safe_rec_name}, congratulations on completing your incredible journey to {safe_dest}! Your official invoice is attached for your records."
         elif email_type == "booking_cancelled":
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Booking Cancelled: {booking['title']} (#{booking['reference']}) - TravelEasy Travel Desk"
+            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Booking Cancelled: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "BOOKING CANCELLED"
             badge_color = "#b91c1c"
-            lead_msg = f"Dear {safe_rec_name}, your reservation #{safe_ref} has been cancelled and reserved seats have been released."
+            reason_note = f" Reason: {escape(merged_booking.get('cancel_reason'))}." if merged_booking.get("cancel_reason") else ""
+            lead_msg = f"Dear {safe_rec_name}, your reservation #{safe_ref} has been cancelled and reserved seats have been released.{reason_note}"
         else:
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Trip Reserved: {booking['title']} (#{booking['reference']}) - Awaiting Payment"
-            badge = "RESERVATION PENDING"
+            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Trip Reserved (3-Day Pay Later Hold): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            badge = "RESERVATION PENDING (72H HOLD)"
             badge_color = "#92400e"
-            lead_msg = f"Dear {safe_rec_name}, your tour seats have been successfully reserved. Please complete payment before departure."
+            lead_msg = f"Dear {safe_rec_name}, your tour seats have been reserved. Complete payment within 3 days (72 hours) to prevent automatic cancellation. Your provisional invoice is attached."
 
         payment_line = f"<tr><td style='color: #6a7c6f; padding: 5px 0;'>Payment Ref:</td><td style='font-weight: 600; font-family: monospace; text-align: right;'>{safe_pay_ref}</td></tr>" if safe_pay_ref else ""
 
@@ -495,7 +632,7 @@ def send_booking_email(booking: dict, email_type: str) -> None:
               <span style="font-size: 20px; font-weight: 800; color: #0073e6;">Travel</span><span style="font-size: 20px; font-weight: 800; color: #f26522;">Easy</span>
               <span style="display: block; font-size: 10px; color: #1e2822; font-style: italic;">Travel around the world</span>
             </div>
-            <div style="font-size: 11px; opacity: 0.85; text-transform: uppercase; letter-spacing: 1px; margin-top: 2px;">TravelEasy Travel Desk · Official E-Ticket & Itinerary Report</div>
+            <div style="font-size: 11px; opacity: 0.85; text-transform: uppercase; letter-spacing: 1px; margin-top: 2px;">TravelEasy Travel Desk · Official E-Ticket &amp; Tax Invoice Attached</div>
           </div>
           <div style="padding: 26px 30px;">
             <div style="display: inline-block; background: {badge_color}18; color: {badge_color}; border: 1px solid {badge_color}40; border-radius: 20px; font-size: 11px; font-weight: 800; padding: 4px 12px; text-transform: uppercase;">{badge}</div>
@@ -508,34 +645,41 @@ def send_booking_email(booking: dict, email_type: str) -> None:
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Departure / Start Date:</td><td style="font-weight: 700; text-align: right;">{safe_travel_date} (Check-in 12:00 PM)</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Checkout / Return Date:</td><td style="font-weight: 700; text-align: right;">{safe_return_date} (Checkout 11:00 AM)</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Tour Duration:</td><td style="font-weight: 700; text-align: right;">{safe_duration}</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Party Size:</td><td style="font-weight: 700; text-align: right;">{booking['travellers']} Guest(s)</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Total Amount:</td><td style="font-weight: 700; color: #193826; font-size: 15px; text-align: right;">₹{booking['total_paise']/100:,.0f}</td></tr>
+                <tr><td style="color: #6a7c6f; padding: 5px 0;">Party Size:</td><td style="font-weight: 700; text-align: right;">{merged_booking['travellers']} Guest(s)</td></tr>
+                <tr><td style="color: #6a7c6f; padding: 5px 0;">Total Amount:</td><td style="font-weight: 700; color: #193826; font-size: 15px; text-align: right;">₹{merged_booking['total_paise']/100:,.0f}</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Transport Mode:</td><td style="font-weight: 700; color: #193826; text-align: right;">{safe_transport}</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Payment Method:</td><td style="font-weight: 600; text-align: right;">{safe_pay_method}</td></tr>
                 {payment_line}
               </table>
             </div>
 
-            <div style="text-align: center; margin: 26px 0 16px;">
-              <a href="{escape(voucher_link)}" style="background: #193826; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block;">
-                📄 View & Print Official Travel Voucher & Soft Copy 🖨️
+            <div style="text-align: center; margin: 24px 0 16px;">
+              <a href="{escape(invoice_link)}" style="background: #095ec2; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
+                ⬇ Download Official Invoice (PDF)
+              </a>
+              <a href="{escape(voucher_link)}" style="background: #193826; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
+                📄 View Travel Voucher
               </a>
             </div>
-            <p style="text-align: center; font-size: 11px; color: #88998d;">A soft-copy PDF or paper printout of this voucher can be presented directly at hotel check-in and vehicle boarding.</p>
+            <p style="text-align: center; font-size: 11px; color: #88998d;">Attached: <strong>{escape(invoice_filename)}</strong> · Present your voucher or PDF invoice at check-in.</p>
           </div>
           <div style="background: #f8faf8; border-top: 1px solid #e1e9e2; padding: 16px 30px; font-size: 11px; color: #6a7c6f; text-align: center;">
             TravelEasy Travel ERP · 24/7 Helpline: +91 1800 200 4888 · Email: traveldesk@traveleasy.local
           </div>
         </div>
         """
-        try:
-            g.db.execute(
-                """INSERT INTO sent_emails (booking_id, booking_ref, recipient_email, recipient_name, subject, email_type, body_html)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (booking.get("id"), booking["reference"], rec_email, rec_name, subject, email_type, html)
-            )
-        except Exception as e:
-            print("Email logging error:", e)
+        dispatch_email(
+            conn,
+            recipient_email=rec_email,
+            recipient_name=rec_name,
+            subject=subject,
+            email_type=email_type,
+            body_html=html,
+            booking_id=merged_booking.get("id"),
+            booking_ref=merged_booking["reference"],
+            attachment_bytes=invoice_pdf_bytes,
+            attachment_name=invoice_filename if invoice_pdf_bytes else None,
+        )
 
 
 def _serializer() -> URLSafeTimedSerializer:
@@ -588,30 +732,82 @@ def _check_rate_limit(bucket: str, limit: int = 15, window_sec: int = 60) -> boo
         return True
 
 
+def _format_departure_row(row: sqlite3.Row) -> dict[str, Any]:
+    """Normalize a package_departures + packages row for UI cards, dropdowns, and JSON APIs."""
+    item = dict(row)
+    dep_iso = str(item.get("departure_date") or "")[:10]
+    try:
+        dep_d = date.fromisoformat(dep_iso)
+        item["chip"] = dep_d.strftime("%d %b")
+        item["display"] = dep_d.strftime("%d %b %Y")
+    except Exception:
+        item["chip"] = dep_iso
+        item["display"] = dep_iso
+    cap = int(item.get("capacity") or 0)
+    conf = int(item.get("confirmed_seats") or 0)
+    pend = int(item.get("pending_seats") or 0)
+    item["available_seats"] = max(0, cap - conf - pend)
+    if not item.get("return_date") and item.get("duration") and dep_iso:
+        item["return_date"] = compute_return_date(dep_iso, str(item["duration"]))
+    return item
+
+
+def _get_bookable_departures(
+    db: sqlite3.Connection,
+    package_id: int | None = None,
+    include_unavailable: bool = False,
+) -> list[dict[str, Any]]:
+    """Query Admin-configured departures directly from package_departures (Single Source of Truth)."""
+    today_iso = date.today().isoformat()
+    clauses = ["p.status = 'active'", "d.departure_date >= ?"]
+    params: list[Any] = [today_iso]
+    if package_id is not None:
+        clauses.append("d.package_id = ?")
+        params.append(int(package_id))
+    if not include_unavailable:
+        clauses.append("d.status = 'open'")
+        clauses.append("(d.capacity - d.confirmed_seats - d.pending_seats) > 0")
+    rows = db.execute(
+        f"""SELECT d.id, d.package_id, d.departure_date, d.return_date, d.capacity,
+                   d.confirmed_seats, d.pending_seats, d.status,
+                   p.title AS package_title, p.destination, p.duration, p.price_paise
+            FROM package_departures d
+            JOIN packages p ON p.id = d.package_id
+            WHERE {' AND '.join(clauses)}
+            ORDER BY d.departure_date ASC, d.id ASC""",
+        params,
+    ).fetchall()
+    return [_format_departure_row(r) for r in rows]
+
+
+def _sync_package_upcoming_dates_summary(db: sqlite3.Connection, package_id: int) -> None:
+    """Keep packages.upcoming_dates synchronized with open future rows in package_departures."""
+    deps = _get_bookable_departures(db, package_id=package_id, include_unavailable=False)
+    labels = [d["display"] for d in deps[:8]]
+    db.execute(
+        "UPDATE packages SET upcoming_dates = ? WHERE id = ?",
+        (", ".join(labels), int(package_id)),
+    )
+
+
 def sync_package_departures(db: sqlite3.Connection) -> None:
-    """Safely populate and reconcile date-wise package_departures from packages & bookings without touching existing rows."""
+    """Reconcile seat counts & departure_id links without recreating Admin-deleted or arbitrary departures."""
     pkgs = db.execute("SELECT id, duration, capacity, upcoming_dates FROM packages").fetchall()
     for pkg in pkgs:
-        for dt_item in parse_upcoming_dates(pkg["upcoming_dates"] or ""):
-            iso = dt_item.get("iso")
-            if iso:
-                ret_iso = compute_return_date(iso, pkg["duration"])
-                db.execute(
-                    """INSERT OR IGNORE INTO package_departures(package_id, departure_date, return_date, capacity, status)
-                       VALUES (?, ?, ?, ?, 'open')""",
-                    (pkg["id"], iso, ret_iso, pkg["capacity"]),
-                )
-    # Also ensure every existing booking's travel_date has a departure record
-    existing_dates = db.execute(
-        """SELECT DISTINCT b.package_id, b.travel_date, p.duration, p.capacity
-           FROM bookings b JOIN packages p ON p.id=b.package_id"""
-    ).fetchall()
-    for row in existing_dates:
-        db.execute(
-            """INSERT OR IGNORE INTO package_departures(package_id, departure_date, return_date, capacity, status)
-               VALUES (?, ?, ?, ?, 'open')""",
-            (row["package_id"], row["travel_date"], compute_return_date(row["travel_date"], row["duration"]), row["capacity"]),
-        )
+        # Only seed legacy packages that have zero package_departures records yet (never resurrect deleted Admin dates)
+        existing_cnt = db.execute(
+            "SELECT COUNT(*) FROM package_departures WHERE package_id=?", (pkg["id"],)
+        ).fetchone()[0]
+        if existing_cnt == 0 and (pkg["upcoming_dates"] or "").strip():
+            for dt_item in parse_upcoming_dates(pkg["upcoming_dates"] or ""):
+                iso = dt_item.get("iso")
+                if iso:
+                    ret_iso = compute_return_date(iso, pkg["duration"])
+                    db.execute(
+                        """INSERT OR IGNORE INTO package_departures(package_id, departure_date, return_date, capacity, status)
+                           VALUES (?, ?, ?, ?, 'open')""",
+                        (pkg["id"], iso, ret_iso, pkg["capacity"]),
+                    )
     # Reconcile confirmed_seats and pending_seats per departure from live bookings
     db.execute(
         """UPDATE package_departures
@@ -640,23 +836,151 @@ def sync_package_departures(db: sqlite3.Connection) -> None:
     )
 
 
+def generate_password_reset_token(user: sqlite3.Row) -> str:
+    pwh_sig = hashlib.sha256(str(user["password_hash"]).encode("utf-8")).hexdigest()[:16]
+    return _serializer().dumps({"kind": "pw_reset", "uid": int(user["id"]), "pwh": pwh_sig})
+
+
+def verify_password_reset_token(token: str) -> dict[str, Any] | None:
+    if not token:
+        return None
+    try:
+        data = _serializer().loads(token, max_age=PASSWORD_RESET_MAX_AGE)
+        if data.get("kind") != "pw_reset" or not data.get("uid"):
+            return None
+        return data
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+def calculate_refund_policy(booking: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    """Compute exact dynamic cancellation refund policy based on payment state & days before departure."""
+    status = str(booking["status"]).lower()
+    total_paise = int(booking["total_paise"] or 0)
+    try:
+        dep_date = date.fromisoformat(str(booking["travel_date"])[:10])
+        days_until = (dep_date - date.today()).days
+    except Exception:
+        days_until = 0
+
+    tiers = [
+        {"window": "15+ days before departure", "refund_pct": 100, "fee_pct": 0},
+        {"window": "7 to 14 days before departure", "refund_pct": 75, "fee_pct": 25},
+        {"window": "2 to 6 days before departure", "refund_pct": 50, "fee_pct": 50},
+        {"window": "Less than 2 days (<48 hours)", "refund_pct": 0, "fee_pct": 100},
+    ]
+
+    if status == "pending":
+        return {
+            "cancellable": True,
+            "is_paid": False,
+            "days_until_departure": days_until,
+            "tier_label": "Unpaid Pay-Later Hold (Free Cancellation)",
+            "refund_pct": 0,
+            "fee_pct": 0,
+            "paid_paise": 0,
+            "refund_paise": 0,
+            "fee_paise": 0,
+            "policy_summary": "No payment was collected yet. Cancelling releases your reserved seats immediately at zero charge.",
+            "tiers": tiers,
+        }
+
+    if days_until >= 15:
+        refund_pct = 100
+        tier_label = "Full Refund Tier (15+ Days Before Departure)"
+    elif days_until >= 7:
+        refund_pct = 75
+        tier_label = "Standard Refund Tier (7–14 Days Before Departure)"
+    elif days_until >= 2:
+        refund_pct = 50
+        tier_label = "Partial Refund Tier (2–6 Days Before Departure)"
+    else:
+        refund_pct = 0
+        tier_label = "Last-Minute Cutoff (<48 Hours Before Departure)"
+
+    fee_pct = 100 - refund_pct
+    refund_paise = (total_paise * refund_pct) // 100
+    fee_paise = total_paise - refund_paise
+    return {
+        "cancellable": status in ("pending", "confirmed"),
+        "is_paid": True,
+        "days_until_departure": days_until,
+        "tier_label": tier_label,
+        "refund_pct": refund_pct,
+        "fee_pct": fee_pct,
+        "paid_paise": total_paise,
+            "refund_paise": refund_paise,
+        "fee_paise": fee_paise,
+        "policy_summary": (
+            f"Departure is in {days_until} day(s): {refund_pct}% refundable "
+            f"(₹{refund_paise / 100:,.0f} refund, {fee_pct}% cancellation fee ₹{fee_paise / 100:,.0f})."
+            if days_until >= 0
+            else "Departure date has passed: 0% refundable (₹0 refund)."
+        ),
+        "tiers": tiers,
+    }
+
+
+def _validate_and_compute_coupon(
+    db: sqlite3.Connection, code: str, subtotal_paise: int
+) -> tuple[sqlite3.Row | None, int, str | None]:
+    """Validate an active promo coupon and compute clamped discount in paise."""
+    clean_code = (code or "").strip().upper()
+    if not clean_code:
+        return None, 0, None
+    coupon = db.execute(
+        "SELECT * FROM coupons WHERE UPPER(code)=? AND is_active=1",
+        (clean_code,),
+    ).fetchone()
+    if not coupon:
+        return None, 0, f"Coupon '{clean_code}' is invalid or inactive."
+    today_iso = date.today().isoformat()
+    if coupon["valid_from"] and today_iso < coupon["valid_from"]:
+        return None, 0, f"Coupon '{clean_code}' is not active until {coupon['valid_from']}."
+    if coupon["valid_to"] and today_iso > coupon["valid_to"]:
+        return None, 0, f"Coupon '{clean_code}' expired on {coupon['valid_to']}."
+    if coupon["used_count"] >= coupon["usage_limit"]:
+        return None, 0, f"Coupon '{clean_code}' has reached its redemption limit."
+    if subtotal_paise < coupon["min_booking_paise"]:
+        return (
+            None,
+            0,
+            f"Coupon '{clean_code}' requires a minimum booking of ₹{coupon['min_booking_paise'] / 100:,.0f}.",
+        )
+    if coupon["discount_type"] == "percent":
+        raw = (subtotal_paise * int(coupon["discount_value"])) // 100
+        if coupon["max_discount_paise"] > 0:
+            raw = min(raw, int(coupon["max_discount_paise"]))
+    else:
+        raw = int(coupon["discount_value"])
+    max_allowed = max(0, subtotal_paise - 50000)
+    return coupon, max(0, min(raw, max_allowed)), None
+
+
 def release_expired_seat_holds(db: sqlite3.Connection, actor_id: int | None = None) -> int:
-    """Expire unpaid pending bookings whose hold_expires_at has passed and restore departure seats."""
+    """Expire unpaid pending Pay-Later bookings after 3 days (72h), release seats, claw back any ledger, and notify."""
     expired = db.execute(
-        """SELECT id, reference, package_id, travel_date, travellers
-           FROM bookings
-           WHERE status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at < datetime('now')"""
+        """SELECT b.*, p.title, p.destination, p.duration
+           FROM bookings b
+           JOIN packages p ON p.id = b.package_id
+           WHERE b.status = 'pending'
+             AND b.hold_expires_at IS NOT NULL
+             AND b.hold_expires_at < datetime('now')"""
     ).fetchall()
     if not expired:
         return 0
     for b in expired:
+        reason = "Automatic cancellation: 3-day (72h) Pay Later payment window expired"
         db.execute(
             """UPDATE bookings
                SET status = 'cancelled',
-                   cancel_reason = COALESCE(cancel_reason, 'Seat hold expired (unpaid)')
+                   payment_status = 'cancelled',
+                   cancelled_at = COALESCE(cancelled_at, datetime('now')),
+                   cancel_reason = COALESCE(cancel_reason, ?)
                WHERE id = ? AND status = 'pending'""",
-            (b["id"],),
+            (reason, b["id"]),
         )
+        reverse_booking_ledger(db, int(b["id"]), actor_id=actor_id, check_agent_balance=False)
         db.execute(
             """UPDATE package_departures
                SET pending_seats = MAX(0, pending_seats - ?)
@@ -669,9 +993,22 @@ def release_expired_seat_holds(db: sqlite3.Connection, actor_id: int | None = No
         )
         db.execute(
             """INSERT INTO audit_logs(actor_id, action, record_type, record_id, previous_value, new_value)
-               VALUES (?, 'Seat hold expired automatically', 'booking', ?, 'pending', 'cancelled')""",
+               VALUES (?, 'Pay Later 3-day reservation expired automatically', 'booking', ?, 'pending', 'cancelled')""",
             (actor_id, b["reference"]),
         )
+        create_notification(
+            db,
+            f"Booking {b['reference']} expired",
+            "3-day Pay Later window elapsed without payment; booking auto-cancelled and seats released.",
+            user_id=b["customer_id"],
+            role_scope="admin",
+            link_url="/dashboard?view=bookings",
+            kind="warning",
+        )
+        b_dict = dict(b)
+        b_dict["status"] = "cancelled"
+        b_dict["cancel_reason"] = reason
+        send_booking_email(b_dict, "booking_cancelled", db=db)
     return len(expired)
 
 
@@ -853,19 +1190,85 @@ def initialize_db() -> None:
             email_type TEXT NOT NULL,
             body_html TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'delivered',
+            attachment_name TEXT,
+            attachment_size INTEGER DEFAULT 0,
+            delivery_channel TEXT NOT NULL DEFAULT 'local_outbox',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+        se_cols = [r[1] for r in db.execute("PRAGMA table_info(sent_emails)").fetchall()]
+        for col, col_def in [
+            ("attachment_name", "TEXT"),
+            ("attachment_size", "INTEGER DEFAULT 0"),
+            ("delivery_channel", "TEXT NOT NULL DEFAULT 'local_outbox'"),
+        ]:
+            if col not in se_cols:
+                db.execute(f"ALTER TABLE sent_emails ADD COLUMN {col} {col_def}")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TEXT NOT NULL,
+            used_at TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )""")
 
-        # Phase 1 Controlled Additive Migrations (Zero data loss on existing records)
+        # Phase 1 & Phase 5 Controlled Additive Migrations (Zero data loss on existing records)
+        existing_tbls = {
+            r[0]
+            for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if DATABASE.exists() and ("crm_leads" not in existing_tbls or "booking_passengers" not in existing_tbls):
+            create_sqlite_backup(tag="pre_phase5_migration")
+
         u_cols = [r[1] for r in db.execute("PRAGMA table_info(users)").fetchall()]
         for col, col_def in [
             ("admin_role", "TEXT DEFAULT 'super_admin'"),
             ("is_active", "INTEGER NOT NULL DEFAULT 1"),
             ("phone", "TEXT"),
+            ("reset_token", "TEXT"),
+            ("reset_expires_at", "TEXT"),
         ]:
             if col not in u_cols:
                 db.execute(f"ALTER TABLE users ADD COLUMN {col} {col_def}")
         db.execute("UPDATE users SET admin_role='super_admin' WHERE role='admin' AND (admin_role IS NULL OR admin_role='')")
+
+        # Phase 2 Migration: Decouple email uniqueness per role -> UNIQUE(email, role)
+        users_ddl_row = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
+        users_ddl = (users_ddl_row["sql"] or "") if users_ddl_row else ""
+        if "UNIQUE(email, role)" not in users_ddl.replace("UNIQUE (email, role)", "UNIQUE(email, role)"):
+            db.commit()
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute("BEGIN")
+            db.execute("""
+                CREATE TABLE users_p2_migrated (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('admin', 'agent', 'customer')),
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    admin_role TEXT DEFAULT 'super_admin',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    phone TEXT,
+                    UNIQUE(email, role)
+                )
+            """)
+            db.execute("""
+                INSERT INTO users_p2_migrated (id, name, email, password_hash, role, created_at, admin_role, is_active, phone)
+                SELECT id, name, email, password_hash, role, created_at,
+                       COALESCE(admin_role, 'super_admin'),
+                       COALESCE(is_active, 1),
+                       phone
+                FROM users
+            """)
+            db.execute("DROP TABLE users")
+            db.execute("ALTER TABLE users_p2_migrated RENAME TO users")
+            db.execute("CREATE INDEX IF NOT EXISTS users_email_idx ON users(email)")
+            db.commit()
+            db.execute("PRAGMA foreign_keys = ON")
+        else:
+            db.execute("CREATE INDEX IF NOT EXISTS users_email_idx ON users(email)")
 
         b_cols_p1 = [r[1] for r in db.execute("PRAGMA table_info(bookings)").fetchall()]
         for col, col_def in [
@@ -873,19 +1276,43 @@ def initialize_db() -> None:
             ("hold_expires_at", "TEXT"),
             ("cancel_reason", "TEXT"),
             ("idempotency_key", "TEXT"),
+            ("payment_status", "TEXT"),
+            ("invoice_number", "TEXT"),
+            ("cancelled_at", "TEXT"),
+            ("coupon_code", "TEXT"),
+            ("discount_paise", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col not in b_cols_p1:
                 db.execute(f"ALTER TABLE bookings ADD COLUMN {col} {col_def}")
+        db.execute(
+            f"""UPDATE bookings
+               SET hold_expires_at = datetime(created_at, '+{SEAT_HOLD_HOURS} hours')
+               WHERE status='pending' AND payment_ref IS NULL AND hold_expires_at IS NULL"""
+        )
+        db.execute(
+            """UPDATE bookings
+               SET invoice_number = COALESCE(invoice_number, 'INV-' || reference),
+                   payment_status = COALESCE(
+                       payment_status,
+                       CASE
+                           WHEN status IN ('confirmed','completed') THEN 'paid'
+                           WHEN status = 'cancelled' THEN 'cancelled'
+                           ELSE 'pending'
+                       END
+                   )"""
+        )
 
         w_cols_p1 = [r[1] for r in db.execute("PRAGMA table_info(withdrawals)").fetchall()]
         for col, col_def in [
             ("idempotency_key", "TEXT"),
             ("settlement_notes", "TEXT"),
             ("proof_filename", "TEXT"),
+            ("proof_file", "TEXT"),
             ("settlement_statement_ref", "TEXT"),
         ]:
             if col not in w_cols_p1:
                 db.execute(f"ALTER TABLE withdrawals ADD COLUMN {col} {col_def}")
+        db.execute("UPDATE withdrawals SET proof_file = proof_filename WHERE proof_file IS NULL AND proof_filename IS NOT NULL")
 
         ag_cols_p2 = [r[1] for r in db.execute("PRAGMA table_info(agents)").fetchall()]
         for col, col_def in [
@@ -893,6 +1320,10 @@ def initialize_db() -> None:
             ("kyc_notes", "TEXT"),
             ("kyc_verified_by", "INTEGER"),
             ("kyc_verified_at", "TEXT"),
+            ("kyc_doc_type", "TEXT"),
+            ("kyc_doc_number", "TEXT"),
+            ("kyc_doc_file", "TEXT"),
+            ("notes", "TEXT"),
         ]:
             if col not in ag_cols_p2:
                 db.execute(f"ALTER TABLE agents ADD COLUMN {col} {col_def}")
@@ -902,9 +1333,203 @@ def initialize_db() -> None:
             ("previous_value", "TEXT"),
             ("new_value", "TEXT"),
             ("ip_address", "TEXT"),
+            ("user_agent", "TEXT"),
         ]:
             if col not in al_cols:
                 db.execute(f"ALTER TABLE audit_logs ADD COLUMN {col} {col_def}")
+
+        p_cols_p5 = [r[1] for r in db.execute("PRAGMA table_info(packages)").fetchall()]
+        for col, col_def in [
+            ("is_featured", "INTEGER NOT NULL DEFAULT 0"),
+            ("seo_title", "TEXT"),
+            ("seo_description", "TEXT"),
+        ]:
+            if col not in p_cols_p5:
+                db.execute(f"ALTER TABLE packages ADD COLUMN {col} {col_def}")
+
+        # Phase 5 Additive Relational Tables (Zero Data Loss)
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS booking_passengers (
+                id INTEGER PRIMARY KEY,
+                booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+                full_name TEXT NOT NULL,
+                age INTEGER,
+                gender TEXT,
+                id_type TEXT,
+                id_number TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE INDEX IF NOT EXISTS booking_passengers_bkg_idx ON booking_passengers(booking_id);
+
+            CREATE TABLE IF NOT EXISTS payment_transactions (
+                id INTEGER PRIMARY KEY,
+                booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+                tx_ref TEXT NOT NULL UNIQUE,
+                gateway TEXT NOT NULL DEFAULT 'TravelEasyPay',
+                payment_method TEXT,
+                amount_paise INTEGER NOT NULL,
+                gateway_fee_paise INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL CHECK (status IN ('pending', 'captured', 'failed', 'refunded')),
+                failure_reason TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE INDEX IF NOT EXISTS payment_tx_booking_idx ON payment_transactions(booking_id);
+
+            CREATE TABLE IF NOT EXISTS wallet_adjustments (
+                id INTEGER PRIMARY KEY,
+                agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+                wallet_tx_id INTEGER REFERENCES wallet_transactions(id),
+                direction TEXT NOT NULL CHECK (direction IN ('credit', 'debit')),
+                amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                reason TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'rejected')),
+                approved_by INTEGER REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE INDEX IF NOT EXISTS wallet_adj_agent_idx ON wallet_adjustments(agent_id);
+
+            CREATE TABLE IF NOT EXISTS suppliers (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                contact_person TEXT,
+                email TEXT,
+                phone TEXT,
+                city TEXT,
+                gstin TEXT,
+                status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+                notes TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS supplier_agreements (
+                id INTEGER PRIMARY KEY,
+                supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+                package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL,
+                title TEXT NOT NULL,
+                rate_paise INTEGER NOT NULL DEFAULT 0,
+                valid_from TEXT,
+                valid_to TEXT,
+                terms TEXT,
+                status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'terminated')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS supplier_payments (
+                id INTEGER PRIMARY KEY,
+                supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+                booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL,
+                amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                payment_date TEXT NOT NULL,
+                reference TEXT NOT NULL,
+                payment_method TEXT NOT NULL DEFAULT 'NEFT / Bank',
+                notes TEXT,
+                created_by INTEGER REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS crm_leads (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT,
+                phone TEXT,
+                source TEXT NOT NULL DEFAULT 'Website',
+                interested_package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL,
+                assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                stage TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new', 'contacted', 'qualified', 'quoted', 'won', 'lost')),
+                budget_paise INTEGER NOT NULL DEFAULT 0,
+                notes TEXT,
+                converted_booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS crm_followups (
+                id INTEGER PRIMARY KEY,
+                lead_id INTEGER NOT NULL REFERENCES crm_leads(id) ON DELETE CASCADE,
+                actor_id INTEGER REFERENCES users(id),
+                followup_type TEXT NOT NULL DEFAULT 'call',
+                summary TEXT NOT NULL,
+                next_followup_date TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS crm_quotations (
+                id INTEGER PRIMARY KEY,
+                lead_id INTEGER NOT NULL REFERENCES crm_leads(id) ON DELETE CASCADE,
+                quote_ref TEXT NOT NULL UNIQUE,
+                package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL,
+                travellers INTEGER NOT NULL DEFAULT 2,
+                quoted_paise INTEGER NOT NULL CHECK (quoted_paise > 0),
+                valid_until TEXT,
+                notes TEXT,
+                status TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('draft', 'sent', 'accepted', 'expired')),
+                created_by INTEGER REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS marketing_banners (
+                id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                subtitle TEXT,
+                cta_label TEXT DEFAULT 'Explore Trips',
+                cta_url TEXT DEFAULT '#trips',
+                badge_text TEXT DEFAULT 'LIMITED OFFER',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS coupons (
+                id INTEGER PRIMARY KEY,
+                code TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                discount_type TEXT NOT NULL CHECK (discount_type IN ('percent', 'flat')),
+                discount_value INTEGER NOT NULL CHECK (discount_value > 0),
+                max_discount_paise INTEGER NOT NULL DEFAULT 0,
+                min_booking_paise INTEGER NOT NULL DEFAULT 0,
+                usage_limit INTEGER NOT NULL DEFAULT 100,
+                used_count INTEGER NOT NULL DEFAULT 0,
+                valid_from TEXT,
+                valid_to TEXT,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS announcements (
+                id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                audience TEXT NOT NULL DEFAULT 'all' CHECK (audience IN ('all', 'customer', 'agent', 'admin')),
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_by INTEGER REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                role_scope TEXT,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                link_url TEXT,
+                kind TEXT NOT NULL DEFAULT 'info',
+                is_read INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, is_read, created_at);
+
+            CREATE TABLE IF NOT EXISTS operating_expenses (
+                id INTEGER PRIMARY KEY,
+                expense_date TEXT NOT NULL,
+                category TEXT NOT NULL,
+                vendor TEXT,
+                description TEXT NOT NULL,
+                amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                reference TEXT,
+                created_by INTEGER REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+        """)
 
         lt_cols = [r[1] for r in db.execute("PRAGMA table_info(ledger_transactions)").fetchall()]
         if "rule_snapshot_json" not in lt_cols:
@@ -1140,9 +1765,10 @@ def audit(
     new_value: Any = None,
 ) -> None:
     ip_addr = _client_ip() if request else None
+    ua_str = (request.headers.get("User-Agent", "")[:240] or None) if request else None
     g.db.execute(
-        """INSERT INTO audit_logs(actor_id, action, record_type, record_id, previous_value, new_value, ip_address)
-           VALUES(?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO audit_logs(actor_id, action, record_type, record_id, previous_value, new_value, ip_address, user_agent)
+           VALUES(?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             g.user["id"] if g.user else None,
             action,
@@ -1151,8 +1777,29 @@ def audit(
             _serialize_audit_val(previous_value),
             _serialize_audit_val(new_value),
             ip_addr,
+            ua_str,
         ),
     )
+
+
+def create_notification(
+    db: sqlite3.Connection,
+    title: str,
+    message: str,
+    user_id: int | None = None,
+    role_scope: str | None = None,
+    link_url: str | None = None,
+    kind: str = "info",
+) -> None:
+    """Persist an in-app notification for a specific user or role scope."""
+    try:
+        db.execute(
+            """INSERT INTO notifications(user_id, role_scope, title, message, link_url, kind)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (user_id, role_scope, title[:120], message[:300], link_url, kind[:20]),
+        )
+    except Exception as err:
+        print("Notification warning:", err)
 
 
 def money_to_paise(value: str) -> int:
@@ -1602,17 +2249,24 @@ def _normalize_phone_digits(raw: str | None) -> str:
     return re.sub(r"\D+", "", raw or "")
 
 
-def _find_user_by_phone(db: sqlite3.Connection, identifier: str) -> sqlite3.Row | None:
+def _find_user_by_phone(
+    db: sqlite3.Connection,
+    identifier: str,
+    role_filter: str | None = None,
+) -> list[sqlite3.Row]:
     digits = _normalize_phone_digits(identifier)
     if len(digits) < 7:
-        return None
+        return []
     tail10 = digits[-10:] if len(digits) >= 10 else digits
-    rows = db.execute(
-        """SELECT u.*, a.phone AS agent_phone
-           FROM users u
-           LEFT JOIN agents a ON a.user_id = u.id
-           WHERE u.phone IS NOT NULL OR a.phone IS NOT NULL"""
-    ).fetchall()
+    sql = """SELECT u.*, a.phone AS agent_phone
+             FROM users u
+             LEFT JOIN agents a ON a.user_id = u.id
+             WHERE (u.phone IS NOT NULL OR a.phone IS NOT NULL)"""
+    params: list[Any] = []
+    if role_filter in ("admin", "agent", "customer"):
+        sql += " AND u.role = ?"
+        params.append(role_filter)
+    rows = db.execute(sql, params).fetchall()
     exact_matches: list[sqlite3.Row] = []
     tail_matches: list[sqlite3.Row] = []
     for r in rows:
@@ -1626,11 +2280,7 @@ def _find_user_by_phone(db: sqlite3.Connection, identifier: str) -> sqlite3.Row 
             if len(tail10) == 10 and len(pd) >= 10 and pd[-10:] == tail10:
                 tail_matches.append(r)
                 break
-    if len(exact_matches) == 1:
-        return exact_matches[0]
-    if len(exact_matches) == 0 and len(tail_matches) == 1:
-        return tail_matches[0]
-    return None
+    return exact_matches if exact_matches else tail_matches
 
 
 def _handle_portal_login(forced_portal: str | None = None) -> Any:
@@ -1643,26 +2293,61 @@ def _handle_portal_login(forced_portal: str | None = None) -> Any:
             return render_template("login.html", register=False, portal=portal), 429
         identifier = request.form.get("email", "").strip()
         password = request.form.get("password", "")
-        # Allow login via Email, Mobile Phone Number, OR Partner Referral ID
-        user = g.db.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (identifier,)).fetchone()
-        if not user:
-            user = _find_user_by_phone(g.db, identifier)
+        # Allow login via Email, Mobile Phone Number, OR Partner Referral ID (isolated per portal role)
+        candidates: list[sqlite3.Row] = []
+        if portal in ("admin", "agent", "customer"):
+            candidates = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email) = LOWER(?) AND role = ?",
+                (identifier, portal),
+            ).fetchall()
+            if not candidates:
+                candidates = _find_user_by_phone(g.db, identifier, role_filter=portal)
+        else:
+            candidates = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email) = LOWER(?) ORDER BY CASE role WHEN 'customer' THEN 0 WHEN 'agent' THEN 1 ELSE 2 END",
+                (identifier,),
+            ).fetchall()
+            if not candidates:
+                candidates = _find_user_by_phone(g.db, identifier)
+
         agent_row = None
-        if user:
-            agent_row = g.db.execute("SELECT * FROM agents WHERE user_id=?", (user["id"],)).fetchone()
-        elif portal in ("all", "agent"):
+        user = None
+        for cand in candidates:
+            if check_password_hash(cand["password_hash"], password):
+                user = cand
+                break
+
+        if not user and portal in ("all", "agent"):
             agent_row = find_agent_by_code(g.db, identifier)
             if not agent_row:
                 agent_row = g.db.execute("SELECT * FROM agents WHERE UPPER(code)=?", (identifier.upper(),)).fetchone()
             if agent_row:
-                user = g.db.execute("SELECT * FROM users WHERE id=?", (agent_row["user_id"],)).fetchone()
+                cand_u = g.db.execute("SELECT * FROM users WHERE id=?", (agent_row["user_id"],)).fetchone()
+                if cand_u and check_password_hash(cand_u["password_hash"], password):
+                    user = cand_u
 
-        if user and check_password_hash(user["password_hash"], password):
+        if user and not agent_row and user["role"] == "agent":
+            agent_row = g.db.execute("SELECT * FROM agents WHERE user_id=?", (user["id"],)).fetchone()
+
+        if not user and portal in ("admin", "agent", "customer") and not candidates:
+            # Helpful portal-mismatch guidance when the email exists in a different portal role
+            other = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
+                (identifier,),
+            ).fetchone()
+            if other and check_password_hash(other["password_hash"], password):
+                actual_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
+                flash(
+                    f"This account belongs to the {actual_names.get(other['role'], 'appropriate')} — please switch to that tab above to sign in.",
+                    "error",
+                )
+                return render_template("login.html", register=False, portal=portal)
+
+        if user:
             if "is_active" in user.keys() and int(user["is_active"] or 0) != 1:
                 flash("This account has been deactivated. Please contact the administrator.", "error")
                 return render_template("login.html", register=False, portal=portal)
             if portal in ("admin", "agent", "customer") and user["role"] != portal:
-                portal_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
                 actual_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
                 flash(
                     f"This account belongs to the {actual_names.get(user['role'], 'appropriate')} — please switch to that tab above to sign in.",
@@ -1717,6 +2402,132 @@ def customer_login() -> Any:
     return _handle_portal_login("customer")
 
 
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password() -> Any:
+    portal = _normalize_portal_name(request.form.get("portal") or request.args.get("portal"))
+    if request.method == "POST":
+        if not _check_rate_limit("forgot_pw", limit=10, window_sec=60):
+            flash("Too many reset requests. Please wait a minute and try again.", "error")
+            return render_template("forgot_password.html", portal=portal), 429
+        email = request.form.get("email", "").strip().lower()
+        if not email or "@" not in email or len(email) > 254:
+            flash("Enter a valid email address.", "error")
+            return render_template("forgot_password.html", portal=portal)
+
+        if portal in ("admin", "agent", "customer"):
+            matched_users = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND role=? AND COALESCE(is_active,1)=1",
+                (email, portal),
+            ).fetchall()
+        else:
+            matched_users = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND COALESCE(is_active,1)=1",
+                (email,),
+            ).fetchall()
+
+        if matched_users:
+            with immediate_tx(g.db):
+                for u in matched_users:
+                    token = generate_password_reset_token(u)
+                    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                    g.db.execute(
+                        """INSERT INTO password_reset_tokens(user_id, token_hash, expires_at)
+                           VALUES (?, ?, datetime('now', '+30 minutes'))""",
+                        (u["id"], token_hash),
+                    )
+                    g.db.execute(
+                        "UPDATE users SET reset_token=?, reset_expires_at=datetime('now', '+30 minutes') WHERE id=?",
+                        (token_hash, u["id"]),
+                    )
+                    reset_url = url_for("reset_password", token=token, _external=True)
+                    role_label = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}.get(u["role"], "TravelEasy")
+                    subject = f"Reset Your TravelEasy Password ({role_label})"
+                    safe_name = escape(u["name"])
+                    html = f"""
+                    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #dbe4dc; border-radius: 12px; overflow: hidden; color: #1e2822;">
+                      <div style="background: #193826; color: #ffffff; padding: 22px 28px;">
+                        <strong style="font-size: 18px;">TravelEasy Security Desk</strong>
+                        <div style="font-size: 11px; opacity: 0.85; margin-top: 3px;">Automated Password Recovery · {escape(role_label)}</div>
+                      </div>
+                      <div style="padding: 26px 28px;">
+                        <p style="font-size: 14px; margin: 0 0 12px;">Hello <strong>{safe_name}</strong>,</p>
+                        <p style="font-size: 13.5px; color: #475569; margin: 0 0 18px;">
+                          We received a request to reset the password for your <strong>{escape(role_label)}</strong> account ({escape(u['email'])}).
+                          Click the button below within <strong>30 minutes</strong> to set a new password:
+                        </p>
+                        <div style="text-align: center; margin: 24px 0;">
+                          <a href="{escape(reset_url)}" style="background: #095ec2; color: #ffffff; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
+                            Reset Password Securely ↗
+                          </a>
+                        </div>
+                        <p style="font-size: 11.5px; color: #64748b; word-break: break-all;">Or copy this link: {escape(reset_url)}</p>
+                        <p style="font-size: 11.5px; color: #94a3b8; margin-top: 16px;">If you did not request this reset, you can safely ignore this email — your password will remain unchanged.</p>
+                      </div>
+                    </div>
+                    """
+                    dispatch_email(
+                        g.db,
+                        recipient_email=u["email"],
+                        recipient_name=u["name"],
+                        subject=subject,
+                        email_type="password_reset",
+                        body_html=html,
+                    )
+                    audit(f"Password reset email sent ({u['role']})", "user", u["id"], None, {"email": u["email"], "role": u["role"]})
+
+        flash("If an active account matches that email address, password reset instructions have been sent to your inbox.", "success")
+        return redirect(url_for("forgot_password", portal=portal))
+
+    return render_template("forgot_password.html", portal=portal)
+
+
+@app.route("/reset-password/<path:token>", methods=["GET", "POST"])
+def reset_password(token: str) -> Any:
+    payload = verify_password_reset_token(token)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    user_row = None
+    token_row = None
+    if payload:
+        user_row = g.db.execute("SELECT * FROM users WHERE id=?", (payload["uid"],)).fetchone()
+        token_row = g.db.execute(
+            "SELECT * FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at >= datetime('now')",
+            (token_hash,),
+        ).fetchone()
+    valid = False
+    if user_row and token_row and payload:
+        pwh_sig = hashlib.sha256(str(user_row["password_hash"]).encode("utf-8")).hexdigest()[:16]
+        valid = secrets.compare_digest(pwh_sig, str(payload.get("pwh", "")))
+
+    if not valid:
+        flash("That password reset link is invalid, expired, or has already been used. Please request a new one.", "error")
+        return redirect(url_for("forgot_password"))
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirm = request.form.get("password_confirm", "")
+        if len(password) < 8:
+            flash("Choose a new password with at least 8 characters.", "error")
+            return render_template("reset_password.html", token=token, target_user=user_row)
+        if password != confirm:
+            flash("Passwords do not match.", "error")
+            return render_template("reset_password.html", token=token, target_user=user_row)
+        with immediate_tx(g.db):
+            g.db.execute(
+                "UPDATE users SET password_hash=?, reset_token=NULL, reset_expires_at=NULL WHERE id=?",
+                (generate_password_hash(password), user_row["id"]),
+            )
+            g.db.execute(
+                "UPDATE password_reset_tokens SET used_at=datetime('now') WHERE id=?",
+                (token_row["id"],),
+            )
+            audit(f"Password reset completed ({user_row['role']})", "user", user_row["id"], None, {"role": user_row["role"]})
+        flash("Your password has been reset successfully. You can now sign in with your new password.", "success")
+        target_endpoint = {"admin": "admin_login", "agent": "partner_login", "customer": "customer_login"}.get(user_row["role"], "login")
+        return redirect(url_for(target_endpoint))
+
+    return render_template("reset_password.html", token=token, target_user=user_row)
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register() -> Any:
     if g.user:
@@ -1737,8 +2548,8 @@ def register() -> Any:
             flash("Choose a password with at least 8 characters.", "error")
         elif role not in ("customer", "agent"):
             flash("Choose a valid account type.", "error")
-        elif g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
-            flash("An account with that email already exists.", "error")
+        elif g.db.execute("SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) AND role=?", (email, role)).fetchone():
+            flash(f"A {role} account with that email already exists.", "error")
         else:
             parent = None
             if referral:
@@ -1853,8 +2664,8 @@ def partner_apply() -> Any:
     elif password != password_confirm:
         flash("Passwords do not match.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
-    elif g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
-        flash("An account with that email already exists. Sign in or use another email.", "error")
+    elif g.db.execute("SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) AND role='agent'", (email,)).fetchone():
+        flash("A partner/agent account with that email already exists. Sign in or use another email.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
 
     try:
@@ -2020,10 +2831,10 @@ def public_home() -> Any:
         package_query += " AND (title LIKE ? OR destination LIKE ? OR description LIKE ? OR origin LIKE ?)"
         package_args.extend([f"%{query_text}%", f"%{query_text}%", f"%{query_text}%", f"%{query_text}%"])
 
-    packages = g.db.execute(package_query + " ORDER BY id", package_args).fetchall()
+    packages = g.db.execute(package_query + " ORDER BY COALESCE(is_featured, 0) DESC, id", package_args).fetchall()
     marquee_packages = g.db.execute(
         """SELECT *, capacity-reserved AS available FROM packages
-           WHERE status='active' ORDER BY id"""
+           WHERE status='active' ORDER BY COALESCE(is_featured, 0) DESC, id"""
     ).fetchall()
     reviews = g.db.execute(
         """SELECT r.rating,r.body,r.created_at,u.name,p.title AS package_title,p.destination
@@ -2040,6 +2851,24 @@ def public_home() -> Any:
            FROM packages WHERE status='active'
            ORDER BY CASE WHEN official_url IS NOT NULL THEN 0 ELSE 1 END, id"""
     ).fetchall()
+    active_banners = g.db.execute(
+        "SELECT * FROM marketing_banners WHERE is_active=1 ORDER BY sort_order ASC, id DESC LIMIT 4"
+    ).fetchall()
+    active_announcements = g.db.execute(
+        "SELECT * FROM announcements WHERE is_active=1 AND audience IN ('all', 'customer') ORDER BY id DESC LIMIT 3"
+    ).fetchall()
+    today_iso = date.today().isoformat()
+    active_coupons = g.db.execute(
+        """SELECT * FROM coupons
+           WHERE is_active=1 AND used_count < usage_limit
+             AND (valid_from IS NULL OR valid_from <= ?)
+             AND (valid_to IS NULL OR valid_to >= ?)
+           ORDER BY id DESC LIMIT 4""",
+        (today_iso, today_iso),
+    ).fetchall()
+    package_departures_map: dict[int, list[dict[str, Any]]] = {}
+    for dep_item in _get_bookable_departures(g.db):
+        package_departures_map.setdefault(int(dep_item["package_id"]), []).append(dep_item)
 
     return render_template(
         "public_home.html", packages=packages, reviews=reviews, review_count=review_count,
@@ -2047,6 +2876,9 @@ def public_home() -> Any:
         selected_destination=destination, selected_origin=origin, selected_category=category,
         selected_region=region, query_text=query_text,
         marquee_packages=marquee_packages, tourist_landmarks=tourist_landmarks,
+        active_banners=active_banners, active_announcements=active_announcements,
+        active_coupons=active_coupons,
+        package_departures_map=package_departures_map,
     )
 
 
@@ -2109,18 +2941,40 @@ def trip_details(package_id: int) -> Any:
             "gallery-heritage.jpg" if "jaisalmer" in destination else
             "gallery-monument.jpg"
         )
-    parsed_dates = parse_upcoming_dates(trip.get("upcoming_dates") or "")
+    bookable_departures = _get_bookable_departures(g.db, package_id=package_id, include_unavailable=False)
+    req_dep_id = request.args.get("departure_id", type=int)
     req_date = request.args.get("travel_date", "").strip()
-    first_upcoming_iso = parsed_dates[0]["iso"] if parsed_dates and parsed_dates[0]["iso"] else ""
-    initial_travel_date = req_date or first_upcoming_iso or date.today().isoformat()
-    initial_return_date = compute_return_date(initial_travel_date, trip["duration"])
+    selected_dep: dict[str, Any] | None = None
+    if req_dep_id:
+        selected_dep = next((d for d in bookable_departures if d["id"] == req_dep_id), None)
+    if not selected_dep and req_date:
+        selected_dep = next((d for d in bookable_departures if d["departure_date"] == req_date), None)
+    if not selected_dep and bookable_departures:
+        selected_dep = bookable_departures[0]
+
+    initial_dep_id = selected_dep["id"] if selected_dep else ""
+    initial_travel_date = selected_dep["departure_date"] if selected_dep else ""
+    initial_return_date = selected_dep["return_date"] if selected_dep else ""
+    today_iso = date.today().isoformat()
+    active_coupons = g.db.execute(
+        """SELECT code, discount_type, discount_value, max_discount_paise, min_booking_paise
+           FROM coupons
+           WHERE is_active=1 AND used_count < usage_limit
+             AND (valid_from IS NULL OR valid_from <= ?)
+             AND (valid_to IS NULL OR valid_to >= ?)
+           ORDER BY id DESC LIMIT 5""",
+        (today_iso, today_iso),
+    ).fetchall()
     return render_template(
         "trip_details.html",
         package=trip,
-        upcoming_schedule=parsed_dates,
+        upcoming_schedule=bookable_departures,
+        selected_departure=selected_dep,
+        initial_departure_id=initial_dep_id,
         initial_travel_date=initial_travel_date,
         initial_return_date=initial_return_date,
-        selected_travel_date=req_date or first_upcoming_iso,
+        selected_travel_date=initial_travel_date,
+        active_coupons=active_coupons,
     )
 
 
@@ -2159,12 +3013,28 @@ def submit_review(booking_id: int) -> Any:
     return redirect(url_for("dashboard", view="bookings"))
 
 
+def _authorize_booking_doc_access(booking: sqlite3.Row) -> bool:
+    token = request.args.get("token", "").strip()
+    if verify_voucher_token(token, booking["reference"]):
+        return True
+    if g.user is not None:
+        if g.user["role"] == "admin":
+            return True
+        if g.user["id"] == booking["customer_id"]:
+            return True
+        if g.user["role"] == "agent":
+            ag = get_my_agent()
+            if ag and ag["id"] == booking["agent_id"]:
+                return True
+    return False
+
+
 @app.get("/bookings/<string:reference>/voucher")
 def booking_voucher(reference: str) -> Any:
     booking = g.db.execute(
         """SELECT b.*, p.title, p.destination, p.duration, p.category, p.image_file, p.price_paise,
                   d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary,
-                  u.name AS customer_name, u.email AS customer_email,
+                  u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
                   a.code AS agent_code, au.name AS agent_name
            FROM bookings b
            JOIN packages p ON p.id=b.package_id
@@ -2173,25 +3043,125 @@ def booking_voucher(reference: str) -> Any:
            LEFT JOIN agents a ON a.id=b.agent_id
            LEFT JOIN users au ON au.id=a.user_id
            WHERE b.reference=?""",
-        (reference,)
+        (reference,),
     ).fetchone()
     if booking is None:
         abort(404)
-    token = request.args.get("token", "").strip()
-    token_ok = verify_voucher_token(token, reference)
-    user_ok = False
-    if g.user is not None:
-        if g.user["role"] == "admin":
-            user_ok = True
-        elif g.user["id"] == booking["customer_id"]:
-            user_ok = True
-        elif g.user["role"] == "agent":
-            ag = get_my_agent()
-            if ag and ag["id"] == booking["agent_id"]:
-                user_ok = True
-    if not (token_ok or user_ok):
+    if not _authorize_booking_doc_access(booking):
         abort(403)
     return render_template("booking_voucher.html", booking=booking)
+
+
+@app.get("/bookings/<string:reference>/invoice")
+def booking_invoice_pdf(reference: str) -> Response:
+    """Instant official PDF invoice download (accessible permanently even for >90 day records)."""
+    booking = g.db.execute(
+        """SELECT b.*, p.title, p.destination, p.duration, p.category, p.image_file, p.price_paise,
+                  d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary,
+                  u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
+                  a.code AS agent_code, au.name AS agent_name
+           FROM bookings b
+           JOIN packages p ON p.id=b.package_id
+           LEFT JOIN package_details d ON d.package_id=p.id
+           JOIN users u ON u.id=b.customer_id
+           LEFT JOIN agents a ON a.id=b.agent_id
+           LEFT JOIN users au ON au.id=a.user_id
+           WHERE b.reference=?""",
+        (reference,),
+    ).fetchone()
+    if booking is None:
+        abort(404)
+    if not _authorize_booking_doc_access(booking):
+        abort(403)
+    pdf_bytes = admin_reports.build_booking_invoice_pdf(dict(booking))
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="TravelEasy_Invoice_{booking["reference"]}.pdf"'},
+    )
+
+
+@app.get("/admin/emails/<int:email_id>/attachment")
+@permission_required("emails")
+def download_email_attachment(email_id: int) -> Response:
+    em = g.db.execute("SELECT * FROM sent_emails WHERE id=?", (email_id,)).fetchone()
+    if not em or not em["booking_ref"]:
+        abort(404)
+    return redirect(url_for("booking_invoice_pdf", reference=em["booking_ref"]))
+
+
+@app.get("/api/bookings/<int:booking_id>/refund-policy")
+@login_required
+def api_booking_refund_policy(booking_id: int) -> Any:
+    booking = g.db.execute(
+        """SELECT b.*, p.title, p.destination
+           FROM bookings b JOIN packages p ON p.id = b.package_id
+           WHERE b.id=?""",
+        (booking_id,),
+    ).fetchone()
+    if not booking:
+        abort(404)
+    if g.user["role"] == "customer":
+        if booking["customer_id"] != g.user["id"]:
+            abort(403)
+    elif g.user["role"] == "agent":
+        ag = get_my_agent()
+        if not ag or booking["agent_id"] != ag["id"]:
+            abort(403)
+    elif g.user["role"] != "admin":
+        abort(403)
+
+    policy = calculate_refund_policy(booking)
+    policy["booking_id"] = booking["id"]
+    policy["reference"] = booking["reference"]
+    policy["title"] = booking["title"]
+    policy["destination"] = booking["destination"]
+    policy["travel_date"] = booking["travel_date"]
+    policy["status"] = booking["status"]
+    return jsonify(policy)
+
+
+@app.get("/api/bookings/statuses")
+@login_required
+def api_booking_statuses() -> Any:
+    """Real-time booking status & 3-day Pay Later hold expiration sync across traveler, agent, and admin portals."""
+    if g.db.execute(
+        "SELECT 1 FROM bookings WHERE status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at < datetime('now') LIMIT 1"
+    ).fetchone():
+        with immediate_tx(g.db):
+            release_expired_seat_holds(g.db)
+
+    role = g.user["role"]
+    if role == "customer":
+        rows = g.db.execute(
+            """SELECT id, reference, status, payment_ref, payment_method, hold_expires_at, cancel_reason
+               FROM bookings WHERE customer_id=? ORDER BY created_at DESC LIMIT 200""",
+            (g.user["id"],),
+        ).fetchall()
+    elif role == "agent":
+        ag = get_my_agent()
+        rows = (
+            g.db.execute(
+                """SELECT id, reference, status, payment_ref, payment_method, hold_expires_at, cancel_reason
+                   FROM bookings WHERE agent_id=? ORDER BY created_at DESC LIMIT 200""",
+                (ag["id"],),
+            ).fetchall()
+            if ag
+            else []
+        )
+    else:
+        cutoff_90d = (date.today() - timedelta(days=BOOKING_ACTIVE_WINDOW_DAYS)).isoformat()
+        rows = g.db.execute(
+            """SELECT id, reference, status, payment_ref, payment_method, hold_expires_at, cancel_reason
+               FROM bookings WHERE date(created_at) >= ? ORDER BY created_at DESC LIMIT 200""",
+            (cutoff_90d,),
+        ).fetchall()
+
+    return jsonify({
+        "synced_at": datetime.now().strftime("%I:%M:%S %p"),
+        "server_utc": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+        "bookings": [dict(r) for r in rows],
+    })
 
 
 def build_retention_summary(db: sqlite3.Connection) -> dict[str, Any]:
@@ -2260,6 +3230,9 @@ ADMIN_VIEW_PERMISSIONS = {
     "audit": "audit",
     "monthly_archive": "audit",
     "security": "security",
+    "crm": "crm",
+    "suppliers": "suppliers",
+    "marketing": "marketing",
 }
 
 
@@ -2300,22 +3273,9 @@ def dashboard() -> Any:
         with immediate_tx(g.db):
             release_expired_seat_holds(g.db)
 
+    cutoff_90d_date = (date.today() - timedelta(days=BOOKING_ACTIVE_WINDOW_DAYS)).isoformat()
     cutoff_5m_date = admin_reports.subtract_months(date.today(), 5).isoformat()
-    if role == "admin":
-        aged_row = g.db.execute(
-            "SELECT MIN(date(created_at)) AS earliest, COUNT(*) AS cnt FROM bookings WHERE date(created_at) < ?",
-            (cutoff_5m_date,),
-        ).fetchone()
-        if aged_row and int(aged_row["cnt"] or 0) > 0 and aged_row["earliest"]:
-            end_aged = (date.fromisoformat(cutoff_5m_date) - timedelta(days=1)).isoformat()
-            arch_res = _archive_and_clear_bookings_range(
-                g.db, aged_row["earliest"], end_aged, trigger_mode="auto_5m", save_files=True
-            )
-            flash(
-                f"5-Month Automatic Rollover: {arch_res['bookings']} booking(s) older than 5 months "
-                f"({aged_row['earliest']} to {end_aged}) were saved to Reports Archive ({arch_res['archive_ref']}) and cleared from active view. All agents, customers & wallets remain preserved.",
-                "info",
-            )
+    show_archived_90d = request.args.get("show_archived", "0").strip() == "1"
 
     raw_period = request.args.get("period", "all").strip().lower()
     start_date_arg = request.args.get("start_date", "").strip()
@@ -2349,6 +3309,7 @@ def dashboard() -> Any:
     per_page = 25
     bookings_total_count = 0
     bookings_total_pages = 1
+    archived_90d_count = 0
 
     if role == "customer":
         bookings = g.db.execute(
@@ -2367,8 +3328,20 @@ def dashboard() -> Any:
             [my_agent["id"], *date_params],
         ).fetchall()
     else:
+        archived_90d_count = g.db.execute(
+            "SELECT COUNT(*) FROM bookings WHERE date(created_at) < ?",
+            (cutoff_90d_date,),
+        ).fetchone()[0]
         where_parts = list(date_clauses)
         b_params: list[Any] = list(date_params)
+        # Enforce 90-day visibility rule on Admin 'View Booking' active table view:
+        # Records older than 90 days transition to invisible on the active table while remaining accessible for invoice downloads.
+        if show_archived_90d:
+            where_parts.append("date(b.created_at) < ?")
+            b_params.append(cutoff_90d_date)
+        else:
+            where_parts.append("date(b.created_at) >= ?")
+            b_params.append(cutoff_90d_date)
         if bq:
             like = f"%{bq}%"
             where_parts.append(
@@ -2808,6 +3781,8 @@ def dashboard() -> Any:
     booking_refunds: list[sqlite3.Row] = []
     booking_emails: list[sqlite3.Row] = []
     booking_audit_trail: list[sqlite3.Row] = []
+    booking_passengers: list[sqlite3.Row] = []
+    booking_payment_transactions: list[sqlite3.Row] = []
     if role == "admin" and view == "booking_detail":
         bid = request.args.get("id", type=int)
         bref = request.args.get("ref", "").strip().upper()
@@ -2867,9 +3842,18 @@ def dashboard() -> Any:
                ORDER BY l.created_at DESC""",
             (booking_detail["reference"], str(booking_detail["id"])),
         ).fetchall()
+        booking_passengers = g.db.execute(
+            "SELECT * FROM booking_passengers WHERE booking_id=? ORDER BY id ASC",
+            (booking_detail["id"],),
+        ).fetchall()
+        booking_payment_transactions = g.db.execute(
+            "SELECT * FROM payment_transactions WHERE booking_id=? ORDER BY id DESC",
+            (booking_detail["id"],),
+        ).fetchall()
 
     departure_manifest = None
     manifest_bookings: list[sqlite3.Row] = []
+    manifest_passengers: dict[int, list[sqlite3.Row]] = {}
     if role == "admin" and view == "departure_manifest":
         dep_id = request.args.get("id", type=int)
         if not dep_id:
@@ -2892,6 +3876,11 @@ def dashboard() -> Any:
                ORDER BY b.created_at ASC""",
             (departure_manifest["package_id"], departure_manifest["departure_date"]),
         ).fetchall()
+        for mb in manifest_bookings:
+            manifest_passengers[mb["id"]] = g.db.execute(
+                "SELECT * FROM booking_passengers WHERE booking_id=? ORDER BY id ASC",
+                (mb["id"],),
+            ).fetchall()
 
     agent_detail = None
     agent_detail_downline: list[sqlite3.Row] = []
@@ -3200,6 +4189,337 @@ def dashboard() -> Any:
         else 0
     )
     monthly_archive_downloaded = session.get("monthly_archive_downloaded") if role == "admin" else None
+    last_invoice_ref = session.pop("last_invoice_ref", None)
+
+    commission_dashboard: dict[str, Any] = {}
+    if role == "admin" and view == "commissions":
+        comm_where, comm_params = admin_reports._date_where("le.created_at", start_iso, end_iso)
+        comm_sql_w = f" AND {comm_where}" if comm_where else ""
+        agg_comm = g.db.execute(
+            f"""SELECT
+                    COALESCE(SUM(CASE WHEN le.entry_type IN ('booking_agent_cut','cascade_override') THEN le.credit_paise ELSE 0 END), 0) AS gross_agent_comm_paise,
+                    COALESCE(SUM(CASE WHEN le.entry_type IN ('reversal_booking_agent_cut','reversal_cascade_override') THEN le.debit_paise ELSE 0 END), 0) AS clawed_back_agent_paise,
+                    COALESCE(SUM(CASE WHEN le.entry_type = 'booking_agent_cut' THEN le.credit_paise ELSE 0 END), 0) AS gross_direct_paise,
+                    COALESCE(SUM(CASE WHEN le.entry_type = 'cascade_override' THEN le.credit_paise ELSE 0 END), 0) AS gross_override_paise,
+                    COALESCE(SUM(CASE WHEN le.entry_type = 'owner_cut' THEN le.credit_paise ELSE 0 END), 0) AS gross_owner_paise,
+                    COALESCE(SUM(CASE WHEN le.entry_type = 'reversal_owner_cut' THEN le.debit_paise ELSE 0 END), 0) AS clawed_back_owner_paise
+                FROM ledger_entries le
+                WHERE 1=1{comm_sql_w}""",
+            comm_params,
+        ).fetchone()
+
+        b_comm_where, b_comm_params = admin_reports._date_where("b.created_at", start_iso, end_iso)
+        b_comm_sql_w = f" WHERE {b_comm_where}" if b_comm_where else ""
+        booking_commissions = g.db.execute(
+            f"""SELECT b.id, b.reference, b.created_at, b.travel_date, b.total_paise, b.status,
+                       p.title AS package_title,
+                       COALESCE(a.code, 'DIRECT') AS agent_code,
+                       COALESCE(au.name, 'Direct Website') AS agent_name,
+                       a.depth AS agent_depth,
+                       COALESCE((
+                           SELECT SUM(le.credit_paise) FROM ledger_entries le
+                           JOIN ledger_transactions lt ON lt.id = le.transaction_id
+                           WHERE lt.booking_id = b.id AND le.entry_type = 'booking_agent_cut'
+                       ), 0) AS direct_comm_paise,
+                       COALESCE((
+                           SELECT SUM(le.credit_paise) FROM ledger_entries le
+                           JOIN ledger_transactions lt ON lt.id = le.transaction_id
+                           WHERE lt.booking_id = b.id AND le.entry_type = 'cascade_override'
+                       ), 0) AS override_comm_paise,
+                       COALESCE((
+                           SELECT SUM(le.debit_paise) FROM ledger_entries le
+                           JOIN ledger_transactions lt ON lt.id = le.transaction_id
+                           WHERE lt.booking_id = b.id AND le.entry_type IN ('reversal_booking_agent_cut','reversal_cascade_override')
+                       ), 0) AS clawed_back_paise,
+                       COALESCE((
+                           SELECT SUM(le.credit_paise - le.debit_paise) FROM ledger_entries le
+                           JOIN ledger_transactions lt ON lt.id = le.transaction_id
+                           WHERE lt.booking_id = b.id AND le.entry_type IN ('owner_cut','reversal_owner_cut')
+                       ), 0) AS net_owner_paise
+                FROM bookings b
+                JOIN packages p ON p.id = b.package_id
+                LEFT JOIN agents a ON a.id = b.agent_id
+                LEFT JOIN users au ON au.id = a.user_id
+                {b_comm_sql_w}
+                ORDER BY b.created_at DESC, b.id DESC
+                LIMIT 100""",
+            b_comm_params,
+        ).fetchall()
+
+        agent_commission_summary = g.db.execute(
+            """SELECT a.id, a.code, a.depth, a.status, u.name, u.email,
+                      COALESCE((SELECT SUM(wt.amount_paise) FROM wallet_transactions wt WHERE wt.agent_id=a.id AND wt.kind IN ('commission','override')), 0) AS gross_earned_paise,
+                      COALESCE((SELECT ABS(SUM(wt.amount_paise)) FROM wallet_transactions wt WHERE wt.agent_id=a.id AND wt.kind='reversal'), 0) AS clawed_back_paise,
+                      COALESCE((SELECT SUM(w.amount_paise) FROM withdrawals w WHERE w.agent_id=a.id AND w.status='completed'), 0) AS withdrawn_paise,
+                      COALESCE((SELECT SUM(wt.amount_paise) FROM wallet_transactions wt WHERE wt.agent_id=a.id), 0) AS wallet_balance_paise
+               FROM agents a
+               JOIN users u ON u.id = a.user_id
+               ORDER BY gross_earned_paise DESC, a.depth ASC, a.code ASC"""
+        ).fetchall()
+
+        gross_ag = int(agg_comm["gross_agent_comm_paise"])
+        claw_ag = int(agg_comm["clawed_back_agent_paise"])
+        gross_own = int(agg_comm["gross_owner_paise"])
+        claw_own = int(agg_comm["clawed_back_owner_paise"])
+        commission_dashboard = {
+            "gross_agent_comm_paise": gross_ag,
+            "clawed_back_agent_paise": claw_ag,
+            "net_agent_comm_paise": gross_ag - claw_ag,
+            "gross_direct_paise": int(agg_comm["gross_direct_paise"]),
+            "gross_override_paise": int(agg_comm["gross_override_paise"]),
+            "gross_owner_paise": gross_own,
+            "clawed_back_owner_paise": claw_own,
+            "net_owner_paise": gross_own - claw_own,
+            "booking_commissions": booking_commissions,
+            "agent_commission_summary": agent_commission_summary,
+        }
+
+    # Phase 5: Wallet Adjustments, Operating Expenses, CRM, Suppliers, Marketing, Analytics & Notifications
+    wallet_adjustments_list: list[sqlite3.Row] = []
+    if role == "admin" and view == "wallet":
+        wallet_adjustments_list = g.db.execute(
+            """SELECT wa.*, a.code AS agent_code, u.name AS agent_name, au.name AS approver_name
+               FROM wallet_adjustments wa
+               JOIN agents a ON a.id = wa.agent_id
+               JOIN users u ON u.id = a.user_id
+               LEFT JOIN users au ON au.id = wa.approved_by
+               ORDER BY wa.id DESC LIMIT 40"""
+        ).fetchall()
+
+    operating_expenses_list: list[sqlite3.Row] = []
+    if role == "admin" and view == "finance":
+        operating_expenses_list = g.db.execute(
+            """SELECT oe.*, u.name AS created_by_name
+               FROM operating_expenses oe
+               LEFT JOIN users u ON u.id = oe.created_by
+               ORDER BY oe.expense_date DESC, oe.id DESC LIMIT 50"""
+        ).fetchall()
+
+    crm_leads_list: list[sqlite3.Row] = []
+    crm_followups_list: list[sqlite3.Row] = []
+    crm_quotations_list: list[sqlite3.Row] = []
+    crm_staff: list[sqlite3.Row] = []
+    crm_summary: dict[str, Any] = {"total": 0, "open": 0, "quoted": 0, "won": 0, "conversion_pct": 0.0, "pipeline_paise": 0}
+    if role == "admin" and view == "crm":
+        crm_stage = request.args.get("crm_stage", "").strip().lower()
+        crm_q = request.args.get("crm_q", "").strip()
+        cw = ["1=1"]
+        cp: list[Any] = []
+        if crm_stage in ("new", "contacted", "qualified", "quoted", "won", "lost"):
+            cw.append("l.stage = ?")
+            cp.append(crm_stage)
+        if crm_q:
+            cw.append("(l.name LIKE ? OR COALESCE(l.email,'') LIKE ? OR COALESCE(l.phone,'') LIKE ? OR l.source LIKE ?)")
+            lp = f"%{crm_q}%"
+            cp.extend([lp, lp, lp, lp])
+        crm_leads_list = g.db.execute(
+            f"""SELECT l.*, p.title AS package_title, u.name AS assigned_name,
+                       (SELECT COUNT(*) FROM crm_followups f WHERE f.lead_id=l.id) AS followup_count,
+                       (SELECT COUNT(*) FROM crm_quotations q WHERE q.lead_id=l.id) AS quote_count
+                FROM crm_leads l
+                LEFT JOIN packages p ON p.id = l.interested_package_id
+                LEFT JOIN users u ON u.id = l.assigned_to
+                WHERE {' AND '.join(cw)}
+                ORDER BY CASE l.stage WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 WHEN 'qualified' THEN 2 WHEN 'quoted' THEN 3 WHEN 'won' THEN 4 ELSE 5 END, l.id DESC
+                LIMIT 100""",
+            cp,
+        ).fetchall()
+        crm_followups_list = g.db.execute(
+            """SELECT f.*, l.name AS lead_name, u.name AS actor_name
+               FROM crm_followups f
+               JOIN crm_leads l ON l.id = f.lead_id
+               LEFT JOIN users u ON u.id = f.actor_id
+               ORDER BY f.id DESC LIMIT 40"""
+        ).fetchall()
+        crm_quotations_list = g.db.execute(
+            """SELECT q.*, l.name AS lead_name, p.title AS package_title, u.name AS creator_name
+               FROM crm_quotations q
+               JOIN crm_leads l ON l.id = q.lead_id
+               LEFT JOIN packages p ON p.id = q.package_id
+               LEFT JOIN users u ON u.id = q.created_by
+               ORDER BY q.id DESC LIMIT 40"""
+        ).fetchall()
+        crm_staff = g.db.execute(
+            "SELECT id, name, admin_role FROM users WHERE role='admin' AND is_active=1 ORDER BY name"
+        ).fetchall()
+        c_agg = g.db.execute(
+            """SELECT COUNT(*) AS total,
+                      COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN 1 ELSE 0 END), 0) AS open_cnt,
+                      COALESCE(SUM(CASE WHEN stage='quoted' THEN 1 ELSE 0 END), 0) AS quoted_cnt,
+                      COALESCE(SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END), 0) AS won_cnt,
+                      COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN budget_paise ELSE 0 END), 0) AS pipeline_paise
+               FROM crm_leads"""
+        ).fetchone()
+        tot_l = int(c_agg["total"])
+        won_l = int(c_agg["won_cnt"])
+        crm_summary = {
+            "total": tot_l,
+            "open": int(c_agg["open_cnt"]),
+            "quoted": int(c_agg["quoted_cnt"]),
+            "won": won_l,
+            "conversion_pct": round((won_l / tot_l) * 100, 1) if tot_l else 0.0,
+            "pipeline_paise": int(c_agg["pipeline_paise"]),
+        }
+
+    suppliers_list: list[sqlite3.Row] = []
+    supplier_agreements_list: list[sqlite3.Row] = []
+    supplier_payments_list: list[sqlite3.Row] = []
+    supplier_summary: dict[str, int] = {"total": 0, "active": 0, "agreements": 0, "paid_paise": 0}
+    if role == "admin" and view == "suppliers":
+        suppliers_list = g.db.execute(
+            """SELECT s.*,
+                      (SELECT COUNT(*) FROM supplier_agreements sa WHERE sa.supplier_id=s.id AND sa.status='active') AS active_agreements,
+                      (SELECT COALESCE(SUM(sp.amount_paise), 0) FROM supplier_payments sp WHERE sp.supplier_id=s.id) AS total_paid_paise
+               FROM suppliers s ORDER BY CASE s.status WHEN 'active' THEN 0 ELSE 1 END, s.name ASC"""
+        ).fetchall()
+        supplier_agreements_list = g.db.execute(
+            """SELECT sa.*, s.name AS supplier_name, s.category AS supplier_category, p.title AS package_title
+               FROM supplier_agreements sa
+               JOIN suppliers s ON s.id = sa.supplier_id
+               LEFT JOIN packages p ON p.id = sa.package_id
+               ORDER BY sa.id DESC LIMIT 60"""
+        ).fetchall()
+        supplier_payments_list = g.db.execute(
+            """SELECT sp.*, s.name AS supplier_name, b.reference AS booking_ref, u.name AS creator_name
+               FROM supplier_payments sp
+               JOIN suppliers s ON s.id = sp.supplier_id
+               LEFT JOIN bookings b ON b.id = sp.booking_id
+               LEFT JOIN users u ON u.id = sp.created_by
+               ORDER BY sp.payment_date DESC, sp.id DESC LIMIT 60"""
+        ).fetchall()
+        supplier_summary = {
+            "total": len(suppliers_list),
+            "active": sum(1 for s in suppliers_list if s["status"] == "active"),
+            "agreements": len(supplier_agreements_list),
+            "paid_paise": sum(int(s["total_paid_paise"]) for s in suppliers_list),
+        }
+
+    marketing_banners_list: list[sqlite3.Row] = []
+    coupons_list: list[sqlite3.Row] = []
+    announcements_list: list[sqlite3.Row] = []
+    if role == "admin" and view == "marketing":
+        marketing_banners_list = g.db.execute(
+            "SELECT * FROM marketing_banners ORDER BY is_active DESC, sort_order ASC, id DESC"
+        ).fetchall()
+        coupons_list = g.db.execute(
+            "SELECT * FROM coupons ORDER BY is_active DESC, id DESC"
+        ).fetchall()
+        announcements_list = g.db.execute(
+            """SELECT a.*, u.name AS creator_name
+               FROM announcements a LEFT JOIN users u ON u.id = a.created_by
+               ORDER BY a.is_active DESC, a.id DESC"""
+        ).fetchall()
+
+    analytics_forecast: dict[str, Any] = {"projected_months": [], "avg_booking_paise": 0, "category_demand": []}
+    anomaly_flags: list[dict[str, Any]] = []
+    if role == "admin" and view in ("analytics", "overview"):
+        avg_row = g.db.execute(
+            "SELECT COALESCE(AVG(total_paise), 0) AS avg_paise, COUNT(*) AS cnt FROM bookings WHERE status != 'cancelled'"
+        ).fetchone()
+        avg_b_paise = int(avg_row["avg_paise"] or 0)
+        m_hist = g.db.execute(
+            """SELECT strftime('%Y-%m', created_at) AS ym, COALESCE(SUM(total_paise), 0) AS rev_paise, COUNT(*) AS cnt
+               FROM bookings WHERE status != 'cancelled'
+               GROUP BY ym ORDER BY ym DESC LIMIT 6"""
+        ).fetchall()
+        m_vals = [int(r["rev_paise"]) for r in reversed(m_hist)]
+        if m_vals:
+            base_avg = sum(m_vals) // len(m_vals)
+            slope = ((m_vals[-1] - m_vals[0]) // max(1, len(m_vals) - 1)) if len(m_vals) > 1 else 0
+            today_d = date.today().replace(day=1)
+            proj: list[dict[str, Any]] = []
+            for step_m in (1, 2, 3):
+                # Advance month safely
+                y_m = today_d.year + (today_d.month - 1 + step_m) // 12
+                m_m = (today_d.month - 1 + step_m) % 12 + 1
+                est = max(0, base_avg + (slope * step_m) // 2)
+                proj.append({"ym": f"{y_m:04d}-{m_m:02d}", "projected_paise": est})
+        else:
+            proj = []
+        cat_demand = g.db.execute(
+            """SELECT p.category, COUNT(b.id) AS bookings_count, COALESCE(SUM(b.travellers), 0) AS pax,
+                      COALESCE(SUM(b.total_paise), 0) AS rev_paise
+               FROM packages p
+               LEFT JOIN bookings b ON b.package_id = p.id AND b.status != 'cancelled'
+               GROUP BY p.category ORDER BY rev_paise DESC"""
+        ).fetchall()
+        analytics_forecast = {
+            "projected_months": proj,
+            "avg_booking_paise": avg_b_paise,
+            "category_demand": [dict(r) for r in cat_demand],
+        }
+        # Detect unusual transaction flags
+        hv_threshold = max(10000000, avg_b_paise * 2) if avg_b_paise else 10000000  # >= Rs 1L or 2x avg
+        for hb in g.db.execute(
+            """SELECT b.id, b.reference, b.total_paise, COALESCE(b.guest_name, u.name) AS customer_name, b.created_at
+               FROM bookings b JOIN users u ON u.id=b.customer_id
+               WHERE b.status!='cancelled' AND b.total_paise >= ?
+               ORDER BY b.total_paise DESC LIMIT 5""",
+            (hv_threshold,),
+        ).fetchall():
+            anomaly_flags.append({
+                "severity": "info",
+                "title": f"High-Value Booking {hb['reference']}",
+                "detail": f"{hb['customer_name']} — ₹{hb['total_paise']/100:,.0f} (>= threshold)",
+                "link_url": f"/dashboard?view=booking_detail&id={hb['id']}",
+            })
+        for neg_ag in g.db.execute(
+            """SELECT a.id, a.code, u.name,
+                      COALESCE((SELECT SUM(wt.amount_paise) FROM wallet_transactions wt WHERE wt.agent_id=a.id), 0) AS bal
+               FROM agents a JOIN users u ON u.id=a.user_id
+               GROUP BY a.id HAVING bal < 0 LIMIT 5"""
+        ).fetchall():
+            anomaly_flags.append({
+                "severity": "danger",
+                "title": f"Negative Partner Wallet ({neg_ag['code']})",
+                "detail": f"{neg_ag['name']} balance is ₹{neg_ag['bal']/100:,.2f} (clawback shortfall)",
+                "link_url": f"/dashboard?view=agent_detail&id={neg_ag['id']}",
+            })
+        for rep_c in g.db.execute(
+            """SELECT u.id, u.name, u.email, COUNT(b.id) AS cancel_cnt
+               FROM bookings b JOIN users u ON u.id=b.customer_id
+               WHERE b.status='cancelled'
+               GROUP BY u.id HAVING cancel_cnt >= 2 ORDER BY cancel_cnt DESC LIMIT 5"""
+        ).fetchall():
+            anomaly_flags.append({
+                "severity": "warning",
+                "title": f"Repeat Cancellations ({rep_c['name']})",
+                "detail": f"{rep_c['cancel_cnt']} cancelled bookings on record",
+                "link_url": f"/dashboard?view=customer_detail&id={rep_c['id']}",
+            })
+        for fp in g.db.execute(
+            """SELECT pt.tx_ref, pt.amount_paise, b.id AS booking_id, b.reference
+               FROM payment_transactions pt JOIN bookings b ON b.id=pt.booking_id
+               WHERE pt.status='failed' ORDER BY pt.id DESC LIMIT 5"""
+        ).fetchall():
+            anomaly_flags.append({
+                "severity": "warning",
+                "title": f"Failed Payment ({fp['reference']})",
+                "detail": f"Ref {fp['tx_ref']} — ₹{fp['amount_paise']/100:,.0f}",
+                "link_url": f"/dashboard?view=booking_detail&id={fp['booking_id']}",
+            })
+
+    # In-app notifications & active announcements across roles
+    notif_scopes = ("'admin','all'" if role == "admin" else f"'{role}','all'")
+    recent_notifications = g.db.execute(
+        f"""SELECT * FROM notifications
+            WHERE user_id = ? OR (user_id IS NULL AND role_scope IN ({notif_scopes}))
+            ORDER BY is_read ASC, id DESC LIMIT 12""",
+        (g.user["id"],),
+    ).fetchall()
+    unread_notifications_count = g.db.execute(
+        f"""SELECT COUNT(*) FROM notifications
+            WHERE is_read = 0 AND (user_id = ? OR (user_id IS NULL AND role_scope IN ({notif_scopes})))""",
+        (g.user["id"],),
+    ).fetchone()[0]
+    active_announcements = g.db.execute(
+        "SELECT * FROM announcements WHERE is_active=1 AND audience IN ('all', ?) ORDER BY id DESC LIMIT 3",
+        (role,),
+    ).fetchall()
+
+    bookable_departures_by_pkg: dict[int, list[dict[str, Any]]] = {}
+    for dep_item in _get_bookable_departures(g.db):
+        bookable_departures_by_pkg.setdefault(int(dep_item["package_id"]), []).append(dep_item)
 
     return render_template(
         "dashboard.html", view=view, period=period, period_label=period_label,
@@ -3208,6 +4528,9 @@ def dashboard() -> Any:
         packages=packages, all_packages=all_packages, bookings=bookings, stats=stats,
         bookings_total_count=bookings_total_count, bookings_page=page, bookings_total_pages=bookings_total_pages,
         bq=bq, b_pkg=b_pkg, b_dep=b_dep, b_status=b_status, b_pay=b_pay,
+        cutoff_90d_date=cutoff_90d_date, show_archived_90d=show_archived_90d, archived_90d_count=archived_90d_count,
+        last_invoice_ref=last_invoice_ref,
+        commission_dashboard=commission_dashboard,
         my_agent=my_agent, agents=agents, rules=rules, withdrawals=withdrawals,
         transactions=transactions, balance=balance, reserved=reserved,
         available_balance=max(0, balance - reserved), team=team, logs=logs,
@@ -3225,21 +4548,35 @@ def dashboard() -> Any:
         downline_recruits=downline_recruits, ledger_earnings=ledger_earnings,
         total_direct_commissions=total_direct_commissions, total_overrides=total_overrides,
         total_withdrawn=total_withdrawn, retention_summary=retention_summary,
-        departures=departures, global_commission_rule=global_commission_rule,
+        departures=departures, bookable_departures_by_pkg=bookable_departures_by_pkg,
+        global_commission_rule=global_commission_rule,
         package_commission_rules=package_commission_rules,
         admin_users=admin_users, roles_permissions_list=roles_permissions_list,
         booking_detail=booking_detail, booking_ledger_lines=booking_ledger_lines,
         booking_refunds=booking_refunds, booking_emails=booking_emails, booking_audit_trail=booking_audit_trail,
+        booking_passengers=booking_passengers, booking_payment_transactions=booking_payment_transactions,
         departure_manifest=departure_manifest, manifest_bookings=manifest_bookings,
+        manifest_passengers=manifest_passengers,
         agent_detail=agent_detail, agent_detail_downline=agent_detail_downline,
         agent_detail_bookings=agent_detail_bookings, agent_detail_commissions=agent_detail_commissions,
         agent_detail_wallet_tx=agent_detail_wallet_tx, agent_detail_withdrawals=agent_detail_withdrawals,
+        wallet_adjustments_list=wallet_adjustments_list,
         customers_list=customers_list, customers_total_count=customers_total_count,
         customers_total_pages=customers_total_pages, customers_page=page, cust_q=cust_q,
         customer_detail=customer_detail, customer_bookings=customer_bookings,
         customer_refunds=customer_refunds, customer_inquiries=customer_inquiries,
         finance_summary=finance_summary, finance_entries=finance_entries, refunds_list=refunds_list,
+        operating_expenses_list=operating_expenses_list,
         finance_periodic_summaries=finance_periodic_summaries,
+        crm_leads_list=crm_leads_list, crm_followups_list=crm_followups_list,
+        crm_quotations_list=crm_quotations_list, crm_staff=crm_staff, crm_summary=crm_summary,
+        suppliers_list=suppliers_list, supplier_agreements_list=supplier_agreements_list,
+        supplier_payments_list=supplier_payments_list, supplier_summary=supplier_summary,
+        marketing_banners_list=marketing_banners_list, coupons_list=coupons_list,
+        announcements_list=announcements_list,
+        analytics_forecast=analytics_forecast, anomaly_flags=anomaly_flags,
+        recent_notifications=recent_notifications, unread_notifications_count=unread_notifications_count,
+        active_announcements=active_announcements,
         report_key=report_key, report_q=report_q, report_sort=report_sort, report_dataset=report_dataset,
         report_rows_page=report_rows_page, report_page=report_page, report_total_pages=report_total_pages,
         report_per_page=report_per_page,
@@ -3312,6 +4649,20 @@ def export_all_data() -> Response:
         ("reviews", "SELECT * FROM reviews ORDER BY id"),
         ("contact_inquiries", "SELECT * FROM contact_inquiries ORDER BY id"),
         ("audit_logs", "SELECT * FROM audit_logs ORDER BY id"),
+        ("booking_passengers", "SELECT * FROM booking_passengers ORDER BY id"),
+        ("payment_transactions", "SELECT * FROM payment_transactions ORDER BY id"),
+        ("wallet_adjustments", "SELECT * FROM wallet_adjustments ORDER BY id"),
+        ("suppliers", "SELECT * FROM suppliers ORDER BY id"),
+        ("supplier_agreements", "SELECT * FROM supplier_agreements ORDER BY id"),
+        ("supplier_payments", "SELECT * FROM supplier_payments ORDER BY id"),
+        ("crm_leads", "SELECT * FROM crm_leads ORDER BY id"),
+        ("crm_followups", "SELECT * FROM crm_followups ORDER BY id"),
+        ("crm_quotations", "SELECT * FROM crm_quotations ORDER BY id"),
+        ("marketing_banners", "SELECT * FROM marketing_banners ORDER BY id"),
+        ("coupons", "SELECT * FROM coupons ORDER BY id"),
+        ("announcements", "SELECT * FROM announcements ORDER BY id"),
+        ("notifications", "SELECT * FROM notifications ORDER BY id"),
+        ("operating_expenses", "SELECT * FROM operating_expenses ORDER BY id"),
     ]
     for name, sql in tables:
         export_payload["tables"][name] = [dict(r) for r in g.db.execute(sql).fetchall()]
@@ -3349,6 +4700,7 @@ def resolve_inquiry(inquiry_id: int) -> Any:
 def create_booking() -> Any:
     return_to = safe_local_next(request.form.get("return_to")) or url_for("dashboard", view="bookings")
     package_id = request.form.get("package_id", type=int)
+    departure_id_input = request.form.get("departure_id", type=int)
     travel_date = request.form.get("travel_date", "").strip()
     return_date = request.form.get("return_date", "").strip()
     travellers = request.form.get("travellers", type=int)
@@ -3361,26 +4713,19 @@ def create_booking() -> Any:
     guest_email = request.form.get("guest_email", "").strip().lower()
     guest_phone = request.form.get("guest_phone", "").strip()
     transport_mode = request.form.get("transport_mode", "Private AC Sedan / SUV").strip()
+    coupon_code_input = request.form.get("coupon_code", "").strip().upper()[:40]
     idempotency_key = request.form.get("idempotency_key", "").strip()[:80] or None
 
-    if not package_id or not travellers or not 1 <= travellers <= 20 or not travel_date:
-        flash("Choose a date and enter between 1 and 20 travellers.", "error")
+    if not package_id or not travellers or not 1 <= travellers <= 20 or (not travel_date and not departure_id_input):
+        flash("Choose an Admin-published departure date and enter between 1 and 20 travellers.", "error")
         return redirect(return_to)
-    try:
-        trip_date = date.fromisoformat(travel_date)
-        if trip_date < date.today():
-            raise ValueError
-    except ValueError:
-        flash("Choose a valid date in the future.", "error")
-        return redirect(return_to)
-    if return_date:
+    if travel_date:
         try:
-            ret_date_obj = date.fromisoformat(return_date)
-            if ret_date_obj < trip_date:
-                flash("Return date must be on or after the departure date.", "error")
-                return redirect(return_to)
+            trip_date = date.fromisoformat(travel_date)
+            if trip_date < date.today():
+                raise ValueError
         except ValueError:
-            flash("Enter a valid return date.", "error")
+            flash("Choose a valid upcoming departure date.", "error")
             return redirect(return_to)
     if guest_email:
         local, sep, dom = guest_email.partition("@")
@@ -3416,7 +4761,10 @@ def create_booking() -> Any:
                     raise ValueError("Your partner account is not active.")
                 client_email = guest_email or f"client-{secrets.token_hex(4)}@traveleasy.local"
                 client_name = (guest_name or "Client Traveller")[:80]
-                client_user = g.db.execute("SELECT id, role FROM users WHERE email=?", (client_email,)).fetchone()
+                client_user = g.db.execute(
+                    "SELECT id, role FROM users WHERE LOWER(email)=LOWER(?) AND role='customer'",
+                    (client_email,),
+                ).fetchone()
                 if not client_user:
                     cur = g.db.execute(
                         "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'customer')",
@@ -3424,8 +4772,6 @@ def create_booking() -> Any:
                     )
                     customer_id = cur.lastrowid
                 else:
-                    if client_user["role"] != "customer":
-                        raise ValueError("That email belongs to a staff or partner account and cannot be assigned as a client traveller.")
                     customer_id = client_user["id"]
                 guest_name = client_name
                 guest_email = client_email
@@ -3438,6 +4784,37 @@ def create_booking() -> Any:
                     if agent is None or agent["status"] != "active":
                         raise ValueError("That partner referral code wasn’t found or is not currently active.")
 
+            # Single Source of Truth: validate against Admin-configured package_departures ONLY
+            if departure_id_input:
+                departure = g.db.execute(
+                    "SELECT * FROM package_departures WHERE id=? AND package_id=?",
+                    (departure_id_input, package_id),
+                ).fetchone()
+                if not departure:
+                    raise ValueError("Selected departure slot does not belong to this package.")
+                if travel_date and travel_date != departure["departure_date"]:
+                    raise ValueError("Selected travel date does not match the chosen departure slot.")
+                travel_date = departure["departure_date"]
+            else:
+                departure = g.db.execute(
+                    "SELECT * FROM package_departures WHERE package_id=? AND departure_date=?",
+                    (package_id, travel_date),
+                ).fetchone()
+                if not departure:
+                    raise ValueError(
+                        f"Departure date {travel_date} is not published by Admin for this tour package. Please choose an available scheduled departure."
+                    )
+
+            if date.fromisoformat(departure["departure_date"]) < date.today():
+                raise ValueError(f"Departure date {departure['departure_date']} has already passed.")
+            if departure["status"] != "open":
+                raise ValueError(f"Departure on {departure['departure_date']} is currently {departure['status']} and unavailable.")
+            avail_dep = departure["capacity"] - (departure["confirmed_seats"] + departure["pending_seats"])
+            if avail_dep < travellers:
+                raise ValueError(f"Only {max(0, avail_dep)} seat(s) left for departure {departure['departure_date']}.")
+
+            return_date = departure["return_date"] or compute_return_date(departure["departure_date"], package["duration"])
+
             recent_dup = g.db.execute(
                 """SELECT reference FROM bookings
                    WHERE customer_id=? AND package_id=? AND travel_date=? AND travellers=? AND status!='cancelled'
@@ -3447,28 +4824,6 @@ def create_booking() -> Any:
             ).fetchone()
             if recent_dup:
                 raise ValueError(f"Booking {recent_dup['reference']} was just created. Check your Bookings tab before trying again.")
-
-            # Enforce per-date departure capacity cleanly
-            departure = g.db.execute(
-                "SELECT * FROM package_departures WHERE package_id=? AND departure_date=?",
-                (package_id, travel_date),
-            ).fetchone()
-            if not departure:
-                g.db.execute(
-                    """INSERT INTO package_departures(package_id, departure_date, return_date, capacity, status)
-                       VALUES (?, ?, ?, ?, 'open')""",
-                    (package_id, travel_date, return_date, package["capacity"]),
-                )
-                departure = g.db.execute(
-                    "SELECT * FROM package_departures WHERE package_id=? AND departure_date=?",
-                    (package_id, travel_date),
-                ).fetchone()
-
-            if departure["status"] != "open":
-                raise ValueError(f"Departures on {travel_date} are currently {departure['status']}.")
-            avail_dep = departure["capacity"] - (departure["confirmed_seats"] + departure["pending_seats"])
-            if avail_dep < travellers:
-                raise ValueError(f"Only {max(0, avail_dep)} seat(s) left for departure {travel_date}.")
 
             reference = f"TE-{secrets.token_hex(4).upper()}"
             transport_delta = 0
@@ -3494,29 +4849,39 @@ def create_booking() -> Any:
             else:
                 transport_mode = "Private AC Sedan / SUV"
 
-            total_amount = max(50000, (package["price_paise"] + transport_delta) * travellers)
+            subtotal_amount = max(50000, (package["price_paise"] + transport_delta) * travellers)
+            coupon_row, discount_paise, coupon_err = _validate_and_compute_coupon(g.db, coupon_code_input, subtotal_amount)
+            if coupon_err:
+                raise ValueError(coupon_err)
+            applied_coupon = coupon_row["code"] if coupon_row else None
+            total_amount = max(50000, subtotal_amount - discount_paise)
+            invoice_number = f"INV-{reference}"
 
             # Determine payment status, reference, and hold expiration
             if payment_method_input == "upi":
                 method_name = f"UPI ({upi_id or 'GPay/PhonePe'})"
                 payment_ref = f"PAY-UPI-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
+                payment_status = "paid"
                 hold_expires_sql = None
             elif payment_method_input == "card":
                 last4 = card_number[-4:] if len(card_number) >= 4 else "8921"
                 method_name = f"Card (ending in {last4})"
                 payment_ref = f"PAY-CRD-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
+                payment_status = "paid"
                 hold_expires_sql = None
             elif payment_method_input == "netbanking":
                 method_name = f"Net Banking ({bank_name or 'HDFC Bank'})"
                 payment_ref = f"PAY-NB-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
+                payment_status = "paid"
                 hold_expires_sql = None
             else:
                 method_name = "Pay on Desk / Pending"
                 payment_ref = None
                 status = "pending"
+                payment_status = "pending"
                 hold_expires_sql = (datetime.utcnow() + timedelta(hours=SEAT_HOLD_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
 
             seat_col = "confirmed_seats" if status == "confirmed" else "pending_seats"
@@ -3536,15 +4901,67 @@ def create_booking() -> Any:
 
             cursor = g.db.execute(
                 """INSERT INTO bookings(reference,customer_id,agent_id,package_id,travel_date,return_date,
-                   travellers,total_paise,status,payment_method,payment_ref,guest_name,guest_email,guest_phone,
-                   transport_mode,departure_id,hold_expires_at,idempotency_key)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   travellers,total_paise,status,payment_status,invoice_number,payment_method,payment_ref,
+                   guest_name,guest_email,guest_phone,transport_mode,departure_id,hold_expires_at,
+                   idempotency_key,coupon_code,discount_paise)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (reference, customer_id, agent["id"] if agent else None, package_id,
-                 travel_date, return_date, travellers, total_amount, status, method_name, payment_ref,
-                 guest_name, guest_email, guest_phone, transport_mode, departure["id"],
-                 hold_expires_sql, idempotency_key),
+                 travel_date, return_date, travellers, total_amount, status, payment_status, invoice_number,
+                 method_name, payment_ref, guest_name, guest_email, guest_phone, transport_mode,
+                 departure["id"], hold_expires_sql, idempotency_key, applied_coupon, discount_paise),
             )
             booking_id = cursor.lastrowid
+            if coupon_row:
+                g.db.execute("UPDATE coupons SET used_count = used_count + 1 WHERE id=?", (coupon_row["id"],))
+
+            # Persist structured passenger manifest rows (lead + any additional submitted passengers)
+            lead_age = request.form.get("lead_age", type=int)
+            lead_gender = request.form.get("lead_gender", "").strip()[:20] or None
+            lead_id_type = request.form.get("lead_id_type", "").strip()[:40] or None
+            lead_id_number = request.form.get("lead_id_number", "").strip()[:60] or None
+            g.db.execute(
+                """INSERT INTO booking_passengers(booking_id, full_name, age, gender, id_type, id_number)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (booking_id, guest_name, lead_age, lead_gender, lead_id_type, lead_id_number),
+            )
+            extra_names = request.form.getlist("pax_name[]")
+            extra_ages = request.form.getlist("pax_age[]")
+            extra_genders = request.form.getlist("pax_gender[]")
+            extra_id_types = request.form.getlist("pax_id_type[]")
+            extra_id_numbers = request.form.getlist("pax_id_number[]")
+            for idx, pname in enumerate(extra_names[:19]):
+                clean_pname = pname.strip()[:80]
+                if not clean_pname:
+                    continue
+                p_age_raw = extra_ages[idx].strip() if idx < len(extra_ages) else ""
+                p_age = int(p_age_raw) if p_age_raw.isdigit() else None
+                p_gen = extra_genders[idx].strip()[:20] if idx < len(extra_genders) else ""
+                p_idt = extra_id_types[idx].strip()[:40] if idx < len(extra_id_types) else ""
+                p_idn = extra_id_numbers[idx].strip()[:60] if idx < len(extra_id_numbers) else ""
+                g.db.execute(
+                    """INSERT INTO booking_passengers(booking_id, full_name, age, gender, id_type, id_number)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (booking_id, clean_pname, p_age, p_gen or None, p_idt or None, p_idn or None),
+                )
+
+            # Record payment_transaction trace
+            tx_status = "captured" if status == "confirmed" else "pending"
+            tx_ref = payment_ref or f"HOLD-{reference}"
+            gw_fee = (total_amount * 200) // 10000 if status == "confirmed" else 0
+            g.db.execute(
+                """INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status)
+                   VALUES (?, ?, 'TravelEasyPay', ?, ?, ?, ?)""",
+                (booking_id, tx_ref, method_name, total_amount, gw_fee, tx_status),
+            )
+            create_notification(
+                g.db,
+                f"Booking {reference} {'Confirmed' if status == 'confirmed' else 'Reserved'}",
+                f"{guest_name} booked {package['title']} ({travellers} pax) for ₹{total_amount / 100:,.0f}.",
+                user_id=customer_id,
+                role_scope="admin",
+                link_url=f"/dashboard?view=booking_detail&id={booking_id}",
+                kind="success" if status == "confirmed" else "info",
+            )
 
             booking_record = {
                 "id": booking_id,
@@ -3564,16 +4981,21 @@ def create_booking() -> Any:
                 "guest_phone": guest_phone,
                 "transport_mode": transport_mode,
                 "agent_id": agent["id"] if agent else None,
+                "invoice_number": invoice_number,
+                "coupon_code": applied_coupon,
+                "discount_paise": discount_paise,
             }
             send_booking_email(booking_record, "booking_confirmed" if status == "confirmed" else "booking_reserved")
 
             if status == "confirmed":
                 process_booking_ledger(g.db, booking_id)
-                audit(f"Booking {reference} confirmed with payment ({method_name})", "booking", reference, None, {"status": "confirmed", "travellers": travellers, "departure_date": travel_date})
-                flash(f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed. Confirmation email & travel voucher sent to {guest_email}.", "success")
+                session["last_invoice_ref"] = reference
+                audit(f"Booking {reference} confirmed with payment ({method_name})", "booking", reference, None, {"status": "confirmed", "travellers": travellers, "departure_date": travel_date, "coupon": applied_coupon})
+                flash(f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed. Confirmation email with official PDF invoice sent to {guest_email}.", "success")
             else:
-                audit(f"Booking {reference} reserved (Pay Later)", "booking", reference, None, {"status": "pending", "travellers": travellers, "hold_expires_at": hold_expires_sql})
-                flash(f"Trip reserved! Booking {reference} holds {travellers} seat(s) for {SEAT_HOLD_HOURS}h awaiting payment. E-ticket summary sent to {guest_email}.", "success")
+                session["last_invoice_ref"] = reference
+                audit(f"Booking {reference} reserved (Pay Later)", "booking", reference, None, {"status": "pending", "travellers": travellers, "hold_expires_at": hold_expires_sql, "coupon": applied_coupon})
+                flash(f"Trip reserved! Booking {reference} holds {travellers} seat(s) for 3 days ({SEAT_HOLD_HOURS}h) awaiting payment. Provisional invoice & e-ticket sent to {guest_email}.", "success")
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="bookings"))
@@ -3603,7 +5025,7 @@ def pay_booking(booking_id: int) -> Any:
             pay_method = request.form.get("pay_method", "UPI (Instant)").strip()[:60] or "UPI (Instant)"
             txn_ref = f"PAY-ONLINE-{secrets.token_hex(4).upper()}"
             upd = g.db.execute(
-                "UPDATE bookings SET status='confirmed', payment_method=?, payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
+                "UPDATE bookings SET status='confirmed', payment_status='paid', payment_method=?, payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
                 (pay_method, txn_ref, booking_id)
             )
             if upd.rowcount != 1:
@@ -3616,6 +5038,21 @@ def pay_booking(booking_id: int) -> Any:
                        WHERE id=?""",
                     (booking["travellers"], booking["travellers"], booking["departure_id"]),
                 )
+            gw_fee = (booking["total_paise"] * 200) // 10000
+            g.db.execute(
+                """INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status)
+                   VALUES (?, ?, 'TravelEasyPay', ?, ?, ?, 'captured')""",
+                (booking_id, txn_ref, pay_method, booking["total_paise"], gw_fee),
+            )
+            create_notification(
+                g.db,
+                f"Payment received for {booking['reference']}",
+                f"Payment of ₹{booking['total_paise'] / 100:,.0f} via {pay_method} confirmed.",
+                user_id=booking["customer_id"],
+                role_scope="admin",
+                link_url=f"/dashboard?view=booking_detail&id={booking_id}",
+                kind="success",
+            )
             process_booking_ledger(g.db, booking_id)
             audit(
                 f"Payment recorded via {pay_method} (Ref: {txn_ref})",
@@ -3630,26 +5067,32 @@ def pay_booking(booking_id: int) -> Any:
             ).fetchone()
             if paid_b:
                 send_booking_email(dict(paid_b), "booking_confirmed")
-            flash(f"Payment verified via {pay_method}! Booking {booking['reference']} is now confirmed. Travel voucher sent via email.", "success")
+            session["last_invoice_ref"] = booking["reference"]
+            flash(f"Payment verified via {pay_method}! Booking {booking['reference']} is now confirmed. Official PDF invoice sent via email.", "success")
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="bookings"))
 
 
+@app.post("/bookings/<int:booking_id>/cancel")
 @app.post("/bookings/<int:booking_id>/status")
 @login_required
 def update_booking(booking_id: int) -> Any:
-    status = request.form.get("status", "")
+    status = request.form.get("status", "cancelled" if request.path.endswith("/cancel") else "")
     if status not in ("completed", "cancelled"):
         abort(400)
     cancel_reason = request.form.get("cancel_reason", "").strip()[:300]
 
     try:
+        refund_info: dict[str, Any] | None = None
         with immediate_tx(g.db):
             booking = g.db.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
             if booking is None:
                 abort(404)
-            if g.user["role"] == "agent":
+            if g.user["role"] == "customer":
+                if booking["customer_id"] != g.user["id"] or status != "cancelled":
+                    abort(403)
+            elif g.user["role"] == "agent":
                 my_agent = get_my_agent()
                 if not my_agent or booking["agent_id"] != my_agent["id"]:
                     abort(403)
@@ -3679,23 +5122,41 @@ def update_booking(booking_id: int) -> Any:
                 ).fetchone()
                 if comp_b:
                     send_booking_email(dict(comp_b), "trip_completed")
-                audit(f"Booking marked completed", "booking", booking["reference"], {"status": prev_status}, {"status": "completed"})
+                audit("Booking marked completed", "booking", booking["reference"], {"status": prev_status}, {"status": "completed"})
             else:
                 if prev_status not in ("pending", "confirmed"):
                     raise ValueError("This booking can no longer be cancelled.")
-                reason_text = cancel_reason or ("Cancelled by Partner Agent" if g.user["role"] == "agent" else "Cancelled by Admin")
-                if prev_status == "confirmed":
-                    ok, rev_msg = reverse_booking_ledger(
-                        g.db,
-                        booking_id,
-                        actor_id=g.user["id"],
-                        check_agent_balance=(g.user["role"] != "admin"),
-                    )
-                    if not ok:
-                        raise ValueError(rev_msg)
+                default_reason = {
+                    "customer": "Cancelled by Traveller (Self-Service)",
+                    "agent": "Cancelled by Partner Agent",
+                    "admin": "Cancelled by Admin",
+                }.get(g.user["role"], "Cancelled")
+                refund_info = calculate_refund_policy(booking)
+                reason_text = cancel_reason or default_reason
+
+                # Commission Clawback: unconditionally revoke and cancel agent/upline commissions on ANY booking cancellation
+                ok, rev_msg = reverse_booking_ledger(
+                    g.db,
+                    booking_id,
+                    actor_id=g.user["id"],
+                    check_agent_balance=False,
+                )
+                if not ok:
+                    raise ValueError(rev_msg)
+
+                new_pay_status = "refund_pending" if (prev_status == "confirmed" and refund_info["refund_paise"] > 0) else "cancelled"
                 g.db.execute(
-                    "UPDATE bookings SET status='cancelled', cancel_reason=?, hold_expires_at=NULL WHERE id=?",
-                    (reason_text, booking_id),
+                    "UPDATE bookings SET status='cancelled', payment_status=?, cancelled_at=datetime('now'), cancel_reason=?, hold_expires_at=NULL WHERE id=?",
+                    (new_pay_status, reason_text, booking_id),
+                )
+                create_notification(
+                    g.db,
+                    f"Booking {booking['reference']} cancelled",
+                    f"{reason_text}. Seats released and commissions updated.",
+                    user_id=booking["customer_id"],
+                    role_scope="admin",
+                    link_url=f"/dashboard?view=booking_detail&id={booking_id}",
+                    kind="warning",
                 )
                 g.db.execute(
                     "UPDATE packages SET reserved=MAX(0,reserved-?) WHERE id=?",
@@ -3707,6 +5168,27 @@ def update_booking(booking_id: int) -> Any:
                         f"UPDATE package_departures SET {seat_col}=MAX(0, {seat_col}-?) WHERE id=?",
                         (booking["travellers"], booking["departure_id"]),
                     )
+
+                # Record calculated refund entry automatically if paid booking qualifies for > ₹0 refund
+                if prev_status == "confirmed" and refund_info["refund_paise"] > 0:
+                    existing_ref = g.db.execute(
+                        "SELECT 1 FROM refunds WHERE booking_id=? LIMIT 1", (booking_id,)
+                    ).fetchone()
+                    if not existing_ref:
+                        rf_code = f"RF-{secrets.token_hex(4).upper()}"
+                        g.db.execute(
+                            """INSERT INTO refunds(booking_id, amount_paise, refund_method, refund_ref, reason, status, processed_by)
+                               VALUES (?, ?, ?, ?, ?, 'pending', ?)""",
+                            (
+                                booking_id,
+                                refund_info["refund_paise"],
+                                booking["payment_method"] or "Original Payment Mode",
+                                rf_code,
+                                f"{refund_info['tier_label']} ({refund_info['refund_pct']}% refund): {reason_text}",
+                                g.user["id"],
+                            ),
+                        )
+
                 canc_b = g.db.execute(
                     """SELECT b.*, p.title, p.destination, p.duration
                        FROM bookings b JOIN packages p ON p.id=b.package_id WHERE b.id=?""", (booking_id,)
@@ -3714,16 +5196,26 @@ def update_booking(booking_id: int) -> Any:
                 if canc_b:
                     send_booking_email(dict(canc_b), "booking_cancelled")
                 audit(
-                    f"Booking marked cancelled ({reason_text})",
+                    f"Booking cancelled ({reason_text})",
                     "booking",
                     booking["reference"],
                     {"status": prev_status},
-                    {"status": "cancelled", "cancel_reason": reason_text},
+                    {
+                        "status": "cancelled",
+                        "cancel_reason": reason_text,
+                        "refund_pct": refund_info["refund_pct"],
+                        "refund_paise": refund_info["refund_paise"],
+                    },
                 )
         if status == "completed":
-            flash(f"Booking {booking['reference']} marked completed. Eligible commissions credited and Journey Completion Certificate & soft-copy report emailed to traveller.", "success")
+            flash(f"Booking {booking['reference']} marked completed. Eligible commissions credited and Journey Completion Certificate & PDF invoice emailed to traveller.", "success")
         else:
-            flash(f"Booking {booking['reference']} has been cancelled, {booking['travellers']} seat(s) released, and settled ledger/wallet entries reversed.", "success")
+            ref_msg = (
+                f" Eligible refund: ₹{refund_info['refund_paise'] / 100:,.0f} ({refund_info['refund_pct']}%)."
+                if refund_info and refund_info["is_paid"]
+                else " No payment was charged."
+            )
+            flash(f"Booking {booking['reference']} has been cancelled, {booking['travellers']} seat(s) released, and any agent commissions automatically revoked.{ref_msg}", "success")
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="bookings"))
@@ -3745,6 +5237,7 @@ def create_package() -> Any:
     image_file = request.form.get("image_file", "").strip() or "place-tajmahal.jpg"
     official_url = request.form.get("official_url", "").strip()
     activities = request.form.get("activities", "").strip()
+    departure_dates_raw = request.form.get("departure_dates", "").strip()
     capacity = request.form.get("capacity", type=int)
     try:
         price = money_to_paise(request.form.get("price", ""))
@@ -3754,25 +5247,43 @@ def create_package() -> Any:
             parsed = urlsplit(official_url)
             if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
                 raise ValueError("Official Tourism URL must begin with http:// or https://.")
-        with g.db:
+        parsed_dep_isos: list[str] = []
+        if departure_dates_raw:
+            for part in departure_dates_raw.split(","):
+                d_str = part.strip()
+                if not d_str:
+                    continue
+                d_obj = date.fromisoformat(d_str)
+                if d_obj < date.today():
+                    raise ValueError(f"Departure date {d_str} cannot be in the past.")
+                if d_str not in parsed_dep_isos:
+                    parsed_dep_isos.append(d_str)
+        with immediate_tx(g.db):
             cursor = g.db.execute(
                 """INSERT INTO packages(title,destination,category,description,duration,price_paise,capacity,image_file,official_url,activities)
                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (title, destination, category[:40], description, duration, price, capacity, image_file, official_url, activities),
             )
+            pkg_id = cursor.lastrowid
             g.db.execute(
                 """INSERT INTO package_details
                    (package_id,stay_type,meal_plan,transport,inclusions,itinerary)
                    VALUES(?,?,?,?,?,?)""",
-                (cursor.lastrowid, stay_type or "Comfortable locally operated accommodation",
+                (pkg_id, stay_type or "Comfortable locally operated accommodation",
                  meal_plan or "Meals confirmed with your travel desk",
                  transport or "Transport details confirmed before booking",
                  inclusions or "Trip support from the travel desk",
                  itinerary or "A day-by-day itinerary will be arranged with your travel desk."),
             )
-            sync_package_departures(g.db)
-            audit("Travel package created", "package", cursor.lastrowid, None, {"title": title, "destination": destination, "capacity": capacity})
-        flash(f"'{title}' has been added to the collection.", "success")
+            for dep_iso in parsed_dep_isos:
+                g.db.execute(
+                    """INSERT OR IGNORE INTO package_departures(package_id, departure_date, return_date, capacity, status)
+                       VALUES (?, ?, ?, ?, 'open')""",
+                    (pkg_id, dep_iso, compute_return_date(dep_iso, duration), capacity),
+                )
+            _sync_package_upcoming_dates_summary(g.db, pkg_id)
+            audit("Travel package created", "package", pkg_id, None, {"title": title, "destination": destination, "capacity": capacity, "departures": parsed_dep_isos})
+        flash(f"'{title}' has been added with {len(parsed_dep_isos)} departure date(s).", "success")
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="packages"))
@@ -3789,6 +5300,38 @@ def toggle_package_status(package_id: int) -> Any:
         g.db.execute("UPDATE packages SET status=? WHERE id=?", (new_status, package_id))
         audit(f"Package status toggled to {new_status}", "package", package_id, pkg["status"], new_status)
         flash(f"Package '{pkg['title']}' is now {new_status}.", "success")
+    return redirect(safe_local_next(request.form.get("return_to")) or url_for("dashboard", view="packages"))
+
+
+@app.post("/packages/<int:package_id>/delete")
+@permission_required("packages")
+def delete_package(package_id: int) -> Any:
+    """Permanently delete a tour package if no bookings reference it in the financial ledger."""
+    try:
+        with immediate_tx(g.db):
+            pkg = g.db.execute(
+                "SELECT id, title, destination, status FROM packages WHERE id=?", (package_id,)
+            ).fetchone()
+            if not pkg:
+                abort(404)
+            bkg_count = g.db.execute(
+                "SELECT COUNT(*) FROM bookings WHERE package_id=?", (package_id,)
+            ).fetchone()[0]
+            if bkg_count > 0:
+                raise ValueError(
+                    f"Cannot delete '{pkg['title']}' because {bkg_count} booking(s) reference it in the ledger. Use Archive instead to hide it from travelers."
+                )
+            g.db.execute("DELETE FROM packages WHERE id=?", (package_id,))
+            audit(
+                "Tour package deleted permanently",
+                "package",
+                package_id,
+                {"title": pkg["title"], "destination": pkg["destination"]},
+                None,
+            )
+        flash(f"Tour plan '{pkg['title']}' has been permanently deleted.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
     return redirect(safe_local_next(request.form.get("return_to")) or url_for("dashboard", view="packages"))
 
 
@@ -4023,10 +5566,21 @@ def review_withdrawal(withdrawal_id: int) -> Any:
                        payout_reference=COALESCE(NULLIF(?, ''), payout_reference),
                        settlement_notes=COALESCE(NULLIF(?, ''), settlement_notes),
                        proof_filename=COALESCE(?, proof_filename),
+                       proof_file=COALESCE(?, proof_file),
                        settlement_statement_ref=COALESCE(?, settlement_statement_ref)
                    WHERE id=?""",
-                (new_status, g.user["id"], custom_utr, notes, uploaded_proof_name, stmt_ref, withdrawal_id),
+                (new_status, g.user["id"], custom_utr, notes, uploaded_proof_name, uploaded_proof_name, stmt_ref, withdrawal_id),
             )
+            ag_uid = g.db.execute("SELECT user_id FROM agents WHERE id=?", (withdrawal["agent_id"],)).fetchone()
+            if ag_uid:
+                create_notification(
+                    g.db,
+                    f"Withdrawal #{withdrawal_id} {new_status}",
+                    f"Payout request for ₹{withdrawal['amount_paise'] / 100:,.0f} was marked {new_status}.",
+                    user_id=ag_uid["user_id"],
+                    link_url="/dashboard?view=wallet",
+                    kind="success" if new_status == "completed" else "info",
+                )
             audit(
                 f"Withdrawal {new_status}",
                 "withdrawal",
@@ -4134,10 +5688,23 @@ def adjust_agent_wallet() -> Any:
             if direction == "debit" and (prev_bal - reserved) < amount:
                 raise ValueError("Debit exceeds available (unreserved) partner wallet balance.")
             ref = f"ADJ-{secrets.token_hex(4).upper()}"
-            g.db.execute(
+            wt_cur = g.db.execute(
                 """INSERT INTO wallet_transactions(agent_id, amount_paise, kind, reference, notes, created_by)
                    VALUES (?, ?, 'adjustment', ?, ?, ?)""",
                 (agent_id, signed_amount, ref, notes, g.user["id"]),
+            )
+            g.db.execute(
+                """INSERT INTO wallet_adjustments(agent_id, wallet_tx_id, direction, amount_paise, reason, status, approved_by)
+                   VALUES (?, ?, ?, ?, ?, 'approved', ?)""",
+                (agent_id, wt_cur.lastrowid, direction, amount, notes, g.user["id"]),
+            )
+            create_notification(
+                g.db,
+                f"Wallet {direction.title()} Applied ({ref})",
+                f"₹{amount / 100:,.2f} {direction}ed by Finance Admin: {notes}",
+                user_id=agent["user_id"],
+                link_url="/dashboard?view=wallet",
+                kind="info",
             )
             new_bal = wallet_balance_db(g.db, agent_id)
             audit(
@@ -4153,10 +5720,33 @@ def adjust_agent_wallet() -> Any:
     return redirect(url_for("dashboard", view="wallet"))
 
 
+@app.get("/api/packages/<int:package_id>/departures")
+@login_required
+def api_package_departures(package_id: int) -> Any:
+    """Return Admin-configured open future departures for a tour package."""
+    pkg = g.db.execute(
+        "SELECT id, title, destination, duration, price_paise, status FROM packages WHERE id=?",
+        (package_id,),
+    ).fetchone()
+    if not pkg:
+        return jsonify({"error": "Package not found"}), 404
+    deps = _get_bookable_departures(g.db, package_id=package_id, include_unavailable=False) if pkg["status"] == "active" else []
+    return jsonify({
+        "package_id": pkg["id"],
+        "title": pkg["title"],
+        "destination": pkg["destination"],
+        "duration": pkg["duration"],
+        "price_paise": pkg["price_paise"],
+        "status": pkg["status"],
+        "departures": deps,
+    })
+
+
 @app.post("/admin/departures")
 @permission_required("departures")
 def manage_departure() -> Any:
     """Create or update a calendar departure inventory slot and seat capacity."""
+    departure_id = request.form.get("departure_id", type=int)
     package_id = request.form.get("package_id", type=int)
     departure_date = request.form.get("departure_date", "").strip()
     return_date = request.form.get("return_date", "").strip()
@@ -4180,24 +5770,39 @@ def manage_departure() -> Any:
             return_date = compute_return_date(departure_date, pkg["duration"])
 
         with immediate_tx(g.db):
-            existing = g.db.execute(
-                "SELECT * FROM package_departures WHERE package_id=? AND departure_date=?",
-                (package_id, departure_date),
-            ).fetchone()
+            existing = None
+            if departure_id:
+                existing = g.db.execute(
+                    "SELECT * FROM package_departures WHERE id=? AND package_id=?",
+                    (departure_id, package_id),
+                ).fetchone()
+            if not existing:
+                existing = g.db.execute(
+                    "SELECT * FROM package_departures WHERE package_id=? AND departure_date=?",
+                    (package_id, departure_date),
+                ).fetchone()
             if existing:
                 used = existing["confirmed_seats"] + existing["pending_seats"]
                 if capacity < used:
                     raise ValueError(f"Capacity cannot be less than {used} already reserved/confirmed seats.")
+                if departure_date != existing["departure_date"]:
+                    if used > 0 or g.db.execute("SELECT 1 FROM bookings WHERE departure_id=? LIMIT 1", (existing["id"],)).fetchone():
+                        raise ValueError("Cannot move the calendar date of a departure that already has bookings.")
+                    if g.db.execute(
+                        "SELECT 1 FROM package_departures WHERE package_id=? AND departure_date=? AND id!=?",
+                        (package_id, departure_date, existing["id"]),
+                    ).fetchone():
+                        raise ValueError(f"A departure on {departure_date} already exists for {pkg['title']}.")
                 g.db.execute(
-                    "UPDATE package_departures SET return_date=?, capacity=?, status=? WHERE id=?",
-                    (return_date, capacity, status, existing["id"]),
+                    "UPDATE package_departures SET departure_date=?, return_date=?, capacity=?, status=? WHERE id=?",
+                    (departure_date, return_date, capacity, status, existing["id"]),
                 )
                 audit(
                     f"Departure {departure_date} updated for {pkg['title']}",
                     "package_departure",
                     existing["id"],
-                    {"capacity": existing["capacity"], "status": existing["status"]},
-                    {"capacity": capacity, "status": status},
+                    {"departure_date": existing["departure_date"], "capacity": existing["capacity"], "status": existing["status"]},
+                    {"departure_date": departure_date, "capacity": capacity, "status": status},
                 )
             else:
                 cur = g.db.execute(
@@ -4212,7 +5817,44 @@ def manage_departure() -> Any:
                     None,
                     {"package_id": package_id, "departure_date": departure_date, "capacity": capacity, "status": status},
                 )
+            _sync_package_upcoming_dates_summary(g.db, package_id)
         flash(f"Departure schedule saved for {pkg['title']} on {departure_date} ({capacity} seats, {status}).", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="departures"))
+
+
+@app.post("/admin/departures/<int:departure_id>/delete")
+@permission_required("departures")
+def delete_departure(departure_id: int) -> Any:
+    """Delete an unused departure slot permanently and synchronize package dates."""
+    try:
+        with immediate_tx(g.db):
+            dep = g.db.execute(
+                """SELECT d.*, p.title FROM package_departures d
+                   JOIN packages p ON p.id=d.package_id WHERE d.id=?""",
+                (departure_id,),
+            ).fetchone()
+            if not dep:
+                abort(404)
+            bkg_cnt = g.db.execute(
+                "SELECT COUNT(*) FROM bookings WHERE departure_id=? OR (package_id=? AND travel_date=?)",
+                (departure_id, dep["package_id"], dep["departure_date"]),
+            ).fetchone()[0]
+            if bkg_cnt > 0 or (dep["confirmed_seats"] + dep["pending_seats"]) > 0:
+                raise ValueError(
+                    f"Cannot delete departure {dep['departure_date']} because {max(bkg_cnt, dep['confirmed_seats'] + dep['pending_seats'])} booking(s) reference it. Set status to Closed or Cancelled instead."
+                )
+            g.db.execute("DELETE FROM package_departures WHERE id=?", (departure_id,))
+            _sync_package_upcoming_dates_summary(g.db, dep["package_id"])
+            audit(
+                f"Departure {dep['departure_date']} deleted for {dep['title']}",
+                "package_departure",
+                departure_id,
+                {"departure_date": dep["departure_date"], "capacity": dep["capacity"]},
+                None,
+            )
+        flash(f"Removed departure {dep['departure_date']} from {dep['title']}.", "success")
     except ValueError as err:
         flash(str(err), "error")
     return redirect(url_for("dashboard", view="departures"))
@@ -4293,8 +5935,8 @@ def create_admin_user() -> Any:
         if admin_role not in ADMIN_ROLE_DEFINITIONS:
             raise ValueError("Choose a valid admin role.")
         with immediate_tx(g.db):
-            if g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
-                raise ValueError("A user with that email already exists.")
+            if g.db.execute("SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) AND role='admin'", (email,)).fetchone():
+                raise ValueError("An admin user with that email already exists.")
             cur = g.db.execute(
                 "INSERT INTO users(name, email, password_hash, role, admin_role, is_active) VALUES (?, ?, ?, 'admin', ?, 1)",
                 (name, email, generate_password_hash(password), admin_role),
@@ -4414,40 +6056,217 @@ def record_booking_refund(booking_id: int) -> Any:
                 {"refunded_paise": prior},
                 {"refunded_paise": prior + amount, "refund_ref": ref_code, "method": refund_method},
             )
+            g.db.execute(
+                "UPDATE bookings SET payment_status='refunded' WHERE id=?",
+                (booking_id,),
+            )
+            g.db.execute(
+                """INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status)
+                   VALUES (?, ?, 'TravelEasyPay', ?, ?, 0, 'refunded')""",
+                (booking_id, ref_code, refund_method, amount),
+            )
+            create_notification(
+                g.db,
+                f"Refund Issued ({b['reference']})",
+                f"Refund of ₹{amount / 100:,.2f} recorded via {refund_method} (Ref: {ref_code}).",
+                user_id=b["customer_id"],
+                link_url=f"/bookings/{b['reference']}/voucher",
+                kind="success",
+            )
         flash(f"Refund of ₹{(amount/100):,.2f} recorded cleanly (Ref: {ref_code}).", "success")
     except ValueError as err:
         flash(str(err), "error")
     return redirect(url_for("dashboard", view="booking_detail", id=booking_id))
 
 
+def _save_kyc_upload(agent_id: int, file_storage: Any) -> str | None:
+    """Validate and store an uploaded KYC document for a partner agent."""
+    if not file_storage or not getattr(file_storage, "filename", None):
+        return None
+    ext = Path(secure_filename(file_storage.filename)).suffix.lower()
+    if ext not in ALLOWED_PROOF_EXTS:
+        raise ValueError("KYC document must be PNG, JPG, or PDF.")
+    kyc_dir = UPLOAD_DIR / "kyc_docs"
+    kyc_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"kyc_a{agent_id}_{secrets.token_hex(6)}{ext}"
+    file_storage.save(kyc_dir / fname)
+    return fname
+
+
 @app.post("/admin/partners/<int:agent_id>/kyc")
 @permission_required("agent_manage")
 def verify_partner_kyc(agent_id: int) -> Any:
-    """Update partner KYC verification status with admin attribution."""
+    """Update partner KYC verification status, document metadata, and notes with admin attribution."""
     kyc_status = request.form.get("kyc_status", "verified").strip().lower()
     kyc_notes = request.form.get("kyc_notes", "").strip()[:240]
+    kyc_doc_type = request.form.get("kyc_doc_type", "").strip()[:60]
+    kyc_doc_number = request.form.get("kyc_doc_number", "").strip()[:80]
+    partner_notes = request.form.get("notes", "").strip()[:500]
     if kyc_status not in ("pending", "verified", "rejected"):
         abort(400)
-    with immediate_tx(g.db):
-        ag = g.db.execute("SELECT a.*, u.name FROM agents a JOIN users u ON u.id=a.user_id WHERE a.id=?", (agent_id,)).fetchone()
-        if not ag:
-            abort(404)
-        prev = ag["kyc_status"] if "kyc_status" in ag.keys() else "pending"
-        g.db.execute(
-            """UPDATE agents
-               SET kyc_status=?, kyc_notes=?, kyc_verified_by=?, kyc_verified_at=datetime('now')
-               WHERE id=?""",
-            (kyc_status, kyc_notes or None, g.user["id"], agent_id),
-        )
-        audit(
-            f"Partner KYC updated to {kyc_status} ({ag['code']})",
-            "agent_kyc",
-            agent_id,
-            {"kyc_status": prev},
-            {"kyc_status": kyc_status, "notes": kyc_notes or None},
-        )
-    flash(f"Updated KYC for {ag['name']} ({ag['code']}) to {kyc_status}.", "success")
+    try:
+        uploaded_kyc_name = _save_kyc_upload(agent_id, request.files.get("kyc_doc_file"))
+        with immediate_tx(g.db):
+            ag = g.db.execute("SELECT a.*, u.name FROM agents a JOIN users u ON u.id=a.user_id WHERE a.id=?", (agent_id,)).fetchone()
+            if not ag:
+                abort(404)
+            prev = ag["kyc_status"] if "kyc_status" in ag.keys() else "pending"
+            g.db.execute(
+                """UPDATE agents
+                   SET kyc_status=?,
+                       kyc_notes=?,
+                       kyc_doc_type=COALESCE(NULLIF(?, ''), kyc_doc_type),
+                       kyc_doc_number=COALESCE(NULLIF(?, ''), kyc_doc_number),
+                       kyc_doc_file=COALESCE(?, kyc_doc_file),
+                       notes=COALESCE(NULLIF(?, ''), notes),
+                       kyc_verified_by=?,
+                       kyc_verified_at=datetime('now')
+                   WHERE id=?""",
+                (
+                    kyc_status,
+                    kyc_notes or None,
+                    kyc_doc_type,
+                    kyc_doc_number,
+                    uploaded_kyc_name,
+                    partner_notes,
+                    g.user["id"],
+                    agent_id,
+                ),
+            )
+            create_notification(
+                g.db,
+                f"Partner KYC {kyc_status.title()} ({ag['code']})",
+                f"KYC verification status set to {kyc_status}. {kyc_notes}".strip(),
+                user_id=ag["user_id"],
+                link_url="/dashboard?view=overview",
+                kind="success" if kyc_status == "verified" else ("danger" if kyc_status == "rejected" else "info"),
+            )
+            audit(
+                f"Partner KYC updated to {kyc_status} ({ag['code']})",
+                "agent_kyc",
+                agent_id,
+                {"kyc_status": prev},
+                {"kyc_status": kyc_status, "notes": kyc_notes or None, "doc_type": kyc_doc_type or None, "doc_file": bool(uploaded_kyc_name)},
+            )
+        flash(f"Updated KYC for {ag['name']} ({ag['code']}) to {kyc_status}.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
     return redirect(url_for("dashboard", view="agent_detail", id=agent_id))
+
+
+@app.post("/partner/kyc-upload")
+@roles_required("agent")
+def partner_self_kyc_upload() -> Any:
+    """Allow a partner agent to upload or update their own KYC document."""
+    ag = get_my_agent()
+    if not ag:
+        abort(403)
+    kyc_doc_type = request.form.get("kyc_doc_type", "").strip()[:60]
+    kyc_doc_number = request.form.get("kyc_doc_number", "").strip()[:80]
+    try:
+        if not kyc_doc_type or not kyc_doc_number:
+            raise ValueError("Specify document type (PAN / Aadhaar / GST) and document number.")
+        uploaded_kyc_name = _save_kyc_upload(ag["id"], request.files.get("kyc_doc_file"))
+        if not uploaded_kyc_name and not ag["kyc_doc_file"]:
+            raise ValueError("Upload a clear KYC document file (PNG, JPG, or PDF).")
+        with immediate_tx(g.db):
+            g.db.execute(
+                """UPDATE agents
+                   SET kyc_doc_type=?, kyc_doc_number=?, kyc_doc_file=COALESCE(?, kyc_doc_file),
+                       kyc_status=CASE WHEN kyc_status='verified' THEN 'verified' ELSE 'pending' END
+                   WHERE id=?""",
+                (kyc_doc_type, kyc_doc_number, uploaded_kyc_name, ag["id"]),
+            )
+            create_notification(
+                g.db,
+                f"KYC Document Submitted ({ag['code']})",
+                f"Partner submitted {kyc_doc_type} document for verification.",
+                role_scope="admin",
+                link_url=f"/dashboard?view=agent_detail&id={ag['id']}",
+                kind="info",
+            )
+            audit(
+                f"Partner uploaded KYC document ({kyc_doc_type})",
+                "agent_kyc",
+                ag["id"],
+                None,
+                {"doc_type": kyc_doc_type, "has_file": True},
+            )
+        flash("KYC details and document saved cleanly.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="overview"))
+
+
+@app.get("/admin/partners/<int:agent_id>/kyc-doc")
+@login_required
+def download_partner_kyc_doc(agent_id: int) -> Any:
+    ag = g.db.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
+    if not ag or not ag["kyc_doc_file"]:
+        abort(404)
+    allowed = g.user["role"] == "admin" and any(has_permission(p) for p in ("agents", "agent_manage", "security"))
+    if not allowed and g.user["role"] == "agent":
+        me = get_my_agent()
+        allowed = bool(me and me["id"] == agent_id)
+    if not allowed:
+        abort(403)
+    target = (UPLOAD_DIR / "kyc_docs" / ag["kyc_doc_file"]).resolve()
+    if not target.is_file() or (UPLOAD_DIR / "kyc_docs").resolve() not in target.parents:
+        abort(404)
+    return send_file(target, as_attachment=True, download_name=ag["kyc_doc_file"])
+
+
+@app.post("/bookings/<int:booking_id>/passengers")
+@login_required
+def add_booking_passenger(booking_id: int) -> Any:
+    """Add a passenger manifest entry to an existing booking."""
+    full_name = request.form.get("full_name", "").strip()[:80]
+    age = request.form.get("age", type=int)
+    gender = request.form.get("gender", "").strip()[:20] or None
+    id_type = request.form.get("id_type", "").strip()[:40] or None
+    id_number = request.form.get("id_number", "").strip()[:60] or None
+    return_to = safe_local_next(request.form.get("return_to"))
+    b_ref: str | None = None
+    try:
+        with immediate_tx(g.db):
+            b = g.db.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+            if not b:
+                abort(404)
+            b_ref = b["reference"]
+            if g.user["role"] == "customer" and b["customer_id"] != g.user["id"]:
+                abort(403)
+            elif g.user["role"] == "agent":
+                ag = get_my_agent()
+                if not ag or b["agent_id"] != ag["id"]:
+                    abort(403)
+            elif g.user["role"] == "admin" and not has_permission("bookings"):
+                abort(403)
+            if not full_name or len(full_name) < 2:
+                raise ValueError("Enter a valid passenger full name.")
+            if age is not None and not 0 <= age <= 120:
+                raise ValueError("Enter a valid passenger age between 0 and 120.")
+            g.db.execute(
+                """INSERT INTO booking_passengers(booking_id, full_name, age, gender, id_type, id_number)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (booking_id, full_name, age, gender, id_type, id_number),
+            )
+            audit(
+                f"Passenger {full_name} added to booking {b['reference']}",
+                "booking",
+                b["reference"],
+                None,
+                {"passenger": full_name, "id_type": id_type},
+            )
+        flash(f"Added passenger {full_name} to manifest.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    if return_to:
+        return redirect(return_to)
+    if g.user["role"] == "admin":
+        return redirect(url_for("dashboard", view="booking_detail", id=booking_id))
+    if b_ref:
+        return redirect(url_for("booking_voucher", reference=b_ref))
+    return redirect(url_for("dashboard", view="bookings"))
 
 
 @app.post("/admin/partners/create")
@@ -4472,8 +6291,8 @@ def create_partner_direct() -> Any:
                 raise ValueError(f"Active sponsor code '{sponsor_code}' not found.")
 
         with immediate_tx(g.db):
-            if g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
-                raise ValueError("An account with that email already exists.")
+            if g.db.execute("SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) AND role='agent'", (email,)).fetchone():
+                raise ValueError("A partner account with that email already exists.")
             cur_u = g.db.execute(
                 "INSERT INTO users(name, email, phone, password_hash, role, is_active) VALUES (?, ?, ?, ?, 'agent', 1)",
                 (name, email, phone or None, generate_password_hash(password)),
@@ -4525,6 +6344,14 @@ def create_finance_entry() -> Any:
                    VALUES (?, ?, ?, ?, ?, ?)""",
                 (entry_date, category, description, amount, ref_val, g.user["id"]),
             )
+            if category == "operating_expense":
+                vendor = request.form.get("vendor", "").strip()[:120] or None
+                exp_cat = request.form.get("expense_category", "General Operations").strip()[:60] or "General Operations"
+                g.db.execute(
+                    """INSERT INTO operating_expenses(expense_date, category, vendor, description, amount_paise, reference, created_by)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (entry_date, exp_cat, vendor, description, amount, ref_val, g.user["id"]),
+                )
             audit(
                 f"Finance entry logged ({category}: {ref_val})",
                 "finance_entry",
@@ -4903,10 +6730,18 @@ def download_saved_archive(archive_id: int) -> Any:
 @app.post("/admin/monthly-history/erase")
 @permission_required("security", "audit")
 def erase_monthly_history() -> Any:
-    """Save report and clear ONLY bookings in [m_start, m_end] after download-first confirmation. Users/Agents/Wallets stay 100% lifelong."""
+    """Save report and clear ONLY bookings older than 90 days in [m_start, m_end] after download-first confirmation."""
     m_start, m_end = _resolve_cycle_dates(request.form.get("m_start"), request.form.get("m_end"))
     confirm_text = request.form.get("confirm_text", "").strip().upper()
     downloaded = session.get("monthly_archive_downloaded") or {}
+    cutoff_90d = (date.today() - timedelta(days=BOOKING_ACTIVE_WINDOW_DAYS)).isoformat()
+
+    if m_end >= cutoff_90d:
+        flash(
+            f"All View Booking and Analytics data must stay retained for at least {BOOKING_ACTIVE_WINDOW_DAYS} days (cutoff {cutoff_90d}). Recent records cannot be erased.",
+            "error",
+        )
+        return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
 
     if downloaded.get("start") != m_start or downloaded.get("end") != m_end:
         flash(
@@ -4929,6 +6764,474 @@ def erase_monthly_history() -> Any:
         "success",
     )
     return redirect(url_for("dashboard", view="monthly_archive", m_start=m_start, m_end=m_end))
+
+
+# ==============================================================================
+# PHASE 5 ROUTES: CRM, SUPPLIERS, MARKETING, COUPONS, SEO & NOTIFICATIONS
+# ==============================================================================
+
+@app.post("/admin/crm/leads")
+@permission_required("crm")
+def create_crm_lead() -> Any:
+    name = request.form.get("name", "").strip()[:80]
+    email = request.form.get("email", "").strip().lower()[:120]
+    phone = request.form.get("phone", "").strip()[:30]
+    source = request.form.get("source", "Website").strip()[:40] or "Website"
+    package_id = request.form.get("package_id", type=int)
+    assigned_to = request.form.get("assigned_to", type=int) or g.user["id"]
+    budget_raw = request.form.get("budget", "").strip()
+    notes = request.form.get("notes", "").strip()[:500]
+    try:
+        if len(name) < 2:
+            raise ValueError("Lead name must be at least 2 characters.")
+        budget_paise = money_to_paise(budget_raw) if budget_raw else 0
+        with immediate_tx(g.db):
+            cur = g.db.execute(
+                """INSERT INTO crm_leads(name, email, phone, source, interested_package_id, assigned_to, budget_paise, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (name, email or None, phone or None, source, package_id, assigned_to, budget_paise, notes or None),
+            )
+            create_notification(
+                g.db,
+                f"New CRM Lead: {name}",
+                f"Source: {source}. Assigned for follow-up.",
+                user_id=assigned_to,
+                link_url="/dashboard?view=crm",
+                kind="info",
+            )
+            audit(f"CRM lead created: {name}", "crm_lead", cur.lastrowid, None, {"source": source, "assigned_to": assigned_to})
+        flash(f"Added CRM lead '{name}' cleanly.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="crm"))
+
+
+@app.post("/admin/crm/leads/<int:lead_id>/update")
+@permission_required("crm")
+def update_crm_lead(lead_id: int) -> Any:
+    stage = request.form.get("stage", "contacted").strip().lower()
+    assigned_to = request.form.get("assigned_to", type=int)
+    notes = request.form.get("notes", "").strip()[:500]
+    if stage not in ("new", "contacted", "qualified", "quoted", "won", "lost"):
+        abort(400)
+    with immediate_tx(g.db):
+        lead = g.db.execute("SELECT * FROM crm_leads WHERE id=?", (lead_id,)).fetchone()
+        if not lead:
+            abort(404)
+        g.db.execute(
+            """UPDATE crm_leads
+               SET stage=?, assigned_to=COALESCE(?, assigned_to),
+                   notes=CASE WHEN ?!='' THEN ? ELSE notes END,
+                   updated_at=datetime('now')
+               WHERE id=?""",
+            (stage, assigned_to, notes, notes, lead_id),
+        )
+        audit(
+            f"CRM lead #{lead_id} updated to {stage}",
+            "crm_lead",
+            lead_id,
+            {"stage": lead["stage"]},
+            {"stage": stage, "assigned_to": assigned_to or lead["assigned_to"]},
+        )
+    flash(f"Updated lead '{lead['name']}' stage to {stage.title()}.", "success")
+    return redirect(url_for("dashboard", view="crm"))
+
+
+@app.post("/admin/crm/leads/<int:lead_id>/followup")
+@permission_required("crm")
+def add_crm_followup(lead_id: int) -> Any:
+    followup_type = request.form.get("followup_type", "call").strip()[:30] or "call"
+    summary = request.form.get("summary", "").strip()[:400]
+    next_date = request.form.get("next_followup_date", "").strip()[:20] or None
+    try:
+        if len(summary) < 4:
+            raise ValueError("Provide a follow-up summary of at least 4 characters.")
+        with immediate_tx(g.db):
+            lead = g.db.execute("SELECT * FROM crm_leads WHERE id=?", (lead_id,)).fetchone()
+            if not lead:
+                abort(404)
+            g.db.execute(
+                """INSERT INTO crm_followups(lead_id, actor_id, followup_type, summary, next_followup_date)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (lead_id, g.user["id"], followup_type, summary, next_date),
+            )
+            if lead["stage"] == "new":
+                g.db.execute("UPDATE crm_leads SET stage='contacted', updated_at=datetime('now') WHERE id=?", (lead_id,))
+            else:
+                g.db.execute("UPDATE crm_leads SET updated_at=datetime('now') WHERE id=?", (lead_id,))
+            audit(f"CRM follow-up logged on lead #{lead_id}", "crm_lead", lead_id, None, {"type": followup_type, "next_date": next_date})
+        flash(f"Follow-up logged for {lead['name']}.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="crm"))
+
+
+@app.post("/admin/crm/leads/<int:lead_id>/quotation")
+@permission_required("crm")
+def create_crm_quotation(lead_id: int) -> Any:
+    package_id = request.form.get("package_id", type=int)
+    travellers = max(1, min(50, request.form.get("travellers", type=int) or 2))
+    valid_until = request.form.get("valid_until", "").strip()[:20] or None
+    notes = request.form.get("notes", "").strip()[:400]
+    try:
+        quoted_paise = money_to_paise(request.form.get("amount", ""))
+        with immediate_tx(g.db):
+            lead = g.db.execute("SELECT * FROM crm_leads WHERE id=?", (lead_id,)).fetchone()
+            if not lead:
+                abort(404)
+            q_ref = f"QT-{secrets.token_hex(4).upper()}"
+            g.db.execute(
+                """INSERT INTO crm_quotations(lead_id, quote_ref, package_id, travellers, quoted_paise, valid_until, notes, status, created_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?)""",
+                (lead_id, q_ref, package_id or lead["interested_package_id"], travellers, quoted_paise, valid_until, notes or None, g.user["id"]),
+            )
+            if lead["stage"] in ("new", "contacted", "qualified"):
+                g.db.execute("UPDATE crm_leads SET stage='quoted', updated_at=datetime('now') WHERE id=?", (lead_id,))
+            audit(f"CRM quotation {q_ref} created for lead #{lead_id}", "crm_quotation", q_ref, None, {"quoted_paise": quoted_paise})
+        flash(f"Quotation {q_ref} (₹{quoted_paise / 100:,.0f}) issued for {lead['name']}.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="crm"))
+
+
+@app.post("/inquiries/<int:inquiry_id>/to-lead")
+@permission_required("inquiries", "crm")
+def convert_inquiry_to_lead(inquiry_id: int) -> Any:
+    with immediate_tx(g.db):
+        inq = g.db.execute("SELECT * FROM contact_inquiries WHERE id=?", (inquiry_id,)).fetchone()
+        if not inq:
+            abort(404)
+        cur = g.db.execute(
+            """INSERT INTO crm_leads(name, email, source, assigned_to, notes)
+               VALUES (?, ?, 'Contact Inquiry', ?, ?)""",
+            (inq["name"], inq["email"], g.user["id"], f"[{inq['subject']}] {inq['message'][:300]}"),
+        )
+        g.db.execute("UPDATE contact_inquiries SET status='resolved' WHERE id=?", (inquiry_id,))
+        audit(f"Inquiry #{inquiry_id} promoted to CRM Lead #{cur.lastrowid}", "crm_lead", cur.lastrowid)
+    flash(f"Promoted inquiry from {inq['name']} to CRM Lead #{cur.lastrowid}.", "success")
+    return redirect(url_for("dashboard", view="crm"))
+
+
+@app.post("/admin/suppliers")
+@permission_required("suppliers")
+def create_supplier() -> Any:
+    name = request.form.get("name", "").strip()[:100]
+    category = request.form.get("category", "Hotel / Resort").strip()[:60]
+    contact_person = request.form.get("contact_person", "").strip()[:80]
+    email = request.form.get("email", "").strip().lower()[:120]
+    phone = request.form.get("phone", "").strip()[:30]
+    city = request.form.get("city", "").strip()[:60]
+    gstin = request.form.get("gstin", "").strip().upper()[:20]
+    notes = request.form.get("notes", "").strip()[:400]
+    try:
+        if len(name) < 2:
+            raise ValueError("Supplier name must be at least 2 characters.")
+        with immediate_tx(g.db):
+            cur = g.db.execute(
+                """INSERT INTO suppliers(name, category, contact_person, email, phone, city, gstin, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (name, category, contact_person or None, email or None, phone or None, city or None, gstin or None, notes or None),
+            )
+            audit(f"Supplier added: {name} ({category})", "supplier", cur.lastrowid)
+        flash(f"Supplier '{name}' added cleanly.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="suppliers"))
+
+
+@app.post("/admin/suppliers/<int:supplier_id>/toggle")
+@permission_required("suppliers")
+def toggle_supplier_status(supplier_id: int) -> Any:
+    with immediate_tx(g.db):
+        sup = g.db.execute("SELECT * FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
+        if not sup:
+            abort(404)
+        nxt = "inactive" if sup["status"] == "active" else "active"
+        g.db.execute("UPDATE suppliers SET status=? WHERE id=?", (nxt, supplier_id))
+        audit(f"Supplier {sup['name']} set {nxt}", "supplier", supplier_id, sup["status"], nxt)
+    flash(f"Supplier '{sup['name']}' is now {nxt}.", "success")
+    return redirect(url_for("dashboard", view="suppliers"))
+
+
+@app.post("/admin/suppliers/agreements")
+@permission_required("suppliers")
+def create_supplier_agreement() -> Any:
+    supplier_id = request.form.get("supplier_id", type=int)
+    package_id = request.form.get("package_id", type=int)
+    title = request.form.get("title", "").strip()[:120]
+    valid_from = request.form.get("valid_from", "").strip()[:20] or None
+    valid_to = request.form.get("valid_to", "").strip()[:20] or None
+    terms = request.form.get("terms", "").strip()[:400]
+    try:
+        if not supplier_id or len(title) < 3:
+            raise ValueError("Select a supplier and provide an agreement title.")
+        rate_paise = money_to_paise(request.form.get("rate", "0")) if request.form.get("rate", "").strip() else 0
+        with immediate_tx(g.db):
+            if not g.db.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
+                raise ValueError("Supplier not found.")
+            cur = g.db.execute(
+                """INSERT INTO supplier_agreements(supplier_id, package_id, title, rate_paise, valid_from, valid_to, terms)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (supplier_id, package_id, title, rate_paise, valid_from, valid_to, terms or None),
+            )
+            audit(f"Supplier agreement added: {title}", "supplier_agreement", cur.lastrowid)
+        flash(f"Agreement '{title}' saved cleanly.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="suppliers"))
+
+
+@app.post("/admin/suppliers/payments")
+@permission_required("suppliers")
+def create_supplier_payment() -> Any:
+    supplier_id = request.form.get("supplier_id", type=int)
+    booking_id = request.form.get("booking_id", type=int)
+    payment_date = request.form.get("payment_date", date.today().isoformat()).strip()
+    payment_method = request.form.get("payment_method", "NEFT / Bank").strip()[:60] or "NEFT / Bank"
+    reference = request.form.get("reference", "").strip()[:60]
+    notes = request.form.get("notes", "").strip()[:300]
+    try:
+        date.fromisoformat(payment_date)
+        if not supplier_id:
+            raise ValueError("Select a valid supplier.")
+        amount_paise = money_to_paise(request.form.get("amount", ""))
+        ref_val = reference or f"SUP-{secrets.token_hex(4).upper()}"
+        with immediate_tx(g.db):
+            sup = g.db.execute("SELECT * FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
+            if not sup:
+                raise ValueError("Supplier not found.")
+            cur = g.db.execute(
+                """INSERT INTO supplier_payments(supplier_id, booking_id, amount_paise, payment_date, reference, payment_method, notes, created_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (supplier_id, booking_id, amount_paise, payment_date, ref_val, payment_method, notes or None, g.user["id"]),
+            )
+            # Mirror into finance_entries for 4-way P&L reconciliation consistency
+            g.db.execute(
+                """INSERT INTO finance_entries(entry_date, category, booking_id, description, amount_paise, reference, created_by)
+                   VALUES (?, 'supplier_payment', ?, ?, ?, ?, ?)""",
+                (payment_date, booking_id, f"Supplier Payout to {sup['name']} ({notes or payment_method})", amount_paise, ref_val, g.user["id"]),
+            )
+            audit(f"Supplier payment {ref_val} logged to {sup['name']}", "supplier_payment", cur.lastrowid, None, {"amount_paise": amount_paise})
+        flash(f"Supplier payment of ₹{amount_paise / 100:,.2f} to {sup['name']} recorded & synced to Finance P&L.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="suppliers"))
+
+
+@app.post("/admin/marketing/banners")
+@permission_required("marketing")
+def create_marketing_banner() -> Any:
+    title = request.form.get("title", "").strip()[:120]
+    subtitle = request.form.get("subtitle", "").strip()[:240]
+    cta_label = request.form.get("cta_label", "Explore Trips").strip()[:40] or "Explore Trips"
+    cta_url = request.form.get("cta_url", "#trips").strip()[:160] or "#trips"
+    badge_text = request.form.get("badge_text", "SEASONAL OFFER").strip()[:30] or "OFFER"
+    sort_order = request.form.get("sort_order", type=int) or 1
+    try:
+        if len(title) < 3:
+            raise ValueError("Banner headline must be at least 3 characters.")
+        with immediate_tx(g.db):
+            cur = g.db.execute(
+                """INSERT INTO marketing_banners(title, subtitle, cta_label, cta_url, badge_text, is_active, sort_order)
+                   VALUES (?, ?, ?, ?, ?, 1, ?)""",
+                (title, subtitle or None, cta_label, cta_url, badge_text, sort_order),
+            )
+            audit(f"Marketing banner created: {title}", "marketing_banner", cur.lastrowid)
+        flash(f"Published homepage banner '{title}'.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="marketing"))
+
+
+@app.post("/admin/marketing/banners/<int:banner_id>/toggle")
+@permission_required("marketing")
+def toggle_marketing_banner(banner_id: int) -> Any:
+    with immediate_tx(g.db):
+        b = g.db.execute("SELECT * FROM marketing_banners WHERE id=?", (banner_id,)).fetchone()
+        if not b:
+            abort(404)
+        nxt = 0 if b["is_active"] else 1
+        g.db.execute("UPDATE marketing_banners SET is_active=? WHERE id=?", (nxt, banner_id))
+        audit(f"Marketing banner #{banner_id} {'activated' if nxt else 'paused'}", "marketing_banner", banner_id)
+    flash(f"Banner '{b['title']}' {'activated' if nxt else 'paused'}.", "success")
+    return redirect(url_for("dashboard", view="marketing"))
+
+
+@app.post("/admin/marketing/coupons")
+@permission_required("marketing")
+def create_coupon() -> Any:
+    code = request.form.get("code", "").strip().upper()[:30]
+    discount_type = request.form.get("discount_type", "percent").strip().lower()
+    raw_val = request.form.get("discount_value", "").strip()
+    max_disc_raw = request.form.get("max_discount", "").strip()
+    min_bkg_raw = request.form.get("min_booking", "").strip()
+    usage_limit = max(1, min(100000, request.form.get("usage_limit", type=int) or 100))
+    valid_from = request.form.get("valid_from", "").strip()[:20] or None
+    valid_to = request.form.get("valid_to", "").strip()[:20] or None
+    try:
+        if not re.match(r"^[A-Z0-9_-]{3,24}$", code):
+            raise ValueError("Coupon code must be 3-24 alphanumeric/dash characters.")
+        if discount_type not in ("percent", "flat"):
+            raise ValueError("Discount type must be percent or flat.")
+        if discount_type == "percent":
+            if not raw_val.isdigit() or not 1 <= int(raw_val) <= 75:
+                raise ValueError("Percentage coupon value must be between 1% and 75%.")
+            discount_value = int(raw_val)
+        else:
+            discount_value = money_to_paise(raw_val)
+        max_discount_paise = money_to_paise(max_disc_raw) if max_disc_raw else 0
+        min_booking_paise = money_to_paise(min_bkg_raw) if min_bkg_raw else 0
+        with immediate_tx(g.db):
+            if g.db.execute("SELECT 1 FROM coupons WHERE UPPER(code)=?", (code,)).fetchone():
+                raise ValueError(f"Coupon '{code}' already exists.")
+            cur = g.db.execute(
+                """INSERT INTO coupons(code, discount_type, discount_value, max_discount_paise, min_booking_paise, usage_limit, valid_from, valid_to)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (code, discount_type, discount_value, max_discount_paise, min_booking_paise, usage_limit, valid_from, valid_to),
+            )
+            audit(f"Promo coupon created: {code}", "coupon", cur.lastrowid, None, {"type": discount_type, "value": discount_value})
+        flash(f"Coupon '{code}' created cleanly.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="marketing"))
+
+
+@app.post("/admin/marketing/coupons/<int:coupon_id>/toggle")
+@permission_required("marketing")
+def toggle_coupon(coupon_id: int) -> Any:
+    with immediate_tx(g.db):
+        c = g.db.execute("SELECT * FROM coupons WHERE id=?", (coupon_id,)).fetchone()
+        if not c:
+            abort(404)
+        nxt = 0 if c["is_active"] else 1
+        g.db.execute("UPDATE coupons SET is_active=? WHERE id=?", (nxt, coupon_id))
+        audit(f"Coupon {c['code']} {'enabled' if nxt else 'disabled'}", "coupon", coupon_id)
+    flash(f"Coupon '{c['code']}' {'enabled' if nxt else 'disabled'}.", "success")
+    return redirect(url_for("dashboard", view="marketing"))
+
+
+@app.get("/api/coupons/validate")
+def api_validate_coupon() -> Any:
+    code = request.args.get("code", "").strip()
+    subtotal_paise = request.args.get("subtotal_paise", type=int) or 0
+    coupon, discount_paise, err = _validate_and_compute_coupon(g.db, code, subtotal_paise)
+    if err or not coupon:
+        return jsonify({"valid": False, "error": err or "Enter a coupon code.", "discount_paise": 0}), 200
+    return jsonify({
+        "valid": True,
+        "code": coupon["code"],
+        "discount_paise": discount_paise,
+        "final_paise": max(50000, subtotal_paise - discount_paise),
+    })
+
+
+@app.post("/admin/marketing/announcements")
+@permission_required("marketing")
+def create_announcement() -> Any:
+    title = request.form.get("title", "").strip()[:120]
+    message = request.form.get("message", "").strip()[:300]
+    audience = request.form.get("audience", "all").strip().lower()
+    if audience not in ("all", "customer", "agent", "admin"):
+        audience = "all"
+    try:
+        if len(title) < 3 or len(message) < 5:
+            raise ValueError("Provide a title and announcement message.")
+        with immediate_tx(g.db):
+            cur = g.db.execute(
+                """INSERT INTO announcements(title, message, audience, is_active, created_by)
+                   VALUES (?, ?, ?, 1, ?)""",
+                (title, message, audience, g.user["id"]),
+            )
+            create_notification(
+                g.db,
+                title,
+                message,
+                role_scope=audience,
+                link_url="/dashboard",
+                kind="info",
+            )
+            audit(f"Announcement published ({audience}): {title}", "announcement", cur.lastrowid)
+        flash(f"Announcement '{title}' published to {audience}.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="marketing"))
+
+
+@app.post("/admin/marketing/announcements/<int:ann_id>/toggle")
+@permission_required("marketing")
+def toggle_announcement(ann_id: int) -> Any:
+    with immediate_tx(g.db):
+        a = g.db.execute("SELECT * FROM announcements WHERE id=?", (ann_id,)).fetchone()
+        if not a:
+            abort(404)
+        nxt = 0 if a["is_active"] else 1
+        g.db.execute("UPDATE announcements SET is_active=? WHERE id=?", (nxt, ann_id))
+        audit(f"Announcement #{ann_id} {'activated' if nxt else 'archived'}", "announcement", ann_id)
+    flash(f"Announcement '{a['title']}' {'activated' if nxt else 'paused'}.", "success")
+    return redirect(url_for("dashboard", view="marketing"))
+
+
+@app.post("/admin/packages/<int:package_id>/seo")
+@permission_required("marketing", "packages")
+def update_package_seo(package_id: int) -> Any:
+    is_featured = 1 if request.form.get("is_featured") in ("1", "on", "true") else 0
+    seo_title = request.form.get("seo_title", "").strip()[:120]
+    seo_description = request.form.get("seo_description", "").strip()[:260]
+    with immediate_tx(g.db):
+        pkg = g.db.execute("SELECT id, title FROM packages WHERE id=?", (package_id,)).fetchone()
+        if not pkg:
+            abort(404)
+        g.db.execute(
+            "UPDATE packages SET is_featured=?, seo_title=?, seo_description=? WHERE id=?",
+            (is_featured, seo_title or None, seo_description or None, package_id),
+        )
+        audit(f"Package SEO/Featured updated for {pkg['title']}", "package", package_id, None, {"is_featured": is_featured})
+    flash(f"Updated Featured & SEO settings for {pkg['title']}.", "success")
+    return redirect(safe_local_next(request.form.get("return_to")) or url_for("dashboard", view="marketing"))
+
+
+@app.get("/api/notifications")
+@login_required
+def api_notifications() -> Any:
+    role = g.user["role"]
+    scopes = ("'admin','all'" if role == "admin" else f"'{role}','all'")
+    rows = g.db.execute(
+        f"""SELECT id, title, message, link_url, kind, is_read, created_at
+            FROM notifications
+            WHERE user_id = ? OR (user_id IS NULL AND role_scope IN ({scopes}))
+            ORDER BY is_read ASC, id DESC LIMIT 15""",
+        (g.user["id"],),
+    ).fetchall()
+    unread = g.db.execute(
+        f"""SELECT COUNT(*) FROM notifications
+            WHERE is_read = 0 AND (user_id = ? OR (user_id IS NULL AND role_scope IN ({scopes})))""",
+        (g.user["id"],),
+    ).fetchone()[0]
+    return jsonify({"unread_count": int(unread), "items": [dict(r) for r in rows]})
+
+
+@app.post("/api/notifications/read")
+@login_required
+def api_mark_notifications_read() -> Any:
+    role = g.user["role"]
+    scopes = ("'admin','all'" if role == "admin" else f"'{role}','all'")
+    notif_id = request.form.get("notification_id", type=int) or (request.get_json(silent=True) or {}).get("notification_id")
+    with g.db:
+        if notif_id:
+            g.db.execute(
+                f"""UPDATE notifications SET is_read = 1
+                    WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND role_scope IN ({scopes})))""",
+                (int(notif_id), g.user["id"]),
+            )
+        else:
+            g.db.execute(
+                f"""UPDATE notifications SET is_read = 1
+                    WHERE is_read = 0 AND (user_id = ? OR (user_id IS NULL AND role_scope IN ({scopes})))""",
+                (g.user["id"],),
+            )
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({"ok": True})
+    return redirect(safe_local_next(request.form.get("return_to")) or url_for("dashboard"))
 
 
 @app.errorhandler(403)

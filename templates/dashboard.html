@@ -111,6 +111,15 @@
         {% if has_permission('inquiries') %}
           <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
         {% endif %}
+        {% if has_permission('crm') %}
+          <a class="nav-link {{ 'active' if view == 'crm' }}" href="{{ url_for('dashboard', view='crm') }}"><span>🤝</span> CRM &amp; Leads</a>
+        {% endif %}
+        {% if has_permission('suppliers') %}
+          <a class="nav-link {{ 'active' if view == 'suppliers' }}" href="{{ url_for('dashboard', view='suppliers') }}"><span>🏨</span> Suppliers &amp; Payouts</a>
+        {% endif %}
+        {% if has_permission('marketing') %}
+          <a class="nav-link {{ 'active' if view == 'marketing' }}" href="{{ url_for('dashboard', view='marketing') }}"><span>📣</span> Marketing &amp; Coupons</a>
+        {% endif %}
         {% if has_permission('emails') %}
           <a class="nav-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}"><span>📧</span> Dispatched Emails <span class="nav-count">{{ stats.sent_emails_count }}</span></a>
         {% endif %}
@@ -252,6 +261,21 @@
               <span class="link-icon">✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="link-count">{{ stats.new_inquiries }}</span>{% endif %}
             </a>
           {% endif %}
+          {% if has_permission('crm') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'crm' }}" href="{{ url_for('dashboard', view='crm') }}">
+              <span class="link-icon">🤝</span> CRM &amp; Leads
+            </a>
+          {% endif %}
+          {% if has_permission('suppliers') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'suppliers' }}" href="{{ url_for('dashboard', view='suppliers') }}">
+              <span class="link-icon">🏨</span> Suppliers &amp; Payouts
+            </a>
+          {% endif %}
+          {% if has_permission('marketing') %}
+            <a class="mobile-drawer-link {{ 'active' if view == 'marketing' }}" href="{{ url_for('dashboard', view='marketing') }}">
+              <span class="link-icon">📣</span> Marketing &amp; Coupons
+            </a>
+          {% endif %}
           {% if has_permission('emails') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}">
               <span class="link-icon">📧</span> Dispatched Emails <span class="link-count">{{ stats.sent_emails_count }}</span>
@@ -314,6 +338,36 @@
             <span style="font-size: 12px;">🔄</span> <span id="sync-topbar-text">Live Sync</span>
           </button>
         {% endif %}
+        <!-- In-App Notifications Bell -->
+        <div style="position: relative; display: inline-block;" id="notif-bell-wrap">
+          <button type="button" onclick="var d=document.getElementById('notif-dropdown'); d.style.display=(d.style.display==='block'?'none':'block');" class="mini-action" style="position: relative; padding: 5px 10px; border-radius: 20px; font-weight: 700;" aria-label="Notifications">
+            🔔 {% if unread_notifications_count %}<span style="background: #ea580c; color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-left: 3px;">{{ unread_notifications_count }}</span>{% endif %}
+          </button>
+          <div id="notif-dropdown" style="display: none; position: absolute; right: 0; top: 38px; width: 320px; max-height: 380px; overflow-y: auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 12px 30px rgba(15,23,42,0.18); z-index: 200; padding: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; margin-bottom: 8px;">
+              <strong style="font-size: 12.5px; color: #0f172a;">Notifications ({{ unread_notifications_count }} unread)</strong>
+              {% if unread_notifications_count %}
+                <form method="post" action="{{ url_for('api_mark_notifications_read') }}" style="margin:0;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="return_to" value="{{ request.full_path }}">
+                  <button type="submit" style="background: none; border: none; color: #ea580c; font-size: 11px; font-weight: 700; cursor: pointer;">Mark all read</button>
+                </form>
+              {% endif %}
+            </div>
+            {% for nf in recent_notifications %}
+              <div style="padding: 8px; border-radius: 8px; margin-bottom: 6px; background: {{ '#fff7ed' if not nf.is_read else '#f8fafc' }}; border: 1px solid {{ '#fed7aa' if not nf.is_read else '#f1f5f9' }};">
+                <div style="font-size: 12px; font-weight: 700; color: #0f172a;">{{ nf.title }}</div>
+                <div style="font-size: 11px; color: #475569; margin-top: 2px;">{{ nf.message }}</div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; font-size: 10px; color: #64748b;">
+                  <span>{{ nf.created_at[:16] }}</span>
+                  {% if nf.link_url %}<a href="{{ nf.link_url }}" style="color: #095ec2; font-weight: 700;">Open &rarr;</a>{% endif %}
+                </div>
+              </div>
+            {% else %}
+              <p class="empty-note" style="font-size: 12px; text-align: center; padding: 14px;">All caught up — no alerts yet.</p>
+            {% endfor %}
+          </div>
+        </div>
         <a href="{{ url_for('dashboard', view='guide') }}" class="admin-guide-pill" title="View Architecture, Commission Engine & Live Credentials"><span>📑 Guide &amp; Credentials</span></a>
         <span class="today-label" id="today-label"></span>
         <span class="status-pill"><span class="live-dot"></span> All systems live</span>
@@ -331,6 +385,24 @@
         <div class="flash flash-{{ category }} page-flash">{{ message }} <button onclick="this.parentElement.remove()" aria-label="Dismiss">×</button></div>
       {% endfor %}
     {% endwith %}
+
+    {% if active_announcements %}
+      {% for ann in active_announcements[:1] %}
+        <div class="flash page-flash" style="background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;">
+          <span>📢 <strong>{{ ann.title }}:</strong> {{ ann.message }}</span>
+        </div>
+      {% endfor %}
+    {% endif %}
+
+    {% if last_invoice_ref %}
+      <div class="flash flash-success page-flash" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: #ecfdf5; border: 1.5px solid #6ee7b7; color: #065f46;">
+        <span>🧾 <strong>Instant Invoice Ready (#{{ last_invoice_ref }}):</strong> Your booking confirmation &amp; official tax invoice PDF is ready for immediate download.</span>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="{{ url_for('booking_invoice_pdf', reference=last_invoice_ref) }}" class="button button-green" style="padding: 7px 14px; font-size: 12px;">⬇ Download Official Invoice (PDF)</a>
+          <a href="{{ url_for('booking_voucher', reference=last_invoice_ref) }}" target="_blank" class="mini-action" style="text-decoration: none;">📄 View Voucher</a>
+        </div>
+      </div>
+    {% endif %}
 
     <!-- =================================================================== -->
     <!-- VIEW: OVERVIEW -->
@@ -529,6 +601,9 @@
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='agents') }}"><span>♧ Partner Hierarchy</span> <span class="tab-badge">{{ hierarchy_agents|length }}</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='finance') }}"><span>🏦 Finance &amp; Accounts</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='reports') }}"><span>📑 Reports (Excel/PDF)</span></a>
+          {% if has_permission('crm') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='crm') }}"><span>🤝 CRM</span></a>{% endif %}
+          {% if has_permission('suppliers') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='suppliers') }}"><span>🏨 Suppliers</span></a>{% endif %}
+          {% if has_permission('marketing') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='marketing') }}"><span>📣 Marketing</span></a>{% endif %}
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='wallet') }}"><span>💰 Payout Queue</span> {% if stats.pending_withdrawals %}<span class="tab-badge" style="background: #ea580c; color: #fff;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='commissions') }}"><span>◈ Commission Matrix</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='audit') }}"><span>◷ Audit Trail</span></a>
@@ -754,7 +829,7 @@
                 </thead>
                 <tbody>
                   {% for booking in bookings[:6] %}
-                    <tr>
+                    <tr data-booking-row="{{ booking.id }}" data-booking-status="{{ booking.status }}">
                       <td>
                         <strong>{{ booking.customer_name }}</strong>
                         <span class="cell-sub">{{ booking.reference }} · {{ booking.travellers }} {{ 'guest' if booking.travellers == 1 else 'guests' }}</span>
@@ -764,7 +839,7 @@
                         <span class="cell-sub">{{ booking.destination }}</span>
                       </td>
                       <td>{{ (booking.total_paise / 100)|inr }}</td>
-                      <td><span class="status-badge status-{{ booking.status }}">{{ booking.status|title }}</span></td>
+                      <td><span class="status-badge status-{{ booking.status }}" data-status-badge-id="{{ booking.id }}">{{ booking.status|title }}</span></td>
                       <td class="action-cell">
                         {% if booking.status == 'pending' %}
                           <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline;">
@@ -982,7 +1057,7 @@
                 </thead>
                 <tbody>
                   {% for booking in bookings[:6] %}
-                    <tr>
+                    <tr data-booking-row="{{ booking.id }}" data-booking-status="{{ booking.status }}">
                       <td><code style="font-weight: 700;">#{{ booking.reference }}</code></td>
                       <td>
                         <strong>{{ booking.guest_name or booking.customer_name }}</strong>
@@ -994,11 +1069,21 @@
                       </td>
                       <td>{{ (booking.total_paise / 100)|inr }}</td>
                       <td>
-                        <strong style="color: #047857;">{{ (booking.total_paise * 10 // 10000)|inr }}</strong><br>
-                        <small style="color: #059669; font-size: 10px;">(10% Flat Cut)</small>
+                        {% if booking.status == 'cancelled' %}
+                          <del style="color: #94a3b8; font-size: 12px;">{{ (booking.total_paise * 10 // 10000)|inr }}</del>
+                          <strong style="color: #b91c1c; display: block; font-size: 12px;">₹0 (Revoked)</strong>
+                          <small style="color: #b91c1c; font-size: 10px;">Clawed Back</small>
+                        {% elif booking.status == 'pending' %}
+                          <strong style="color: #92400e;">{{ (booking.total_paise * 10 // 10000)|inr }}</strong><br>
+                          <small style="color: #92400e; font-size: 10px;">Pending Payment</small>
+                        {% else %}
+                          <strong style="color: #047857;">{{ (booking.total_paise * 10 // 10000)|inr }}</strong><br>
+                          <small style="color: #059669; font-size: 10px;">(10% Flat Cut)</small>
+                        {% endif %}
                       </td>
-                      <td><span class="status-badge status-{{ booking.status }}">{{ booking.status|title }}</span></td>
-                      <td>
+                      <td><span class="status-badge status-{{ booking.status }}" data-status-badge-id="{{ booking.id }}">{{ booking.status|title }}</span></td>
+                      <td style="display:flex; gap:4px; flex-wrap:wrap;">
+                        <a href="{{ url_for('booking_invoice_pdf', reference=booking.reference) }}" class="mini-action" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; text-decoration:none;">⬇ PDF</a>
                         <a href="{{ url_for('booking_voucher', reference=booking.reference) }}" target="_blank" class="mini-action" style="background:#eef7ee; color:#1b5e20; border-color:#c4e2c7; text-decoration:none;">📄 Voucher</a>
                       </td>
                     </tr>
@@ -1157,7 +1242,36 @@
               <strong>{{ my_agent.code }}</strong>
               <span class="referral-note">Share your code when a traveller books to connect their journey to yours.</span>
             </div>
-            <span class="level-badge">LEVEL {{ my_agent.level }}</span>
+            <span class="level-badge">LEVEL {{ my_agent.level }} · KYC: {{ (my_agent.kyc_status or 'pending')|upper }}</span>
+          </section>
+          <section class="panel form-panel" style="margin-bottom: 18px; border-left: 4px solid #ea580c;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+              <div>
+                <span class="eyebrow">PARTNER KYC VERIFICATION</span>
+                <h3 style="margin: 2px 0 0; font-size: 16px;">KYC Document Upload ({{ (my_agent.kyc_status or 'pending')|title }})</h3>
+              </div>
+              {% if my_agent.kyc_doc_file %}
+                <a href="{{ url_for('download_partner_kyc_doc', agent_id=my_agent.id) }}" class="mini-action" style="text-decoration:none;">⬇ View Uploaded Doc</a>
+              {% endif %}
+            </div>
+            <form method="post" action="{{ url_for('partner_self_kyc_upload') }}" enctype="multipart/form-data" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label style="font-size: 11.5px; font-weight: 700;">Document Type
+                <select name="kyc_doc_type" required style="height: 36px;">
+                  <option value="PAN Card" {{ 'selected' if my_agent.kyc_doc_type == 'PAN Card' }}>PAN Card</option>
+                  <option value="Aadhaar Card" {{ 'selected' if my_agent.kyc_doc_type == 'Aadhaar Card' }}>Aadhaar Card</option>
+                  <option value="GST Certificate" {{ 'selected' if my_agent.kyc_doc_type == 'GST Certificate' }}>GST Certificate</option>
+                  <option value="Passport" {{ 'selected' if my_agent.kyc_doc_type == 'Passport' }}>Passport</option>
+                </select>
+              </label>
+              <label style="font-size: 11.5px; font-weight: 700;">Document Number
+                <input name="kyc_doc_number" type="text" required value="{{ my_agent.kyc_doc_number or '' }}" placeholder="e.g. ABCDE1234F" style="height: 36px;">
+              </label>
+              <label style="font-size: 11.5px; font-weight: 700;">Upload Proof (PNG/JPG/PDF)
+                <input name="kyc_doc_file" type="file" accept=".png,.jpg,.jpeg,.pdf" style="font-size: 11px;">
+              </label>
+              <button type="submit" class="button button-dark" style="min-height: 36px;">Submit KYC Doc ↗</button>
+            </form>
           </section>
         {% endif %}
 
@@ -1250,13 +1364,16 @@
             </div>
             <div class="activity-list">
               {% for booking in bookings[:4] %}
-                <div class="activity-item">
+                <div class="activity-item" data-booking-row="{{ booking.id }}" data-booking-status="{{ booking.status }}">
                   <span class="activity-marker {{ booking.status }}"></span>
                   <div>
                     <strong>{{ booking.title }}</strong>
-                    <p>{{ booking.travel_date }} · {{ booking.status|title }}</p>
+                    <p>{{ booking.travel_date }} · <span class="status-badge status-{{ booking.status }}" data-status-badge-id="{{ booking.id }}" style="font-size:10px; padding:1px 6px;">{{ booking.status|title }}</span></p>
                   </div>
-                  <small>{{ (booking.total_paise / 100)|inr }}</small>
+                  <div style="text-align:right;">
+                    <small style="display:block;">{{ (booking.total_paise / 100)|inr }}</small>
+                    <a href="{{ url_for('booking_invoice_pdf', reference=booking.reference) }}" style="font-size:10.5px; color:#095ec2; font-weight:700; text-decoration:none;">⬇ Invoice</a>
+                  </div>
                 </div>
               {% else %}
                 <p class="empty-note">Your next booking will find its way here.</p>
@@ -1456,6 +1573,49 @@
               </div>
             </div>
           </div>
+
+          <!-- Advanced Analytics: 3-Month Revenue Forecast, Category Demand & Anomaly Flags -->
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px;" class="analytics-sub-grid">
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px;">
+              <span style="font-size: 12px; font-weight: 800; color: #0f172a; display: block; margin-bottom: 10px;">📈 3-Month Revenue Forecast &amp; Category Demand</span>
+              <p class="muted" style="font-size: 11.5px; margin: 0 0 10px;">Avg Ticket Value: <strong>{{ (analytics_forecast.avg_booking_paise / 100)|inr }}</strong></p>
+              <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px;">
+                {% for pm in analytics_forecast.projected_months %}
+                  <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; text-align: center;">
+                    <small style="color: #64748b; display: block; font-weight: 700;">{{ pm.ym }}</small>
+                    <strong style="color: #ea580c; font-size: 13px;">{{ (pm.projected_paise / 100)|inr }}</strong>
+                  </div>
+                {% else %}
+                  <p class="empty-note">Needs booking history to project future months.</p>
+                {% endfor %}
+              </div>
+              <div style="display: grid; gap: 6px; font-size: 11.5px;">
+                {% for cd in analytics_forecast.category_demand %}
+                  <div style="display: flex; justify-content: space-between; border-bottom: 1px dashed #e2e8f0; padding-bottom: 3px;">
+                    <span><strong>{{ cd.category }}</strong> ({{ cd.bookings_count }} bookings · {{ cd.pax }} pax)</span>
+                    <strong>{{ (cd.rev_paise / 100)|inr }}</strong>
+                  </div>
+                {% endfor %}
+              </div>
+            </div>
+
+            <div style="background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 18px;">
+              <span style="font-size: 12px; font-weight: 800; color: #9a3412; display: block; margin-bottom: 10px;">🚨 Unusual Transaction &amp; Risk Flags ({{ anomaly_flags|length }})</span>
+              <div style="display: grid; gap: 8px; font-size: 12px;">
+                {% for af in anomaly_flags %}
+                  <div style="background: #ffffff; border-left: 3px solid {{ '#dc2626' if af.severity == 'danger' else ('#ea580c' if af.severity == 'warning' else '#095ec2') }}; border-radius: 6px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    <div>
+                      <strong style="display: block; color: #0f172a;">{{ af.title }}</strong>
+                      <span style="font-size: 11px; color: #475569;">{{ af.detail }}</span>
+                    </div>
+                    {% if af.link_url %}<a href="{{ af.link_url }}" class="mini-action" style="text-decoration: none;">Inspect &rarr;</a>{% endif %}
+                  </div>
+                {% else %}
+                  <p class="empty-note" style="color: #166534;">No negative wallets, repeat cancellations, or failed payment anomalies detected.</p>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1529,6 +1689,10 @@
                           {{ 'Archive' if pkg.status == 'active' else 'Activate' }}
                         </button>
                       </form>
+                      <form method="post" action="{{ url_for('delete_package', package_id=pkg.id) }}" style="display:inline; margin-left: 4px;" onsubmit="return confirm('Permanently delete package {{ pkg.title|replace("'", "") }}? This cannot be undone.');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="mini-action danger-action" style="background: #fee2e2; color: #b91c1c; border-color: #fca5a5;" title="Permanently delete this plan">Delete ✕</button>
+                      </form>
                     </td>
                   </tr>
                 {% else %}
@@ -1564,6 +1728,7 @@
                 <option value="Beach &amp; Coastal">Beach &amp; Coastal</option>
                 <option value="Himalayan Mountain">Himalayan Mountain</option>
                 <option value="Culture &amp; Backwaters">Culture &amp; Backwaters</option>
+                <option value="International">International</option>
               </select>
             </label>
             <label>Duration
@@ -1599,6 +1764,9 @@
               <input name="official_url" type="url" placeholder="https://tajmahal.gov.in/">
             </label>
 
+            <label class="form-full">Admin Departure Dates (Optional, comma-separated YYYY-MM-DD)
+              <input name="departure_dates" placeholder="e.g. 2026-12-10, 2026-12-20, 2026-12-30">
+            </label>
             <label class="form-full">Short Description
               <textarea name="description" rows="2" placeholder="A brief evocative summary of the experience..." required></textarea>
             </label>
@@ -1649,13 +1817,18 @@
                 </div>
                 <span class="availability {{ 'sold-out' if package.available == 0 }}">{{ package.available }} seats left</span>
               </div>
-              {% if g.user.role != 'admin' and package.available > 0 %}
+              {% set card_deps = bookable_departures_by_pkg.get(package.id, []) %}
+              {% if g.user.role != 'admin' and card_deps %}
                 <form method="post" action="{{ url_for('create_booking') }}" class="book-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
                   <input type="hidden" name="package_id" value="{{ package.id }}">
-                  <label class="sr-only" for="date-{{ package.id }}">Travel date</label>
-                  <input id="date-{{ package.id }}" name="travel_date" type="date" min="{{ today }}" aria-label="Travel date" required>
+                  <label class="sr-only" for="date-{{ package.id }}">Select Departure Date</label>
+                  <select id="date-{{ package.id }}" name="departure_id" aria-label="Select Published Departure Date" required style="height: 36px; font-size: 11px; margin-bottom: 6px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; background: #fff; color: #202a25;">
+                    {% for dep in card_deps %}
+                      <option value="{{ dep.id }}">{{ dep.display }} · {{ dep.available_seats }} seats left · {{ (dep.price_paise / 100)|inr }}</option>
+                    {% endfor %}
+                  </select>
                   <label class="sr-only" for="people-{{ package.id }}">Travellers</label>
                   <input id="people-{{ package.id }}" name="travellers" type="number" min="1" max="20" value="1" aria-label="Number of travellers" required>
                   {% if g.user.role == 'customer' %}
@@ -1668,8 +1841,10 @@
                     <option value="netbanking">🏦 Pay via Net Banking (All Indian Banks)</option>
                     <option value="pay_later">⏳ Reserve Now (Pay on Desk Later)</option>
                   </select>
-                  <button class="button button-dark button-wide" type="submit">Book with Payment ↗</button>
+                  <button class="button button-dark button-wide" type="submit">Book Selected Departure ↗</button>
                 </form>
+              {% elif g.user.role != 'admin' %}
+                <span class="button button-disabled button-wide" style="text-align: center; display: block;">No Open Departures Scheduled</span>
               {% endif %}
             </div>
           </article>
@@ -1713,8 +1888,9 @@
             <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Select Tour Package</label>
             <select name="package_id" id="agent-pkg-select" required style="height: 42px; width: 100%; border-radius: 8px; border: 1px solid #d4ded6; padding: 0 12px; font-size: 13px;" onchange="onAgentPkgChange()">
               {% for p in packages %}
+                {% set p_deps = bookable_departures_by_pkg.get(p.id, []) %}
                 <option value="{{ p.id }}" data-price="{{ (p.price_paise / 100)|round }}" data-duration="{{ p.duration }}" {% if request.args.get('pkg')|int == p.id %}selected{% endif %}>
-                  {{ p.title }} ({{ p.destination }}) · {{ p.duration }} · {{ (p.price_paise / 100)|inr }}/person ({{ p.available }} seats available)
+                  {{ p.title }} ({{ p.destination }}) · {{ p.duration }} · {{ (p.price_paise / 100)|inr }}/person ({{ p_deps|length }} open departure{{ '' if p_deps|length == 1 else 's' }})
                 </option>
               {% endfor %}
             </select>
@@ -1737,13 +1913,24 @@
               <input type="tel" name="guest_phone" placeholder="+91 98765 43210" value="+91 98765 43210" style="height: 40px; width: 100%;">
             </div>
             <div>
-              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Departure Date</label>
-              <input type="date" name="travel_date" id="agent-start-date" min="{{ today }}" value="{{ today }}" required style="height: 40px; width: 100%;" onchange="onAgentDateChange(this.value)">
+              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Published Departure Date (Admin Configured)</label>
+              <select name="departure_id" id="agent-departure-select" required style="height: 40px; width: 100%; border-radius: 6px; border: 1px solid #d4ded6; padding: 0 10px; background: #fff;" onchange="onAgentDepartureChange()">
+                <option value="">Loading configured departures…</option>
+              </select>
+              <input type="hidden" name="travel_date" id="agent-start-date" value="">
             </div>
             <div>
               <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Checkout / Return Date</label>
-              <input type="date" name="return_date" id="agent-return-date" min="{{ today }}" required readonly style="height: 40px; width: 100%; background: #f4f8f4; font-weight: 700; color: #1e3a26;">
+              <input type="date" name="return_date" id="agent-return-date" required readonly style="height: 40px; width: 100%; background: #f4f8f4; font-weight: 700; color: #1e3a26;">
             </div>
+          </div>
+
+          <div id="agent-departure-info-box" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+              <span style="font-size: 11px; font-weight: 800; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px;">📅 Available Departures Published by Admin</span>
+              <span id="agent-dep-seat-summary" style="font-size: 11.5px; font-weight: 700; color: #047857;"></span>
+            </div>
+            <div id="agent-departure-chips" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
           </div>
 
           <div class="book-client-grid-3" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; align-items: center;">
@@ -1777,7 +1964,7 @@
               <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #5f7064; display: block;">Total Booking Tariff:</span>
               <strong id="agent-total-display" style="font-size: 22px; color: #193826; font-family: 'DM Sans', sans-serif;">Calculating...</strong>
             </div>
-            <button class="button button-dark" type="submit" style="padding: 12px 24px;">
+            <button class="button button-dark" id="agent-book-submit-btn" type="submit" style="padding: 12px 24px;">
               Confirm Client Booking &amp; Dispatch Voucher ↗
             </button>
           </div>
@@ -1827,16 +2014,34 @@
         </div>
 
         {% if g.user.role == 'admin' %}
-          <div style="padding: 10px 20px; background: #ffffff; border-bottom: 1px solid #e2e8f0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-            <strong style="font-size: 11px; color: #334155; margin-right: 4px;">📅 Booking Window (1–5 Months):</strong>
-            {% for p_key, p_lbl in [('1m','1 Month'), ('2m','2 Months'), ('3m','3 Months'), ('4m','4 Months'), ('5m','5 Months'), ('monthly_cycle','Cycle (28th–28th)'), ('all','All Active')] %}
-              <a href="{{ url_for('dashboard', view='bookings', period=p_key, q=bq, pkg=b_pkg, dep_date=b_dep, status=b_status, pay_status=b_pay) }}" class="mini-action" style="{% if period == p_key %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}">{{ p_lbl }}</a>
-            {% endfor %}
-            <span style="margin-left: auto; font-size: 11px; color: #64748b;">Auto-archiving bookings older than <code>{{ cutoff_5m_date }}</code> (5M)</span>
+          <div style="padding: 10px 20px; background: {{ '#fff7ed' if show_archived_90d else '#ffffff' }}; border-bottom: 1px solid #e2e8f0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+            <strong style="font-size: 11px; color: #334155; margin-right: 4px;">
+              {% if show_archived_90d %}📦 Archived Bookings (&gt;90 Days · Invoice Download Only):{% else %}📅 Active View (Last 90 Days):{% endif %}
+            </strong>
+            {% if not show_archived_90d %}
+              {% for p_key, p_lbl in [('today','Today'), ('7d','7 Days'), ('1m','1 Month'), ('2m','2 Months'), ('90d','90 Days'), ('all','All Active (≤90d)')] %}
+                <a href="{{ url_for('dashboard', view='bookings', period=p_key, q=bq, pkg=b_pkg, dep_date=b_dep, status=b_status, pay_status=b_pay) }}" class="mini-action" style="{% if period == p_key %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}">{{ p_lbl }}</a>
+              {% endfor %}
+            {% endif %}
+            <div style="margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <span style="font-size: 11px; color: #64748b;">
+                {% if show_archived_90d %}
+                  Showing records before <code>{{ cutoff_90d_date }}</code> (hidden from active table)
+                {% else %}
+                  Records older than 90 days (&lt; <code>{{ cutoff_90d_date }}</code>) hidden from active table
+                {% endif %}
+              </span>
+              {% if show_archived_90d %}
+                <a href="{{ url_for('dashboard', view='bookings') }}" class="mini-action" style="background:#0f172a; color:#fff; border-color:#0f172a; text-decoration:none;">← Active Table (≤90 Days)</a>
+              {% elif archived_90d_count %}
+                <a href="{{ url_for('dashboard', view='bookings', show_archived=1) }}" class="mini-action" style="background:#fff7ed; color:#c2410c; border-color:#fed7aa; text-decoration:none;">🧾 Archived &gt;90d Invoices ({{ archived_90d_count }})</a>
+              {% endif %}
+            </div>
           </div>
           <form method="get" action="{{ url_for('dashboard') }}" style="padding: 14px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
             <input type="hidden" name="view" value="bookings">
             <input type="hidden" name="period" value="{{ period }}">
+            {% if show_archived_90d %}<input type="hidden" name="show_archived" value="1">{% endif %}
             <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Search Booking / Guest
               <input name="q" type="search" value="{{ bq or '' }}" placeholder="Ref ID, mobile, or code" style="height: 36px; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; background: #fff;">
             </label>
@@ -1892,7 +2097,7 @@
             </thead>
             <tbody>
               {% for booking in bookings %}
-                <tr>
+                <tr data-booking-row="{{ booking.id }}" data-booking-status="{{ booking.status }}">
                   <td>
                     <strong style="font-family: monospace;">#{{ booking.reference }}</strong>
                     <span class="cell-sub" style="font-weight: 600; color: #1e4526; font-size: 11px;">
@@ -1914,7 +2119,19 @@
                   <td>{{ booking.travellers }} {{ 'guest' if booking.travellers == 1 else 'guests' }}</td>
                   <td><strong>{{ (booking.total_paise / 100)|inr }}</strong></td>
                   {% if g.user.role == 'agent' %}
-                    <td><strong style="color: #047857; font-size: 13.5px;">{{ (booking.total_paise * 10 // 10000)|inr }}</strong><br><small style="color: #059669; font-size: 10px;">(10% Flat Cut)</small></td>
+                    <td>
+                      {% if booking.status == 'cancelled' %}
+                        <del style="color:#94a3b8; font-size:11.5px;">{{ (booking.total_paise * 10 // 10000)|inr }}</del>
+                        <strong style="color: #b91c1c; font-size: 13px; display:block;">₹0 (Revoked)</strong>
+                        <small style="color: #b91c1c; font-size: 10px;">Commission Clawed Back</small>
+                      {% elif booking.status == 'pending' %}
+                        <strong style="color: #92400e; font-size: 13px;">{{ (booking.total_paise * 10 // 10000)|inr }}</strong><br>
+                        <small style="color: #92400e; font-size: 10px;">(Pending Payment)</small>
+                      {% else %}
+                        <strong style="color: #047857; font-size: 13.5px;">{{ (booking.total_paise * 10 // 10000)|inr }}</strong><br>
+                        <small style="color: #059669; font-size: 10px;">(10% Flat Cut)</small>
+                      {% endif %}
+                    </td>
                   {% endif %}
                   <td>
                     {% if booking.payment_ref %}
@@ -1924,77 +2141,90 @@
                       <span class="status-badge status-confirmed">PAID</span>
                     {% else %}
                       <span class="status-badge" style="background:#fff3e0; color:#e65100; font-size: 10px; font-weight: 700;">PAY LATER</span>
+                      {% if booking.status == 'pending' and booking.hold_expires_at %}
+                        <span class="cell-sub hold-countdown" data-expires="{{ booking.hold_expires_at }}" style="font-size: 10px; color: #b45309; font-weight: 700; display: block; margin-top: 3px;">⏳ 3-day hold active</span>
+                      {% endif %}
                     {% endif %}
                   </td>
-                  <td><span class="status-badge status-{{ booking.status }}">{{ booking.status|title }}</span></td>
+                  <td>
+                    <span class="status-badge status-{{ booking.status }}" data-status-badge-id="{{ booking.id }}">{{ booking.status|title }}</span>
+                    {% if booking.status == 'cancelled' and booking.cancel_reason %}
+                      <span class="cell-sub" style="font-size: 10px; color: #991b1b; max-width: 170px; display: block;">{{ booking.cancel_reason }}</span>
+                    {% endif %}
+                  </td>
                   <td class="action-cell">
-                    <!-- Soft-Copy Travel Voucher & Admin Consolidated Detail Button -->
                     {% if g.user.role == 'admin' %}
                       <a href="{{ url_for('dashboard', view='booking_detail', id=booking.id) }}" class="mini-action" style="background:#0f172a; color:#fff; border-color:#0f172a; text-decoration:none; margin-right:4px;">Details ↗</a>
                     {% endif %}
+                    <a href="{{ url_for('booking_invoice_pdf', reference=booking.reference) }}" class="mini-action" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; text-decoration:none; margin-right:4px;" title="Download Official Tax Invoice (PDF)">⬇ Invoice (PDF)</a>
                     <a href="{{ url_for('booking_voucher', reference=booking.reference) }}" target="_blank" class="mini-action" style="background:#eef7ee; color:#1b5e20; border-color:#c4e2c7; text-decoration:none; margin-right:4px;" title="View &amp; Print Official Soft-Copy Travel Voucher">Voucher 📄</a>
 
-                    {% if booking.status == 'pending' %}
-                      {% if g.user.role == 'customer' %}
-                        <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline;">
+                    {% if not (g.user.role == 'admin' and show_archived_90d) %}
+                      {% if booking.status == 'pending' %}
+                        {% if g.user.role == 'customer' %}
+                          <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline; margin-right: 4px;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="pay_method" value="UPI Instant">
+                            <button class="mini-action" title="Pay and confirm reservation">Pay Online (UPI) ↗</button>
+                          </form>
+                          <button type="button" class="mini-action danger-action" onclick="openCancelModal({{ booking.id }}, '{{ booking.reference }}')" title="View refund policy &amp; cancel booking">Cancel Booking</button>
+                        {% elif g.user.role == 'admin' %}
+                          <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button class="mini-action" title="Record payment and confirm reservation">Record payment ↗</button>
+                          </form>
+                          <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline; margin-left: 4px;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="status" value="cancelled">
+                            <button class="mini-action danger-action">Cancel</button>
+                          </form>
+                        {% elif g.user.role == 'agent' %}
+                          <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="status" value="cancelled">
+                            <button class="mini-action danger-action" title="Cancel client reservation">Cancel booking ✕</button>
+                          </form>
+                        {% endif %}
+                      {% elif booking.status == 'confirmed' %}
+                        {% if g.user.role == 'customer' %}
+                          <button type="button" class="mini-action danger-action" onclick="openCancelModal({{ booking.id }}, '{{ booking.reference }}')" title="View refund policy &amp; cancel booking">Cancel Booking</button>
+                        {% elif g.user.role == 'admin' %}
+                          <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="status" value="completed">
+                            <button class="mini-action" title="Complete journey and credit commissions">Complete trip ↗</button>
+                          </form>
+                          <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline; margin-left: 4px;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="status" value="cancelled">
+                            <button class="mini-action danger-action">Cancel</button>
+                          </form>
+                        {% elif g.user.role == 'agent' %}
+                          <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="status" value="cancelled">
+                            <button class="mini-action danger-action" title="Cancel booking manually">Cancel booking ✕</button>
+                          </form>
+                        {% endif %}
+                      {% elif g.user.role == 'customer' and booking.status == 'completed' and not booking.reviewed %}
+                        <form method="post" action="{{ url_for('submit_review', booking_id=booking.id) }}" class="booking-review-form">
                           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="pay_method" value="UPI Instant">
-                          <button class="mini-action" title="Pay and confirm reservation">Pay Online (UPI) ↗</button>
+                          <label class="sr-only" for="rating-{{ booking.id }}">Your rating</label>
+                          <select id="rating-{{ booking.id }}" name="rating" aria-label="Your rating">
+                            <option value="5">★★★★★ Excellent</option>
+                            <option value="4">★★★★☆ Very Good</option>
+                            <option value="3">★★★☆☆ Average</option>
+                            <option value="2">★★☆☆☆ Poor</option>
+                            <option value="1">★☆☆☆☆ Terrible</option>
+                          </select>
+                          <textarea id="review-{{ booking.id }}" name="body" minlength="20" maxlength="1000" placeholder="Share a note about your trip (20 characters min)" required></textarea>
+                          <button class="mini-action">Share review ↗</button>
                         </form>
-                      {% elif g.user.role == 'admin' %}
-                        <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <button class="mini-action" title="Record payment and confirm reservation">Record payment ↗</button>
-                        </form>
-                        <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline; margin-left: 4px;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="status" value="cancelled">
-                          <button class="mini-action danger-action">Cancel</button>
-                        </form>
-                      {% elif g.user.role == 'agent' %}
-                        <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="status" value="cancelled">
-                          <button class="mini-action danger-action" title="Cancel client reservation">Cancel booking ✕</button>
-                        </form>
+                      {% elif g.user.role == 'customer' and booking.reviewed %}
+                        <span class="cell-sub">Review shared · thank you!</span>
+                      {% else %}
+                        <span class="cell-sub">{{ booking.status|title }}</span>
                       {% endif %}
-                    {% elif booking.status == 'confirmed' %}
-                      {% if g.user.role == 'admin' %}
-                        <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="status" value="completed">
-                          <button class="mini-action" title="Complete journey and credit commissions">Complete trip ↗</button>
-                        </form>
-                        <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline; margin-left: 4px;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="status" value="cancelled">
-                          <button class="mini-action danger-action">Cancel</button>
-                        </form>
-                      {% elif g.user.role == 'agent' %}
-                        <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <input type="hidden" name="status" value="cancelled">
-                          <button class="mini-action danger-action" title="Cancel booking manually">Cancel booking ✕</button>
-                        </form>
-                      {% endif %}
-                    {% elif g.user.role == 'customer' and booking.status == 'completed' and not booking.reviewed %}
-                      <form method="post" action="{{ url_for('submit_review', booking_id=booking.id) }}" class="booking-review-form">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <label class="sr-only" for="rating-{{ booking.id }}">Your rating</label>
-                        <select id="rating-{{ booking.id }}" name="rating" aria-label="Your rating">
-                          <option value="5">★★★★★ Excellent</option>
-                          <option value="4">★★★★☆ Very Good</option>
-                          <option value="3">★★★☆☆ Average</option>
-                          <option value="2">★★☆☆☆ Poor</option>
-                          <option value="1">★☆☆☆☆ Terrible</option>
-                        </select>
-                        <textarea id="review-{{ booking.id }}" name="body" minlength="20" maxlength="1000" placeholder="Share a note about your trip (20 characters min)" required></textarea>
-                        <button class="mini-action">Share review ↗</button>
-                      </form>
-                    {% elif g.user.role == 'customer' and booking.reviewed %}
-                      <span class="cell-sub">Review shared · thank you!</span>
-                    {% else %}
-                      <span class="cell-sub">{{ booking.status|title }}</span>
                     {% endif %}
                   </td>
                 </tr>
@@ -2222,6 +2452,26 @@
             </label>
             <button type="submit" class="button button-dark" style="height: 38px;">Apply Adjustment ↗</button>
           </form>
+          {% if wallet_adjustments_list %}
+            <div class="table-scroll" style="margin-top: 14px;">
+              <table>
+                <thead><tr><th>ID</th><th>PARTNER</th><th>DIRECTION</th><th>AMOUNT</th><th>REASON</th><th>APPROVED BY</th><th>DATE</th></tr></thead>
+                <tbody>
+                  {% for wa in wallet_adjustments_list %}
+                    <tr>
+                      <td>#{{ wa.id }}</td>
+                      <td><strong>{{ wa.agent_name }}</strong> <small>({{ wa.agent_code }})</small></td>
+                      <td><span class="status-badge {{ 'status-confirmed' if wa.direction == 'credit' else 'status-cancelled' }}">{{ wa.direction|title }}</span></td>
+                      <td><strong>{{ (wa.amount_paise / 100)|inr }}</strong></td>
+                      <td>{{ wa.reason }}</td>
+                      <td>{{ wa.approver_name or 'Admin' }}</td>
+                      <td>{{ wa.created_at[:16] }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
         </section>
       {% endif %}
 
@@ -2732,9 +2982,136 @@
     {% elif view == 'commissions' %}
       <section class="page-heading">
         <div>
-          <span class="eyebrow">BALANCED DOUBLE-ENTRY LEDGER ENGINE</span>
-          <h1>Commission Architecture &amp; <em>Rule Matrix.</em></h1>
-          <p class="muted">Live centralized rates read by the double-entry settlement engine. Historical settled transactions retain their immutable rule snapshot.</p>
+          <span class="eyebrow">BALANCED DOUBLE-ENTRY LEDGER ENGINE · {{ period_label|upper }}</span>
+          <h1>Commission Dashboard &amp; <em>Financial Metrics.</em></h1>
+          <p class="muted">Track all generated commissions, cancellation clawbacks, tier distributions, owner share, and partner wallet liabilities in real time.</p>
+        </div>
+        {% if has_permission('reports') %}
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="{{ url_for('export_admin_report', report='commissions', fmt='xlsx', period=period, start_date=start_date, end_date=end_date) }}" class="button button-green">⬇ Export Excel (.xlsx)</a>
+            <a href="{{ url_for('export_admin_report', report='commissions', fmt='pdf', period=period, start_date=start_date, end_date=end_date) }}" class="button button-dark">⬇ Export PDF</a>
+          </div>
+        {% endif %}
+      </section>
+
+      <form method="get" action="{{ url_for('dashboard') }}" class="date-filter-bar">
+        <input type="hidden" name="view" value="commissions">
+        <strong style="font-size: 11px; color: #0f172a; text-transform: uppercase; letter-spacing: .5px; margin-right: 4px;">📅 Period:</strong>
+        {% for pkey, plabel in date_presets %}
+          {% if pkey != 'custom' %}
+            <a class="mini-action" href="{{ url_for('dashboard', view='commissions', period=pkey) }}" style="{% if period == pkey %}background:#0f172a;color:#fff;border-color:#0f172a;{% endif %}text-decoration:none;">{{ plabel }}</a>
+          {% endif %}
+        {% endfor %}
+        <div style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap;">
+          <input type="date" name="start_date" value="{{ start_date or '' }}" style="height: 30px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+          <span style="font-size: 11px; color: #64748b;">to</span>
+          <input type="date" name="end_date" value="{{ end_date or '' }}" style="height: 30px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px;">
+          <button type="submit" name="period" value="custom" class="mini-action" style="background: #ea580c; color: #fff; border-color: #ea580c;">Filter</button>
+        </div>
+      </form>
+
+      <!-- Comprehensive Commission & Financial KPIs -->
+      <section class="admin-kpi-grid admin-kpi-grid-3" style="margin-bottom: 24px;">
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>GROSS AGENT COMMISSIONS</span></div>
+          <strong style="color: #047857;">{{ ((commission_dashboard.gross_agent_comm_paise or 0) / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Direct: {{ ((commission_dashboard.gross_direct_paise or 0) / 100)|inr }} · Overrides: {{ ((commission_dashboard.gross_override_paise or 0) / 100)|inr }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>REVOKED / CLAWED BACK</span></div>
+          <strong style="color: #b91c1c;">{{ ((commission_dashboard.clawed_back_agent_paise or 0) / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Automatically reversed on cancellations</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>NET AGENT COMMISSIONS</span></div>
+          <strong style="color: #095ec2;">{{ ((commission_dashboard.net_agent_comm_paise or 0) / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Net accrued after clawbacks</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>PLATFORM OWNER SHARE (10%)</span></div>
+          <strong>{{ ((commission_dashboard.net_owner_paise or 0) / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Gross: {{ ((commission_dashboard.gross_owner_paise or 0) / 100)|inr }} · Reversed: {{ ((commission_dashboard.clawed_back_owner_paise or 0) / 100)|inr }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>LIVE WALLET LIABILITY</span></div>
+          <strong>{{ ((finance_summary.live_wallet_liability_paise or 0) / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Settled Payouts: {{ ((finance_summary.paid_settlements_paise or 0) / 100)|inr }}</span></div>
+        </article>
+        <article class="admin-kpi-card">
+          <div class="admin-kpi-top"><span>GROSS BOOKING &amp; SURPLUS</span></div>
+          <strong>{{ ((finance_summary.collected_cash_paise or 0) / 100)|inr }}</strong>
+          <div class="admin-kpi-sub"><span>Net Surplus: {{ ((finance_summary.net_operating_surplus_paise or 0) / 100)|inr }}</span></div>
+        </article>
+      </section>
+
+      <!-- Tier-by-Tier Commission Distribution (Live Ledger) -->
+      <section class="panel table-panel" style="margin-bottom: 24px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">TIER-BY-TIER LEDGER DISTRIBUTION</span>
+            <h2>Commission Breakdown by Hierarchy Tier</h2>
+          </div>
+          <span class="badge" style="background: {{ '#ecfdf5' if finance_summary.ledger_balanced else '#fee2e2' }}; color: {{ '#047857' if finance_summary.ledger_balanced else '#b91c1c' }}; padding: 4px 10px; border-radius: 9999px; font-weight: 700; font-size: 12px;">
+            {{ 'Balanced (Dr = Cr)' if finance_summary.ledger_balanced else 'Variance Detected' }}
+          </span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>RECIPIENT TIER</th><th>LEDGER ENTRIES</th><th>NET COMMISSION GENERATED (INR)</th></tr></thead>
+            <tbody>
+              {% for row in l1_l4_commission_stats %}
+                <tr>
+                  <td>
+                    {% if row.tier == 0 %}<strong>Platform Owner Share (10% Flat)</strong>
+                    {% else %}<strong>Level {{ row.tier }} Partner Tier</strong>{% endif %}
+                  </td>
+                  <td>{{ row.entries_count }} line(s)</td>
+                  <td><strong style="color: #047857;">{{ (row.net_paise / 100)|inr }}</strong></td>
+                </tr>
+              {% else %}
+                <tr><td colspan="3" class="empty-cell">No commission ledger entries recorded in this period yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Per-Booking Commission & Clawback Tracker -->
+      <section class="panel table-panel" style="margin-bottom: 24px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">BOOKING-LEVEL COMMISSION &amp; CLAWBACK AUDIT</span>
+            <h2>Booking Commission Ledger ({{ commission_dashboard.booking_commissions|length if commission_dashboard.booking_commissions else 0 }})</h2>
+          </div>
+          <input class="table-search" type="search" placeholder="Filter by booking ref, agent, package…" data-table-search>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>BOOKING REF</th><th>PACKAGE &amp; DATE</th><th>BOOKING STATUS</th><th>AGENT</th><th>DIRECT CUT</th><th>OVERRIDES</th><th>CLAWED BACK</th><th>NET AGENT</th><th>OWNER SHARE</th></tr></thead>
+            <tbody>
+              {% for bc in (commission_dashboard.booking_commissions or []) %}
+                {% set net_ag = bc.direct_comm_paise + bc.override_comm_paise - bc.clawed_back_paise %}
+                <tr>
+                  <td><a href="{{ url_for('dashboard', view='booking_detail', id=bc.id) }}" style="font-weight:800; color:#0f172a; text-decoration:underline;">#{{ bc.reference }}</a></td>
+                  <td><strong>{{ bc.package_title }}</strong><span class="cell-sub">{{ bc.travel_date }} · {{ (bc.total_paise / 100)|inr }}</span></td>
+                  <td><span class="status-badge status-{{ bc.status }}">{{ bc.status|title }}</span></td>
+                  <td><code>{{ bc.agent_code }}</code>{% if bc.agent_depth %}<span class="cell-sub">L{{ bc.agent_depth }} · {{ bc.agent_name }}</span>{% endif %}</td>
+                  <td>{{ (bc.direct_comm_paise / 100)|inr }}</td>
+                  <td>{{ (bc.override_comm_paise / 100)|inr }}</td>
+                  <td>
+                    {% if bc.clawed_back_paise > 0 %}
+                      <strong style="color: #b91c1c;">−{{ (bc.clawed_back_paise / 100)|inr }}</strong>
+                      <span class="cell-sub" style="color: #b91c1c; font-size: 10px;">Revoked</span>
+                    {% else %}—{% endif %}
+                  </td>
+                  <td><strong style="color: {{ '#b91c1c' if bc.clawed_back_paise > 0 else '#047857' }};">{{ (net_ag / 100)|inr }}</strong></td>
+                  <td><strong>{{ (bc.net_owner_paise / 100)|inr }}</strong></td>
+                </tr>
+              {% else %}
+                <tr><td colspan="9" class="empty-cell">No bookings recorded for commission tracking yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -2827,27 +3204,30 @@
         <div class="panel-heading">
           <div>
             <span class="eyebrow">PARTNER COMMISSION STATEMENTS</span>
-            <h2>Agent-Wise Statements &amp; Downloads</h2>
+            <h2>Agent-Wise Commission Summary, Clawbacks &amp; Downloads</h2>
           </div>
           <a href="{{ url_for('dashboard', view='agents') }}" class="text-link">All Partners ({{ all_agents_directory|length }}) ↗</a>
         </div>
         <div class="table-scroll">
           <table>
-            <thead><tr><th>PARTNER</th><th>CODE</th><th>TIER</th><th>WALLET BALANCE</th><th>STATEMENT EXPORTS</th></tr></thead>
+            <thead><tr><th>PARTNER</th><th>CODE</th><th>TIER</th><th>GROSS EARNED</th><th>CLAWED BACK</th><th>WITHDRAWN</th><th>NET WALLET BALANCE</th><th>STATEMENT EXPORTS</th></tr></thead>
             <tbody>
-              {% for a in all_agents_directory[:12] %}
+              {% for a in (commission_dashboard.agent_commission_summary or []) %}
                 <tr>
                   <td><a href="{{ url_for('dashboard', view='agent_detail', id=a.id) }}" style="font-weight:700; color:#0f172a; text-decoration:underline;">{{ a.name }}</a></td>
                   <td><code>{{ a.code }}</code></td>
                   <td>Level {{ a.depth }}</td>
-                  <td><strong>{{ (a.wallet_balance_paise / 100)|inr }}</strong></td>
+                  <td><strong style="color: #047857;">{{ (a.gross_earned_paise / 100)|inr }}</strong></td>
+                  <td>{% if a.clawed_back_paise > 0 %}<strong style="color: #b91c1c;">−{{ (a.clawed_back_paise / 100)|inr }}</strong>{% else %}₹0{% endif %}</td>
+                  <td>{{ (a.withdrawn_paise / 100)|inr }}</td>
+                  <td><strong style="color: {{ '#b91c1c' if a.wallet_balance_paise < 0 else '#0f172a' }};">{{ (a.wallet_balance_paise / 100)|inr }}</strong></td>
                   <td style="display:flex; gap:6px;">
                     <a href="{{ url_for('export_agent_statement', agent_id=a.id, fmt='pdf') }}" class="mini-action" style="text-decoration:none;">PDF</a>
                     <a href="{{ url_for('export_agent_statement', agent_id=a.id, fmt='xlsx') }}" class="mini-action" style="text-decoration:none;">Excel</a>
                   </td>
                 </tr>
               {% else %}
-                <tr><td colspan="5" class="empty-cell">No active partners found.</td></tr>
+                <tr><td colspan="8" class="empty-cell">No active partners found.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -3124,6 +3504,12 @@
                     {% else %}
                       <span class="cell-sub">Resolved</span>
                     {% endif %}
+                    {% if has_permission('crm') %}
+                      <form method="post" action="{{ url_for('convert_inquiry_to_lead', inquiry_id=inquiry.id) }}" style="display:inline; margin-left: 4px;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="mini-action" style="background:#fff7ed; color:#c2410c; border-color:#fdba74;" title="Create CRM Lead from this inquiry">+ CRM Lead</button>
+                      </form>
+                    {% endif %}
                   </td>
                 </tr>
               {% else %}
@@ -3214,22 +3600,34 @@
                     <span class="cell-sub">{{ em.recipient_email }}</span>
                   </td>
                   <td>
-                    <strong style="font-family: monospace;">#{{ em.booking_ref }}</strong>
+                    <strong style="font-family: monospace;">{{ ('#' ~ em.booking_ref) if em.booking_ref else 'Account Security' }}</strong>
                   </td>
                   <td>
                     {% if em.email_type == 'booking_confirmed' %}
                       <span class="status-badge status-confirmed" style="font-size: 9px; padding: 3px 8px;">CONFIRMED</span>
                     {% elif em.email_type == 'trip_completed' %}
                       <span class="status-badge status-completed" style="font-size: 9px; padding: 3px 8px;">COMPLETED</span>
+                    {% elif em.email_type == 'booking_cancelled' %}
+                      <span class="status-badge status-cancelled" style="font-size: 9px; padding: 3px 8px;">CANCELLED</span>
+                    {% elif em.email_type == 'password_reset' %}
+                      <span class="status-badge" style="background:#e0f2fe; color:#0369a1; font-size: 9px; padding: 3px 8px;">RESET LINK</span>
                     {% else %}
                       <span class="status-badge status-pending" style="font-size: 9px; padding: 3px 8px;">RESERVED</span>
                     {% endif %}
                   </td>
                   <td>
                     <span style="font-size: 12px; font-weight: 600; color: #213d29;">{{ em.subject }}</span>
+                    {% if em.attachment_name %}
+                      <span class="cell-sub" style="color: #095ec2; font-size: 10.5px;">📎 {{ em.attachment_name }} ({{ ((em.attachment_size or 0) / 1024)|round(1) }} KB)</span>
+                    {% endif %}
                   </td>
-                  <td>
-                    <a href="{{ url_for('booking_voucher', reference=em.booking_ref) }}" target="_blank" class="mini-action" style="text-decoration: none;">View Voucher ↗</a>
+                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                    {% if em.booking_ref %}
+                      <a href="{{ url_for('booking_invoice_pdf', reference=em.booking_ref) }}" class="mini-action" style="text-decoration: none;">⬇ Invoice PDF</a>
+                      <a href="{{ url_for('booking_voucher', reference=em.booking_ref) }}" target="_blank" class="mini-action" style="text-decoration: none;">Voucher ↗</a>
+                    {% else %}
+                      <span class="cell-sub">{{ (em.delivery_channel or 'outbox')|replace('_',' ')|title }}</span>
+                    {% endif %}
                   </td>
                 </tr>
               {% else %}
@@ -3628,9 +4026,10 @@
                       <a href="{{ url_for('export_departure_manifest', departure_id=dep.id, fmt='xlsx') }}" class="mini-action" style="text-decoration:none;">XLSX</a>
                       <form method="post" action="{{ url_for('manage_departure') }}" style="display: flex; gap: 4px; align-items: center; margin: 0;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="departure_id" value="{{ dep.id }}">
                         <input type="hidden" name="package_id" value="{{ dep.package_id }}">
-                        <input type="hidden" name="departure_date" value="{{ dep.departure_date }}">
-                        <input type="hidden" name="return_date" value="{{ dep.return_date or '' }}">
+                        <input name="departure_date" type="date" value="{{ dep.departure_date }}" {% if (dep.confirmed_seats + dep.pending_seats) > 0 %}readonly title="Date locked while bookings exist"{% endif %} style="height: 28px; font-size: 11px; padding: 2px 4px;">
+                        <input type="hidden" name="return_date" value="">
                         <input name="capacity" type="number" min="{{ dep.confirmed_seats + dep.pending_seats }}" max="5000" value="{{ dep.capacity }}" style="width: 58px; height: 28px; font-size: 12px; padding: 2px 6px;">
                         <select name="status" style="height: 28px; font-size: 11px;">
                           <option value="open" {{ 'selected' if dep.status == 'open' }}>Open</option>
@@ -3639,6 +4038,12 @@
                         </select>
                         <button type="submit" class="mini-action">Save</button>
                       </form>
+                      {% if (dep.confirmed_seats + dep.pending_seats) == 0 %}
+                        <form method="post" action="{{ url_for('delete_departure', departure_id=dep.id) }}" style="margin: 0;" onsubmit="return confirm('Delete unused departure {{ dep.departure_date }}?');">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <button type="submit" class="mini-action danger-action" title="Delete unused departure date">Del ✕</button>
+                        </form>
+                      {% endif %}
                     </div>
                   </td>
                 </tr>
@@ -3877,6 +4282,47 @@
       {% endif %}
 
 
+      <section class="panel form-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">TRAVELLER MANIFEST</span><h2>Passengers on Booking ({{ booking_passengers|length }})</h2></div></div>
+        <div class="table-scroll" style="margin-bottom: 12px;">
+          <table>
+            <thead><tr><th>FULL NAME</th><th>AGE</th><th>GENDER</th><th>ID TYPE</th><th>ID / PASSPORT NO</th></tr></thead>
+            <tbody>
+              {% for px in booking_passengers %}
+                <tr><td><strong>{{ px.full_name }}</strong></td><td>{{ px.age or '—' }}</td><td>{{ px.gender or '—' }}</td><td>{{ px.id_type or '—' }}</td><td><code>{{ px.id_number or '—' }}</code></td></tr>
+              {% else %}
+                <tr><td colspan="5" class="empty-cell">No passenger manifest records added yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <form method="post" action="{{ url_for('add_booking_passenger', booking_id=booking_detail.id) }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input name="full_name" type="text" required placeholder="Passenger Full Name" style="height: 34px;">
+          <input name="age" type="number" min="0" max="120" placeholder="Age" style="height: 34px;">
+          <select name="gender" style="height: 34px;"><option value="">Gender</option><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option></select>
+          <select name="id_type" style="height: 34px;"><option value="">ID Type</option><option value="Aadhaar">Aadhaar</option><option value="Passport">Passport</option><option value="PAN">PAN</option><option value="Driving License">Driving License</option></select>
+          <input name="id_number" type="text" placeholder="ID Number" style="height: 34px;">
+          <button type="submit" class="button button-dark" style="min-height: 34px;">+ Add Passenger</button>
+        </form>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">GATEWAY LOG</span><h2>Payment Transactions ({{ booking_payment_transactions|length }})</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>TX REF</th><th>GATEWAY</th><th>METHOD</th><th>AMOUNT</th><th>GW FEE</th><th>STATUS</th><th>DATE</th></tr></thead>
+            <tbody>
+              {% for pt in booking_payment_transactions %}
+                <tr><td><code>{{ pt.tx_ref }}</code></td><td>{{ pt.gateway }}</td><td>{{ pt.payment_method or '—' }}</td><td><strong>{{ (pt.amount_paise / 100)|inr }}</strong></td><td>{{ (pt.gateway_fee_paise / 100)|inr }}</td><td><span class="status-badge">{{ pt.status|title }}</span></td><td>{{ pt.created_at[:16] }}</td></tr>
+              {% else %}
+                <tr><td colspan="7" class="empty-cell">No gateway payment transactions recorded yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="panel table-panel">
         <div class="panel-heading"><div><span class="eyebrow">COMPLETE ACTIVITY TIMELINE</span><h2>Audit &amp; Email History</h2></div></div>
         <div class="table-scroll">
@@ -3962,8 +4408,13 @@
 
       {% if has_permission('agent_manage') %}
         <section class="panel form-panel" style="margin-bottom: 20px; border-left: 4px solid #ea580c;">
-          <div class="panel-heading"><div><span class="eyebrow">KYC VERIFICATION WORKFLOW</span><h2>Update KYC Status</h2></div></div>
-          <form method="post" action="{{ url_for('verify_partner_kyc', agent_id=agent_detail.id) }}" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: end;">
+          <div class="panel-heading">
+            <div><span class="eyebrow">KYC VERIFICATION WORKFLOW</span><h2>Update KYC Status &amp; Document</h2></div>
+            {% if agent_detail.kyc_doc_file %}
+              <a href="{{ url_for('download_partner_kyc_doc', agent_id=agent_detail.id) }}" class="mini-action" style="text-decoration:none;">⬇ Download KYC Doc ({{ agent_detail.kyc_doc_type or 'File' }})</a>
+            {% endif %}
+          </div>
+          <form method="post" action="{{ url_for('verify_partner_kyc', agent_id=agent_detail.id) }}" enctype="multipart/form-data" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label style="font-size: 12px; font-weight: 700;">KYC Decision
               <select name="kyc_status" style="height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px;">
@@ -3972,10 +4423,22 @@
                 <option value="rejected" {{ 'selected' if agent_detail.kyc_status == 'rejected' }}>Rejected ✕</option>
               </select>
             </label>
-            <label style="font-size: 12px; font-weight: 700; flex: 1; min-width: 220px;">Verification Notes
+            <label style="font-size: 12px; font-weight: 700;">Doc Type
+              <input name="kyc_doc_type" type="text" value="{{ agent_detail.kyc_doc_type or '' }}" placeholder="PAN / Aadhaar / GST" style="height: 36px;">
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">Doc Number
+              <input name="kyc_doc_number" type="text" value="{{ agent_detail.kyc_doc_number or '' }}" placeholder="Document ID" style="height: 36px;">
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">Upload KYC Doc (PNG/JPG/PDF)
+              <input name="kyc_doc_file" type="file" accept=".png,.jpg,.jpeg,.pdf" style="font-size: 11px;">
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">Verification Notes
               <input name="kyc_notes" type="text" value="{{ agent_detail.kyc_notes or '' }}" placeholder="PAN / Aadhaar / Bank verified" style="height: 36px;">
             </label>
-            <button type="submit" class="button button-dark" style="min-height: 36px;">Save KYC Status</button>
+            <label style="font-size: 12px; font-weight: 700;">Internal Partner Notes
+              <input name="notes" type="text" value="{{ agent_detail.notes or '' }}" placeholder="Tier/onboarding remarks" style="height: 36px;">
+            </label>
+            <button type="submit" class="button button-dark" style="min-height: 36px;">Save KYC &amp; Notes</button>
           </form>
         </section>
       {% endif %}
@@ -4242,7 +4705,7 @@
         </div>
       </section>
 
-      <section class="panel table-panel">
+      <section class="panel table-panel" style="margin-bottom: 20px;">
         <div class="panel-heading"><div><span class="eyebrow">FINANCE ENTRIES &amp; EXPENSE LEDGER</span><h2>{{ finance_entries|length }} Recorded Entries</h2></div></div>
         <div class="table-scroll">
           <table><thead><tr><th>DATE</th><th>CATEGORY</th><th>REFERENCE</th><th>DESCRIPTION</th><th>ACTOR</th><th>AMOUNT</th></tr></thead>
@@ -4253,6 +4716,20 @@
           </tbody></table>
         </div>
       </section>
+
+      {% if operating_expenses_list %}
+        <section class="panel table-panel">
+          <div class="panel-heading"><div><span class="eyebrow">OPERATIONAL OVERHEADS</span><h2>Operating Expenses ({{ operating_expenses_list|length }})</h2></div></div>
+          <div class="table-scroll">
+            <table><thead><tr><th>DATE</th><th>CATEGORY</th><th>VENDOR</th><th>REFERENCE</th><th>DESCRIPTION</th><th>AMOUNT</th></tr></thead>
+            <tbody>
+              {% for oe in operating_expenses_list %}
+                <tr><td>{{ oe.expense_date }}</td><td>{{ oe.category }}</td><td>{{ oe.vendor or '—' }}</td><td><code>{{ oe.reference or '—' }}</code></td><td>{{ oe.description }}</td><td><strong>{{ (oe.amount_paise/100)|inr }}</strong></td></tr>
+              {% endfor %}
+            </tbody></table>
+          </div>
+        </section>
+      {% endif %}
 
     <!-- =================================================================== -->
     <!-- VIEW: ENTERPRISE REPORTS & EXPORTS (EXCEL + PDF + PRINT) -->
@@ -4676,6 +5153,340 @@
         </div>
       </section>
 
+    <!-- =================================================================== -->
+    <!-- VIEW: CRM & LEADS PIPELINE -->
+    <!-- =================================================================== -->
+    {% elif view == 'crm' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">SALES PIPELINE &amp; CONVERSIONS</span>
+          <h1>CRM Leads, <em>Follow-Ups &amp; Quotations.</em></h1>
+          <p class="muted">Track enquiries from initial capture through staff assignment, call follow-ups, custom quotes, and converted bookings.</p>
+        </div>
+      </section>
+
+      <section class="admin-kpi-grid" style="margin-bottom: 20px;">
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>TOTAL LEADS</span></div><strong>{{ crm_summary.total }}</strong><div class="admin-kpi-sub"><span>Open Pipeline: {{ crm_summary.open }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>QUOTED LEADS</span></div><strong>{{ crm_summary.quoted }}</strong><div class="admin-kpi-sub"><span>Active proposals sent</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>WON DEALS</span></div><strong>{{ crm_summary.won }}</strong><div class="admin-kpi-sub"><span>{{ crm_summary.conversion_pct }}% Conversion</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>PIPELINE VALUE</span></div><strong>{{ (crm_summary.pipeline_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Open estimated budgets</span></div></article>
+      </section>
+
+      <section class="panel form-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">CAPTURE LEAD</span><h2>Add New CRM Lead</h2></div></div>
+        <form method="post" action="{{ url_for('create_crm_lead') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input name="name" type="text" required placeholder="Lead Name" style="height: 36px;">
+          <input name="email" type="email" placeholder="Email" style="height: 36px;">
+          <input name="phone" type="tel" placeholder="Phone / WhatsApp" style="height: 36px;">
+          <select name="source" style="height: 36px;">
+            <option value="Website">Website</option>
+            <option value="WhatsApp">WhatsApp</option>
+            <option value="Referral Partner">Referral Partner</option>
+            <option value="Phone Call">Phone Call</option>
+          </select>
+          <select name="package_id" style="height: 36px;">
+            <option value="">Any Package…</option>
+            {% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
+          </select>
+          <select name="assigned_to" style="height: 36px;">
+            {% for st in crm_staff %}<option value="{{ st.id }}">{{ st.name }} ({{ st.admin_role }})</option>{% endfor %}
+          </select>
+          <input name="budget" type="number" step="1" min="0" placeholder="Est. Budget ₹" style="height: 36px;">
+          <input name="notes" type="text" placeholder="Requirements / dates" style="height: 36px;">
+          <button type="submit" class="button button-dark" style="min-height: 36px;">+ Create Lead</button>
+        </form>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">ACTIVE PIPELINE</span><h2>Leads ({{ crm_leads_list|length }})</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>LEAD</th><th>SOURCE / TRIP</th><th>ASSIGNED TO</th><th>STAGE</th><th>QUOTES &amp; LOGS</th><th>FOLLOW-UP / QUOTE</th></tr></thead>
+            <tbody>
+              {% for ld in crm_leads_list %}
+                <tr>
+                  <td><strong>{{ ld.name }}</strong><br><small class="muted">{{ ld.email or '—' }} · {{ ld.phone or '' }}</small></td>
+                  <td>{{ ld.source }}<br><small class="muted">{{ ld.package_title or 'Custom' }} {% if ld.budget_paise %}· {{ (ld.budget_paise/100)|inr }}{% endif %}</small></td>
+                  <td>{{ ld.assigned_name or 'Unassigned' }}</td>
+                  <td>
+                    <form method="post" action="{{ url_for('update_crm_lead', lead_id=ld.id) }}" style="display:flex; gap:4px; align-items:center;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <select name="stage" style="height: 28px; font-size: 11px;">
+                        {% for stg in ['new','contacted','qualified','quoted','won','lost'] %}
+                          <option value="{{ stg }}" {{ 'selected' if ld.stage == stg }}>{{ stg|title }}</option>
+                        {% endfor %}
+                      </select>
+                      <button class="mini-action">Save</button>
+                    </form>
+                  </td>
+                  <td><small>{{ ld.followup_count }} follow-up(s) · {{ ld.quote_count }} quote(s)</small></td>
+                  <td>
+                    <form method="post" action="{{ url_for('add_crm_followup', lead_id=ld.id) }}" style="display:flex; gap:4px; margin-bottom:4px; flex-wrap:wrap;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input name="summary" type="text" required minlength="4" placeholder="Call note…" style="height: 28px; width: 130px; font-size: 11px;">
+                      <input name="next_followup_date" type="date" style="height: 28px; font-size: 11px;">
+                      <button class="mini-action">+ Log</button>
+                    </form>
+                    <form method="post" action="{{ url_for('create_crm_quotation', lead_id=ld.id) }}" style="display:flex; gap:4px; flex-wrap:wrap;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input name="amount" type="number" required min="500" placeholder="Quote ₹" style="height: 28px; width: 90px; font-size: 11px;">
+                      <input name="travellers" type="number" min="1" value="2" style="height: 28px; width: 52px; font-size: 11px;">
+                      <button class="mini-action" style="background:#fff7ed; color:#c2410c;">Send Quote</button>
+                    </form>
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="6" class="empty-cell">No CRM leads yet. Add a lead above or promote a Contact Inbox message.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if crm_quotations_list or crm_followups_list %}
+        <section class="panel table-panel">
+          <div class="panel-heading"><div><span class="eyebrow">PROPOSALS &amp; CALL HISTORY</span><h2>Recent Quotations ({{ crm_quotations_list|length }}) &amp; Follow-Ups ({{ crm_followups_list|length }})</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>TYPE / REF</th><th>LEAD</th><th>PACKAGE / CHANNEL</th><th>AMOUNT / NEXT DATE</th><th>ACTOR</th><th>CREATED</th></tr></thead>
+              <tbody>
+                {% for qt in crm_quotations_list %}
+                  <tr><td><code>{{ qt.quote_ref }}</code></td><td>{{ qt.lead_name }}</td><td>{{ qt.package_title or 'Custom' }} ({{ qt.travellers }} pax)</td><td><strong>{{ (qt.quoted_paise/100)|inr }}</strong></td><td>{{ qt.creator_name or 'Admin' }}</td><td>{{ qt.created_at[:16] }}</td></tr>
+                {% endfor %}
+                {% for fu in crm_followups_list %}
+                  <tr><td>Follow-up ({{ fu.followup_type|title }})</td><td>{{ fu.lead_name }}</td><td>{{ fu.summary }}</td><td>Next: {{ fu.next_followup_date or '—' }}</td><td>{{ fu.actor_name or 'Admin' }}</td><td>{{ fu.created_at[:16] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+    <!-- =================================================================== -->
+    <!-- VIEW: SUPPLIER MANAGEMENT -->
+    <!-- =================================================================== -->
+    {% elif view == 'suppliers' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">VENDORS, HOTELS &amp; TRANSPORT PARTNERS</span>
+          <h1>Supplier <em>Management &amp; Payouts.</em></h1>
+          <p class="muted">Manage partner hotels, fleet operators, rate agreements, and supplier payouts synced directly with Finance P&amp;L.</p>
+        </div>
+      </section>
+
+      <section class="admin-kpi-grid" style="margin-bottom: 20px;">
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>SUPPLIERS</span></div><strong>{{ supplier_summary.total }}</strong><div class="admin-kpi-sub"><span>{{ supplier_summary.active }} Active</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>AGREEMENTS</span></div><strong>{{ supplier_summary.agreements }}</strong><div class="admin-kpi-sub"><span>Rate contracts</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>TOTAL SUPPLIER PAID</span></div><strong>{{ (supplier_summary.paid_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>Synced to Finance</span></div></article>
+      </section>
+
+      <section class="panel form-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">ONBOARD VENDOR</span><h2>Add Supplier</h2></div></div>
+        <form method="post" action="{{ url_for('create_supplier') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input name="name" type="text" required placeholder="Vendor / Hotel Name" style="height: 36px;">
+          <select name="category" style="height: 36px;">
+            <option value="Hotel / Resort">Hotel / Resort</option>
+            <option value="Fleet / Transport">Fleet / Transport</option>
+            <option value="DMC / Local Guide">DMC / Local Guide</option>
+            <option value="Flight Consolidator">Flight Consolidator</option>
+          </select>
+          <input name="contact_person" type="text" placeholder="Contact Person" style="height: 36px;">
+          <input name="email" type="email" placeholder="Vendor Email" style="height: 36px;">
+          <input name="phone" type="tel" placeholder="Phone" style="height: 36px;">
+          <input name="city" type="text" placeholder="City" style="height: 36px;">
+          <input name="gstin" type="text" placeholder="GSTIN (Optional)" style="height: 36px;">
+          <button type="submit" class="button button-dark" style="min-height: 36px;">+ Add Supplier</button>
+        </form>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 20px;">
+        <section class="panel form-panel">
+          <div class="panel-heading"><div><span class="eyebrow">CONTRACTS</span><h2>Record Rate Agreement</h2></div></div>
+          <form method="post" action="{{ url_for('create_supplier_agreement') }}" style="display: grid; gap: 8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <select name="supplier_id" required style="height: 36px;"><option value="">Select Supplier…</option>{% for s in suppliers_list %}<option value="{{ s.id }}">{{ s.name }} ({{ s.category }})</option>{% endfor %}</select>
+            <select name="package_id" style="height: 36px;"><option value="">Link Package (Optional)…</option>{% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select>
+            <input name="title" type="text" required placeholder="Agreement Title (e.g. FY26 Room Allotment)" style="height: 36px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+              <input name="rate" type="number" step="0.01" min="0" placeholder="Rate ₹" style="height: 36px;">
+              <input name="valid_from" type="date" style="height: 36px;">
+              <input name="valid_to" type="date" style="height: 36px;">
+            </div>
+            <button type="submit" class="button button-dark">Save Agreement</button>
+          </form>
+        </section>
+
+        <section class="panel form-panel">
+          <div class="panel-heading"><div><span class="eyebrow">DISBURSEMENT</span><h2>Log Supplier Payout</h2></div></div>
+          <form method="post" action="{{ url_for('create_supplier_payment') }}" style="display: grid; gap: 8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <select name="supplier_id" required style="height: 36px;"><option value="">Select Supplier…</option>{% for s in suppliers_list %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <input name="amount" type="number" step="0.01" min="1" required placeholder="Amount (₹)" style="height: 36px;">
+              <input name="payment_date" type="date" required value="{{ end_date or '' }}" style="height: 36px;">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <input name="payment_method" type="text" value="NEFT / Bank" placeholder="Payment Mode" style="height: 36px;">
+              <input name="reference" type="text" placeholder="UTR / Ref (auto if blank)" style="height: 36px;">
+            </div>
+            <input name="notes" type="text" placeholder="Settlement notes" style="height: 36px;">
+            <button type="submit" class="button button-green">Record Payout (Syncs Finance)</button>
+          </form>
+        </section>
+      </div>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">VENDOR DIRECTORY</span><h2>Suppliers ({{ suppliers_list|length }})</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>SUPPLIER</th><th>CATEGORY</th><th>CONTACT</th><th>AGREEMENTS</th><th>TOTAL PAID</th><th>STATUS</th><th>ACTION</th></tr></thead>
+            <tbody>
+              {% for s in suppliers_list %}
+                <tr>
+                  <td><strong>{{ s.name }}</strong><br><small class="muted">{{ s.city or '—' }} {{ '· GST ' ~ s.gstin if s.gstin else '' }}</small></td>
+                  <td>{{ s.category }}</td>
+                  <td>{{ s.contact_person or '—' }}<br><small class="muted">{{ s.email or '' }} {{ s.phone or '' }}</small></td>
+                  <td>{{ s.active_agreements }} active</td>
+                  <td><strong>{{ (s.total_paid_paise / 100)|inr }}</strong></td>
+                  <td><span class="status-badge {{ 'status-confirmed' if s.status == 'active' else 'status-cancelled' }}">{{ s.status|title }}</span></td>
+                  <td>
+                    <form method="post" action="{{ url_for('toggle_supplier_status', supplier_id=s.id) }}" style="margin:0;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <button class="mini-action">{{ 'Deactivate' if s.status == 'active' else 'Activate' }}</button>
+                    </form>
+                  </td>
+                </tr>
+              {% else %}<tr><td colspan="7" class="empty-cell">No suppliers added yet.</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if supplier_payments_list or supplier_agreements_list %}
+        <section class="panel table-panel">
+          <div class="panel-heading"><div><span class="eyebrow">AGREEMENTS &amp; PAYOUT LOG</span><h2>{{ supplier_payments_list|length }} Payout(s) · {{ supplier_agreements_list|length }} Agreement(s)</h2></div></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>SUPPLIER</th><th>TYPE / REF</th><th>DETAILS</th><th>AMOUNT / RATE</th><th>DATE / VALIDITY</th></tr></thead>
+              <tbody>
+                {% for sp in supplier_payments_list %}
+                  <tr><td><strong>{{ sp.supplier_name }}</strong></td><td>Payout <code>{{ sp.reference }}</code></td><td>{{ sp.payment_method }} {{ '· ' ~ sp.notes if sp.notes else '' }}</td><td><strong>{{ (sp.amount_paise/100)|inr }}</strong></td><td>{{ sp.payment_date }}</td></tr>
+                {% endfor %}
+                {% for sa in supplier_agreements_list %}
+                  <tr><td><strong>{{ sa.supplier_name }}</strong></td><td>Agreement</td><td>{{ sa.title }} {{ '(' ~ sa.package_title ~ ')' if sa.package_title else '' }}</td><td>{{ (sa.rate_paise/100)|inr }}</td><td>{{ sa.valid_from or '—' }} to {{ sa.valid_to or '—' }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+    <!-- =================================================================== -->
+    <!-- VIEW: MARKETING, BANNERS, COUPONS, ANNOUNCEMENTS & SEO -->
+    <!-- =================================================================== -->
+    {% elif view == 'marketing' and g.user.role == 'admin' %}
+      <section class="page-heading">
+        <div>
+          <span class="eyebrow">CAMPAIGNS, PROMO CODES &amp; SEARCH METADATA</span>
+          <h1>Marketing, <em>Coupons &amp; SEO.</em></h1>
+          <p class="muted">Manage homepage promo banners, instant discount coupon codes, system announcements, featured packages, and SEO titles.</p>
+        </div>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 20px;">
+        <section class="panel form-panel">
+          <div class="panel-heading"><div><span class="eyebrow">HOMEPAGE PROMOS</span><h2>Add Promo Banner</h2></div></div>
+          <form method="post" action="{{ url_for('create_marketing_banner') }}" style="display: grid; gap: 8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="title" type="text" required placeholder="Headline (e.g. Winter Himalayas 15% Off)" style="height: 36px;">
+            <input name="subtitle" type="text" placeholder="Subtitle / offer copy" style="height: 36px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <input name="badge_text" type="text" value="LIMITED OFFER" placeholder="Badge text" style="height: 36px;">
+              <input name="cta_label" type="text" value="Explore Trips" placeholder="Button label" style="height: 36px;">
+            </div>
+            <button type="submit" class="button button-dark">Publish Banner</button>
+          </form>
+        </section>
+
+        <section class="panel form-panel">
+          <div class="panel-heading"><div><span class="eyebrow">DISCOUNT ENGINE</span><h2>Create Promo Coupon</h2></div></div>
+          <form method="post" action="{{ url_for('create_coupon') }}" style="display: grid; gap: 8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <input name="code" type="text" required placeholder="Code (e.g. WELCOME10)" style="height: 36px; text-transform: uppercase;">
+              <select name="discount_type" style="height: 36px;"><option value="percent">% Percentage Off</option><option value="flat">₹ Flat Discount</option></select>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+              <input name="discount_value" type="number" required min="1" placeholder="Value (% or ₹)" style="height: 36px;">
+              <input name="max_discount" type="number" min="0" placeholder="Max Cap ₹" style="height: 36px;">
+              <input name="usage_limit" type="number" min="1" value="100" placeholder="Limit" style="height: 36px;">
+            </div>
+            <button type="submit" class="button button-green">Create Coupon</button>
+          </form>
+        </section>
+
+        <section class="panel form-panel">
+          <div class="panel-heading"><div><span class="eyebrow">NOTICE BOARD</span><h2>Post Announcement</h2></div></div>
+          <form method="post" action="{{ url_for('create_announcement') }}" style="display: grid; gap: 8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="title" type="text" required placeholder="Notice Title" style="height: 36px;">
+            <input name="message" type="text" required placeholder="Announcement message for users…" style="height: 36px;">
+            <select name="audience" style="height: 36px;">
+              <option value="all">All Users (Public + Portal)</option>
+              <option value="customer">Customers Only</option>
+              <option value="agent">Partner Agents Only</option>
+              <option value="admin">Admin Staff Only</option>
+            </select>
+            <button type="submit" class="button button-dark">Publish Announcement</button>
+          </form>
+        </section>
+      </div>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading"><div><span class="eyebrow">ACTIVE INVENTORY CAMPAIGNS</span><h2>Banners ({{ marketing_banners_list|length }}), Coupons ({{ coupons_list|length }}) &amp; Announcements ({{ announcements_list|length }})</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>TYPE</th><th>NAME / CODE</th><th>DETAILS</th><th>STATUS</th><th>ACTION</th></tr></thead>
+            <tbody>
+              {% for bn in marketing_banners_list %}
+                <tr><td>Banner</td><td><strong>{{ bn.title }}</strong> <span class="status-badge">{{ bn.badge_text }}</span></td><td>{{ bn.subtitle or bn.cta_url }}</td><td><span class="status-badge {{ 'status-confirmed' if bn.is_active else 'status-cancelled' }}">{{ 'Active' if bn.is_active else 'Paused' }}</span></td><td><form method="post" action="{{ url_for('toggle_marketing_banner', banner_id=bn.id) }}" style="margin:0;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="mini-action">{{ 'Pause' if bn.is_active else 'Activate' }}</button></form></td></tr>
+              {% endfor %}
+              {% for cp in coupons_list %}
+                <tr><td>Coupon</td><td><code>{{ cp.code }}</code></td><td>{{ cp.discount_value ~ '%' if cp.discount_type == 'percent' else (cp.discount_value / 100)|inr }} · Used {{ cp.used_count }}/{{ cp.usage_limit }}</td><td><span class="status-badge {{ 'status-confirmed' if cp.is_active else 'status-cancelled' }}">{{ 'Active' if cp.is_active else 'Disabled' }}</span></td><td><form method="post" action="{{ url_for('toggle_coupon', coupon_id=cp.id) }}" style="margin:0;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="mini-action">{{ 'Disable' if cp.is_active else 'Enable' }}</button></form></td></tr>
+              {% endfor %}
+              {% for an in announcements_list %}
+                <tr><td>Announcement ({{ an.audience }})</td><td><strong>{{ an.title }}</strong></td><td>{{ an.message }}</td><td><span class="status-badge {{ 'status-confirmed' if an.is_active else 'status-cancelled' }}">{{ 'Live' if an.is_active else 'Paused' }}</span></td><td><form method="post" action="{{ url_for('toggle_announcement', ann_id=an.id) }}" style="margin:0;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="mini-action">{{ 'Pause' if an.is_active else 'Activate' }}</button></form></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-heading"><div><span class="eyebrow">SEARCH OPTIMIZATION</span><h2>Featured Trips &amp; SEO Metadata ({{ all_packages|length }} Packages)</h2></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>PACKAGE</th><th>FEATURED</th><th>SEO TITLE</th><th>SEO DESCRIPTION</th><th>SAVE</th></tr></thead>
+            <tbody>
+              {% for p in all_packages %}
+                <tr>
+                  <td><strong>{{ p.title }}</strong><br><small class="muted">{{ p.destination }}</small></td>
+                  <form method="post" action="{{ url_for('update_package_seo', package_id=p.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <td><label style="font-size:12px;"><input type="checkbox" name="is_featured" value="1" {{ 'checked' if p.is_featured }}> Featured ⭐</label></td>
+                    <td><input name="seo_title" type="text" value="{{ p.seo_title or '' }}" placeholder="{{ p.title ~ ' · TravelEasy' }}" style="height: 32px; width: 100%; min-width: 170px;"></td>
+                    <td><input name="seo_description" type="text" value="{{ p.seo_description or '' }}" placeholder="Meta description for search…" style="height: 32px; width: 100%; min-width: 210px;"></td>
+                    <td><button type="submit" class="mini-action">Save SEO</button></td>
+                  </form>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
     {% else %}
       <section class="panel empty-state">
         <span>✳</span>
@@ -4789,30 +5600,124 @@
       if (elPlat) elPlat.textContent = fmt(plat);
     }
 
+    const AGENT_DEPARTURES_MAP = {{ bookable_departures_by_pkg|tojson }};
+
+    function renderAgentDepartures(pkgId, deps) {
+      const depSel = document.getElementById('agent-departure-select');
+      const chipsWrap = document.getElementById('agent-departure-chips');
+      const summaryEl = document.getElementById('agent-dep-seat-summary');
+      const startInput = document.getElementById('agent-start-date');
+      const retInput = document.getElementById('agent-return-date');
+      const submitBtn = document.getElementById('agent-book-submit-btn');
+      const guestsInput = document.getElementById('agent-guests-input');
+      if (!depSel || !chipsWrap) return;
+
+      depSel.innerHTML = '';
+      chipsWrap.innerHTML = '';
+
+      if (!deps || deps.length === 0) {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = '-- No Admin-configured open departure dates available --';
+        depSel.appendChild(emptyOpt);
+        if (startInput) startInput.value = '';
+        if (retInput) retInput.value = '';
+        if (summaryEl) {
+          summaryEl.textContent = '0 open departures';
+          summaryEl.style.color = '#b91c1c';
+        }
+        chipsWrap.innerHTML = '<span style="font-size: 12px; color: #b91c1c; font-weight: 600;">No published open departure dates with available seats for this package. Admin must schedule a departure slot first.</span>';
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.style.opacity = '0.5';
+        }
+        onAgentGuestsChange();
+        return;
+      }
+
+      deps.forEach((d, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(d.id);
+        opt.setAttribute('data-iso', d.departure_date);
+        opt.setAttribute('data-ret', d.return_date || '');
+        opt.setAttribute('data-seats', String(d.available_seats));
+        opt.setAttribute('data-price-paise', String(d.price_paise));
+        const priceInr = '₹' + Math.round((d.price_paise || 0) / 100).toLocaleString('en-IN');
+        opt.textContent = `${d.display} (Return ${d.return_date || '—'}) · ${d.available_seats} seat(s) left · ${priceInr}/pp`;
+        depSel.appendChild(opt);
+
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'mini-action agent-dep-chip';
+        chip.setAttribute('data-dep-id', String(d.id));
+        chip.style.cssText = 'padding: 6px 10px; border-radius: 8px; font-size: 11.5px; cursor: pointer; text-align: left;';
+        chip.innerHTML = `<strong>${d.display}</strong> <span style="color:#047857;">(${d.available_seats} seats)</span> · <span style="color:#095ec2;">${priceInr}</span>`;
+        chip.onclick = () => {
+          depSel.value = String(d.id);
+          onAgentDepartureChange();
+        };
+        chipsWrap.appendChild(chip);
+      });
+
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.style.opacity = '1';
+      }
+      if (guestsInput) guestsInput.max = String(Math.min(20, deps[0].available_seats || 20));
+      onAgentDepartureChange();
+    }
+
     function onAgentPkgChange() {
       const sel = document.getElementById('agent-pkg-select');
       if (!sel) return;
-      const opt = sel.options[sel.selectedIndex];
-      const dur = opt.getAttribute('data-duration') || '3 days';
-      const startDate = document.getElementById('agent-start-date').value;
-      onAgentDateChange(startDate, dur);
-      onAgentGuestsChange();
+      const pkgId = sel.value;
+      const cached = AGENT_DEPARTURES_MAP[pkgId] || AGENT_DEPARTURES_MAP[String(pkgId)] || [];
+      renderAgentDepartures(pkgId, cached);
+
+      fetch(`/api/packages/${encodeURIComponent(pkgId)}/departures`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && Array.isArray(data.departures) && sel.value === pkgId) {
+          AGENT_DEPARTURES_MAP[pkgId] = data.departures;
+          renderAgentDepartures(pkgId, data.departures);
+        }
+      })
+      .catch(() => {});
     }
 
-    function onAgentDateChange(startDateStr, customDur) {
-      if (!startDateStr) return;
-      const sel = document.getElementById('agent-pkg-select');
-      const dur = customDur || (sel ? sel.options[sel.selectedIndex].getAttribute('data-duration') : '3 days');
-      const m = (dur || '').match(/(\d+)\s*day/i);
-      const days = m ? parseInt(m[1], 10) : 3;
-      const start = new Date(startDateStr);
-      const checkout = new Date(start);
-      checkout.setDate(start.getDate() + Math.max(1, days - 1));
-      const yyyy = checkout.getFullYear();
-      const mm = String(checkout.getMonth() + 1).padStart(2, '0');
-      const dd = String(checkout.getDate()).padStart(2, '0');
-      const checkoutInput = document.getElementById('agent-return-date');
-      if (checkoutInput) checkoutInput.value = `${yyyy}-${mm}-${dd}`;
+    function onAgentDepartureChange() {
+      const depSel = document.getElementById('agent-departure-select');
+      const startInput = document.getElementById('agent-start-date');
+      const retInput = document.getElementById('agent-return-date');
+      const summaryEl = document.getElementById('agent-dep-seat-summary');
+      const guestsInput = document.getElementById('agent-guests-input');
+      if (!depSel || depSel.selectedIndex < 0) return;
+      const opt = depSel.options[depSel.selectedIndex];
+      const depId = opt.value;
+      const iso = opt.getAttribute('data-iso') || '';
+      const ret = opt.getAttribute('data-ret') || '';
+      const seats = parseInt(opt.getAttribute('data-seats') || '0', 10);
+      if (startInput) startInput.value = iso;
+      if (retInput) retInput.value = ret;
+      if (summaryEl && depId) {
+        summaryEl.textContent = `${seats} seat(s) open for ${iso}`;
+        summaryEl.style.color = seats > 0 ? '#047857' : '#b91c1c';
+      }
+      if (guestsInput && seats > 0) {
+        guestsInput.max = String(Math.min(20, seats));
+        if (parseInt(guestsInput.value || '1', 10) > Math.min(20, seats)) {
+          guestsInput.value = String(Math.min(20, seats));
+        }
+      }
+      document.querySelectorAll('.agent-dep-chip').forEach(btn => {
+        const active = btn.getAttribute('data-dep-id') === depId;
+        btn.style.background = active ? '#193826' : '#ffffff';
+        btn.style.color = active ? '#ffffff' : '#0f172a';
+        btn.style.borderColor = active ? '#193826' : '#cbd5e1';
+      });
+      onAgentGuestsChange();
     }
 
     function onAgentGuestsChange() {
@@ -4899,6 +5804,151 @@
         }
       });
     });
+
+    // Live 3-day (72h) Pay Later expiration countdown timer
+    function updateHoldCountdowns() {
+      const nodes = document.querySelectorAll('.hold-countdown[data-expires]');
+      if (!nodes.length) return;
+      const nowMs = Date.now();
+      let triggeredExpireSync = false;
+      nodes.forEach((el) => {
+        const raw = (el.getAttribute('data-expires') || '').trim();
+        if (!raw) return;
+        const isoUtc = raw.replace(' ', 'T') + (raw.endsWith('Z') ? '' : 'Z');
+        const expMs = Date.parse(isoUtc);
+        if (isNaN(expMs)) return;
+        const diffSec = Math.floor((expMs - nowMs) / 1000);
+        if (diffSec <= 0) {
+          el.textContent = '⏳ Expired — Auto-cancelling…';
+          el.style.color = '#b91c1c';
+          if (!triggeredExpireSync) {
+            triggeredExpireSync = true;
+            syncBookingStatuses();
+          }
+          return;
+        }
+        const d = Math.floor(diffSec / 86400);
+        const h = Math.floor((diffSec % 86400) / 3600);
+        const m = Math.floor((diffSec % 3600) / 60);
+        const s = diffSec % 60;
+        el.textContent = `⏳ Expires in ${d}d ${String(h).padStart(2,'0')}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;
+      });
+    }
+    updateHoldCountdowns();
+    setInterval(updateHoldCountdowns, 1000);
+
+    // Real-time Booking Status Synchronization across Traveler, Partner & Admin portals
+    let _cancelModalOpen = false;
+    function syncBookingStatuses() {
+      if (_cancelModalOpen) return;
+      fetch('/api/bookings/statuses', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (!data || !Array.isArray(data.bookings)) return;
+          const statusLabel = document.getElementById('sync-time-label');
+          if (statusLabel && data.synced_at) statusLabel.textContent = data.synced_at;
+          let changed = false;
+          data.bookings.forEach((b) => {
+            const row = document.querySelector(`[data-booking-row="${b.id}"]`);
+            if (!row) return;
+            const prevStatus = row.getAttribute('data-booking-status');
+            if (prevStatus && prevStatus !== b.status) {
+              changed = true;
+              row.setAttribute('data-booking-status', b.status);
+              const badge = row.querySelector(`[data-status-badge-id="${b.id}"]`);
+              if (badge) {
+                badge.className = `status-badge status-${b.status}`;
+                badge.textContent = b.status.charAt(0).toUpperCase() + b.status.slice(1);
+              }
+            }
+          });
+          if (changed && !document.querySelector('input:focus, textarea:focus, select:focus')) {
+            window.location.reload();
+          }
+        })
+        .catch(() => {});
+    }
+    setInterval(syncBookingStatuses, 5000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncBookingStatuses();
+    });
+
+    // Traveler Self-Service Cancellation & Dynamic Refund Policy Modal
+    function openCancelModal(bookingId, bookingRef) {
+      const modal = document.getElementById('cancel-policy-modal');
+      const form = document.getElementById('cancel-policy-form');
+      const body = document.getElementById('cancel-policy-body');
+      const refLabel = document.getElementById('cancel-modal-ref');
+      if (!modal || !form || !body) return;
+      _cancelModalOpen = true;
+      form.action = `/bookings/${bookingId}/cancel`;
+      if (refLabel) refLabel.textContent = `#${bookingRef}`;
+      body.innerHTML = '<p style="color:#475569; font-size:13px;">Loading dynamic refund policy for your departure date…</p>';
+      modal.style.display = 'flex';
+
+      fetch(`/api/bookings/${bookingId}/refund-policy`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(res => res.json())
+        .then(p => {
+          const inr = (paise) => '₹' + Math.round((paise || 0) / 100).toLocaleString('en-IN');
+          const tierRows = (p.tiers || []).map(t => `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:6px 8px;">${t.window}</td>
+              <td style="padding:6px 8px; text-align:right; font-weight:700; color:#047857;">${t.refund_pct}% Refund</td>
+              <td style="padding:6px 8px; text-align:right; color:#64748b;">${t.fee_pct}% Fee</td>
+            </tr>`).join('');
+          body.innerHTML = `
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:12px; font-size:12.5px;">
+              <div><strong>Package:</strong> ${p.title || ''} (${p.destination || ''})</div>
+              <div style="margin-top:4px;"><strong>Departure:</strong> ${p.travel_date} (${p.days_until_departure} day(s) remaining)</div>
+            </div>
+            <div style="background:${p.refund_pct > 0 || !p.is_paid ? '#ecfdf5' : '#fef2f2'}; border:1.5px solid ${p.refund_pct > 0 || !p.is_paid ? '#6ee7b7' : '#fca5a5'}; border-radius:10px; padding:14px; margin-bottom:14px;">
+              <div style="font-size:11px; font-weight:800; text-transform:uppercase; color:${p.refund_pct > 0 || !p.is_paid ? '#065f46' : '#991b1b'};">APPLICABLE REFUND POLICY: ${p.tier_label}</div>
+              <div style="font-size:14px; font-weight:800; margin-top:6px; color:#0f172a;">
+                ${p.is_paid ? `Refundable Amount: ${inr(p.refund_paise)} (${p.refund_pct}%) · Fee: ${inr(p.fee_paise)}` : 'Free Cancellation — ₹0 Paid / ₹0 Fee'}
+              </div>
+              <p style="font-size:12px; color:#334155; margin:6px 0 0;">${p.policy_summary}</p>
+            </div>
+            <table style="width:100%; border-collapse:collapse; font-size:11.5px; margin-bottom:12px;">
+              <thead><tr style="background:#f1f5f9; text-align:left;"><th style="padding:6px 8px;">Cancellation Window</th><th style="padding:6px 8px; text-align:right;">Refund</th><th style="padding:6px 8px; text-align:right;">Fee</th></tr></thead>
+              <tbody>${tierRows}</tbody>
+            </table>`;
+        })
+        .catch(() => {
+          body.innerHTML = '<p style="color:#b91c1c; font-size:13px;">Could not load live refund calculation right now. Standard tiered refund rules apply upon cancellation.</p>';
+        });
+    }
+
+    function closeCancelModal() {
+      const modal = document.getElementById('cancel-policy-modal');
+      if (modal) modal.style.display = 'none';
+      _cancelModalOpen = false;
+    }
   </script>
+
+  <!-- Self-Service Cancellation & Dynamic Refund Policy Modal -->
+  <div id="cancel-policy-modal" onclick="if(event.target===this)closeCancelModal()" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.58); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:#ffffff; border-radius:16px; max-width:520px; width:100%; padding:24px; box-shadow:0 20px 50px rgba(15,23,42,0.28); border:1px solid #e2e8f0;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <div>
+          <span style="font-size:10.5px; font-weight:800; color:#b91c1c; text-transform:uppercase; letter-spacing:.6px;">SELF-SERVICE CANCELLATION</span>
+          <h3 style="margin:2px 0 0; font-size:18px; color:#0f172a;">Cancel Booking <span id="cancel-modal-ref"></span></h3>
+        </div>
+        <button type="button" onclick="closeCancelModal()" style="background:#f1f5f9; border:0; width:30px; height:30px; border-radius:8px; cursor:pointer; font-size:16px;">×</button>
+      </div>
+      <div id="cancel-policy-body"></div>
+      <form id="cancel-policy-form" method="post" action="#">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="status" value="cancelled">
+        <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:12px;">
+          Reason for Cancellation (Optional)
+          <input type="text" name="cancel_reason" maxlength="200" placeholder="e.g. Change in travel dates" style="width:100%; height:38px; border:1px solid #cbd5e1; border-radius:8px; padding:0 10px; margin-top:4px;">
+        </label>
+        <div style="display:flex; justify-content:flex-end; gap:10px;">
+          <button type="button" onclick="closeCancelModal()" class="mini-action" style="padding:8px 14px;">Keep Booking</button>
+          <button type="submit" class="button" style="background:#dc2626; color:#fff; border:0; padding:9px 18px; border-radius:8px; font-weight:700; cursor:pointer;">Confirm Cancellation ✕</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>

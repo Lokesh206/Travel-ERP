@@ -7,8 +7,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="description" content="{{ package.title }} — trip duration, stays, meals, activities and online booking.">
-  <title>{{ package.title }} · TravelEasy</title>
+  <meta name="description" content="{{ package.seo_description or (package.title ~ ' — trip duration, stays, meals, activities and online booking.') }}">
+  <title>{{ package.seo_title or (package.title ~ ' · TravelEasy') }}</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='traveleasy-icon-192.png') }}">
   <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
@@ -1172,45 +1172,53 @@
           ● {{ package.available }} {{ 'seats' if package.available != 1 else 'seat' }} currently available
         </p>
 
-        {% if package.available > 0 and g.user and g.user.role != 'admin' %}
+        {% if upcoming_schedule and g.user and g.user.role != 'admin' %}
           <form method="post" action="{{ url_for('create_booking') }}" class="trip-booking-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
             <input type="hidden" name="package_id" value="{{ package.id }}">
             <input type="hidden" name="return_to" value="{{ url_for('trip_details', package_id=package.id) }}#booking">
 
-            <!-- Upcoming Scheduled Departure Dates Selector -->
-            {% if upcoming_schedule %}
+            <!-- Admin-Configured Scheduled Departure Dates Selector -->
             <div class="upcoming-departures-box">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <span style="font-size: 11px; font-weight: 700; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px;">
-                  📅 Scheduled Departures (Next 5 Months)
+                  📅 Published Departures (Single Source of Truth)
                 </span>
                 <span style="font-size: 10px; color: var(--te-blue-primary); font-weight: 700;">Tap to select</span>
               </div>
               <div class="departure-dates-chips">
                 {% for dt_item in upcoming_schedule %}
-                  <button type="button" 
-                          class="dep-date-pill {% if dt_item.iso == initial_travel_date %}active-dep-pill{% endif %}" 
-                          data-iso="{{ dt_item.iso }}"
-                          onclick="selectDepartureDate('{{ dt_item.iso }}', this)">
-                    <span>🗓️</span> {{ dt_item.chip or dt_item.display }}
+                  <button type="button"
+                          class="dep-date-pill {% if dt_item.id == initial_departure_id %}active-dep-pill{% endif %}"
+                          data-dep-id="{{ dt_item.id }}"
+                          data-iso="{{ dt_item.departure_date }}"
+                          data-ret="{{ dt_item.return_date }}"
+                          data-seats="{{ dt_item.available_seats }}"
+                          onclick="selectDepartureDate('{{ dt_item.id }}', '{{ dt_item.departure_date }}', '{{ dt_item.return_date }}', {{ dt_item.available_seats }}, this)">
+                    <span>🗓️</span> {{ dt_item.chip }} ({{ dt_item.available_seats }} seats)
                   </button>
                 {% endfor %}
               </div>
             </div>
-            {% endif %}
 
-            <!-- Departure and Return / Checkout Dates Linked -->
+            <!-- Selected Departure Dropdown + Synchronized Return Date -->
             <div class="trip-booking-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
               <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
                 Departure / Start Date
-                <input name="travel_date" id="start-date-input" class="date-input-field" type="date" min="{{ today }}" value="{{ initial_travel_date }}" required onchange="handleStartDateChange(this.value)" oninput="handleStartDateChange(this.value)">
+                <select name="departure_id" id="departure-id-select" class="date-input-field" required onchange="onTripDepartureSelect(this)">
+                  {% for dt_item in upcoming_schedule %}
+                    <option value="{{ dt_item.id }}" data-iso="{{ dt_item.departure_date }}" data-ret="{{ dt_item.return_date }}" data-seats="{{ dt_item.available_seats }}" {% if dt_item.id == initial_departure_id %}selected{% endif %}>
+                      {{ dt_item.display }} · {{ dt_item.available_seats }} seats left
+                    </option>
+                  {% endfor %}
+                </select>
+                <input name="travel_date" id="start-date-input" type="hidden" value="{{ initial_travel_date }}">
               </label>
 
               <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
                 Return / Checkout Date
-                <input name="return_date" id="return-date-input" class="date-input-field" type="date" min="{{ initial_travel_date }}" value="{{ initial_return_date }}" required onchange="handleReturnDateChange(this.value)" oninput="handleReturnDateChange(this.value)">
+                <input name="return_date" id="return-date-input" class="date-input-field" type="date" value="{{ initial_return_date }}" required readonly style="background: #f8fafc;">
               </label>
             </div>
 
@@ -1307,6 +1315,23 @@
               <input name="travellers" id="travellers-input" type="number" min="1" max="20" value="1" required style="height: 40px; font-size: 14px; font-weight: 700; border-radius: 8px; border: 1.5px solid #cbd5e1; padding: 6px 12px; width: 100%;" onchange="recalculatePricing()" oninput="recalculatePricing()">
             </label>
 
+            <!-- Promo Coupon Code -->
+            <div style="margin-bottom: 14px; background: #fff7ed; border: 1px dashed #fdba74; border-radius: 10px; padding: 10px 12px;">
+              <label style="font-size: 11px; font-weight: 800; color: #9a3412; display: block; margin-bottom: 6px;">🏷️ Promo / Coupon Code (Optional)</label>
+              <div style="display: flex; gap: 6px;">
+                <input name="coupon_code" id="coupon-code-input" type="text" placeholder="Enter coupon code" style="flex: 1; height: 36px; font-size: 12px; font-weight: 700; text-transform: uppercase; border: 1.5px solid #fdba74; border-radius: 8px; padding: 4px 10px; background: #ffffff;">
+                <button type="button" onclick="applyBookingCoupon()" style="background: #ea580c; color: #ffffff; border: none; border-radius: 8px; padding: 0 12px; font-size: 11.5px; font-weight: 700; cursor: pointer;">Apply</button>
+              </div>
+              <div id="coupon-feedback" style="font-size: 11px; margin-top: 5px; font-weight: 600;"></div>
+              {% if active_coupons %}
+                <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
+                  {% for cp in active_coupons %}
+                    <button type="button" onclick="document.getElementById('coupon-code-input').value='{{ cp.code }}'; applyBookingCoupon();" style="background: #ffffff; border: 1px solid #fed7aa; border-radius: 5px; padding: 2px 7px; font-size: 10px; font-weight: 700; color: #c2410c; cursor: pointer;">{{ cp.code }} ({{ cp.discount_value ~ '%' if cp.discount_type == 'percent' else (cp.discount_value / 100)|inr ~ ' OFF' }})</button>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </div>
+
             <!-- Live Fare Breakdown Card -->
             <div class="fare-breakdown-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px;">
               <div style="display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-bottom: 6px;">
@@ -1316,6 +1341,10 @@
               <div style="display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-bottom: 8px;">
                 <span id="fare-transport-label">Transport Included:</span>
                 <span id="fare-transport-display" style="font-weight: 700; color: #059669;">₹0</span>
+              </div>
+              <div id="fare-discount-row" style="display: none; justify-content: space-between; font-size: 12px; color: #059669; margin-bottom: 8px;">
+                <span>Promo Discount:</span>
+                <span id="fare-discount-display" style="font-weight: 700;">-₹0</span>
               </div>
               <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 800; color: #0f2942; border-top: 1px dashed #cbd5e1; padding-top: 8px;">
                 <span>Total Payable Amount:</span>
@@ -1461,7 +1490,7 @@
               <!-- Pay Later Info -->
               <div class="payment-subfield" id="subfield-pay_later" style="display: none;">
                 <p style="font-size: 11px; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 8px; padding: 10px; margin: 0;">
-                  Seats reserved immediately in pending status. You can complete payment anytime from your dashboard before departure.
+                  Seats reserved immediately in pending status for a <strong>3-day (72-hour) payment window</strong>. Complete payment from your dashboard within 3 days or the reservation will be automatically cancelled.
                 </p>
               </div>
             </div>
@@ -1471,38 +1500,46 @@
             </button>
           </form>
 
-        {% elif package.available > 0 and not g.user %}
+        {% elif upcoming_schedule and not g.user %}
           <!-- Upcoming Scheduled Departure Dates Selector for Guests -->
-          {% if upcoming_schedule %}
           <div class="upcoming-departures-box">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
               <span style="font-size: 11px; font-weight: 700; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px;">
-                📅 Scheduled Departures (Next 5 Months)
+                📅 Published Departures
               </span>
               <span style="font-size: 10px; color: var(--te-blue-primary); font-weight: 700;">Tap date to select</span>
             </div>
             <div class="departure-dates-chips">
               {% for dt_item in upcoming_schedule %}
-                <button type="button" 
-                        class="dep-date-pill {% if dt_item.iso == initial_travel_date %}active-dep-pill{% endif %}" 
-                        data-iso="{{ dt_item.iso }}"
-                        onclick="selectDepartureDate('{{ dt_item.iso }}', this)">
-                  <span>🗓️</span> {{ dt_item.chip or dt_item.display }}
+                <button type="button"
+                        class="dep-date-pill {% if dt_item.id == initial_departure_id %}active-dep-pill{% endif %}"
+                        data-dep-id="{{ dt_item.id }}"
+                        data-iso="{{ dt_item.departure_date }}"
+                        data-ret="{{ dt_item.return_date }}"
+                        data-seats="{{ dt_item.available_seats }}"
+                        onclick="selectDepartureDate('{{ dt_item.id }}', '{{ dt_item.departure_date }}', '{{ dt_item.return_date }}', {{ dt_item.available_seats }}, this)">
+                  <span>🗓️</span> {{ dt_item.chip }} ({{ dt_item.available_seats }} seats)
                 </button>
               {% endfor %}
             </div>
           </div>
-          {% endif %}
 
           <div class="trip-booking-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
             <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
               Departure / Start Date
-              <input name="travel_date" id="start-date-input" class="date-input-field" type="date" min="{{ today }}" value="{{ initial_travel_date }}" required onchange="handleStartDateChange(this.value)" oninput="handleStartDateChange(this.value)">
+              <select id="departure-id-select" class="date-input-field" onchange="onTripDepartureSelect(this)">
+                {% for dt_item in upcoming_schedule %}
+                  <option value="{{ dt_item.id }}" data-iso="{{ dt_item.departure_date }}" data-ret="{{ dt_item.return_date }}" data-seats="{{ dt_item.available_seats }}" {% if dt_item.id == initial_departure_id %}selected{% endif %}>
+                    {{ dt_item.display }} · {{ dt_item.available_seats }} seats left
+                  </option>
+                {% endfor %}
+              </select>
+              <input id="start-date-input" type="hidden" value="{{ initial_travel_date }}">
             </label>
 
             <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
               Return / Checkout Date
-              <input name="return_date" id="return-date-input" class="date-input-field" type="date" min="{{ initial_travel_date }}" value="{{ initial_return_date }}" required onchange="handleReturnDateChange(this.value)" oninput="handleReturnDateChange(this.value)">
+              <input id="return-date-input" class="date-input-field" type="date" value="{{ initial_return_date }}" readonly style="background: #f8fafc;">
             </label>
           </div>
 
@@ -1516,15 +1553,15 @@
             <strong style="font-size: 24px; color: #0f2942; display: block;">{{ (package.price_paise / 100)|inr }} / person</strong>
           </div>
 
-          <a class="btn-pay-submit" id="guest-signin-date-btn" href="{{ url_for('login', next=url_for('trip_details', package_id=package.id) ~ '?travel_date=' ~ initial_travel_date ~ '#booking') }}" style="text-decoration: none;">
+          <a class="btn-pay-submit" id="guest-signin-date-btn" href="{{ url_for('login', next=url_for('trip_details', package_id=package.id, departure_id=initial_departure_id, travel_date=initial_travel_date) ~ '#booking') }}" style="text-decoration: none;">
             Sign in to book selected date <span>↗</span>
           </a>
           <a class="button button-secondary button-wide" style="margin-top: 10px; text-align: center; display: block; border-radius: 12px; font-weight: 700;" href="{{ url_for('register') }}">
             New traveller? Create account <span>↗</span>
           </a>
 
-        {% elif package.available == 0 %}
-          <span class="button button-disabled button-wide" style="border-radius: 12px; text-align: center; display: block;">Currently fully booked</span>
+        {% elif not upcoming_schedule %}
+          <span class="button button-disabled button-wide" style="border-radius: 12px; text-align: center; display: block;">No open departures currently scheduled</span>
         {% else %}
           <a class="button button-dark button-wide" style="border-radius: 12px; text-align: center; display: block;" href="{{ url_for('dashboard', view='packages') }}">
             Return to trip management <span>↗</span>
@@ -1626,22 +1663,34 @@
       return `${y}-${m}-${dd}`;
     }
 
-    function handleStartDateChange(startDateStr) {
-      if (!startDateStr) return;
-      const start = parseYMD(startDateStr);
-      const checkout = new Date(start);
-      checkout.setDate(start.getDate() + Math.max(1, tripDays - 1));
-      const checkoutStr = formatYMD(checkout);
+    function applySelectedDepartureState(depId, isoStr, retStr, availSeats) {
+      const startInput = document.getElementById('start-date-input');
       const retInput = document.getElementById('return-date-input');
-      if (retInput) {
-        retInput.min = startDateStr;
-        retInput.value = checkoutStr;
+      const depSelect = document.getElementById('departure-id-select');
+      if (startInput) startInput.value = isoStr || '';
+      if (depSelect && depId) depSelect.value = String(depId);
+
+      let checkoutStr = retStr || '';
+      if (!checkoutStr && isoStr) {
+        const start = parseYMD(isoStr);
+        const checkout = new Date(start);
+        checkout.setDate(start.getDate() + Math.max(1, tripDays - 1));
+        checkoutStr = formatYMD(checkout);
       }
+      if (retInput) retInput.value = checkoutStr;
       const sumSpan = document.getElementById('dates-summary-span');
-      if (sumSpan) sumSpan.textContent = `${startDateStr} ➔ ${checkoutStr} (${tripDays} Days / ${tripDays - 1} Nights)`;
+      if (sumSpan && isoStr) sumSpan.textContent = `${isoStr} ➔ ${checkoutStr} (${tripDays} Days / ${Math.max(0, tripDays - 1)} Nights)`;
+
+      if (travellersInput && availSeats > 0) {
+        travellersInput.max = String(Math.min(20, availSeats));
+        if (parseInt(travellersInput.value || '1', 10) > Math.min(20, availSeats)) {
+          travellersInput.value = String(Math.min(20, availSeats));
+          recalculatePricing();
+        }
+      }
 
       document.querySelectorAll('.dep-date-pill').forEach(b => {
-        if (b.getAttribute('data-iso') === startDateStr) {
+        if (b.getAttribute('data-dep-id') === String(depId)) {
           b.classList.add('active-dep-pill');
         } else {
           b.classList.remove('active-dep-pill');
@@ -1649,35 +1698,29 @@
       });
 
       const guestBtn = document.getElementById('guest-signin-date-btn');
-      if (guestBtn) {
-        guestBtn.href = "{{ url_for('login') }}?next=" + encodeURIComponent("{{ url_for('trip_details', package_id=package.id) }}?travel_date=" + startDateStr + "#booking");
+      if (guestBtn && isoStr) {
+        guestBtn.href = "{{ url_for('login') }}?next=" + encodeURIComponent("{{ url_for('trip_details', package_id=package.id) }}?departure_id=" + encodeURIComponent(depId) + "&travel_date=" + isoStr + "#booking");
       }
     }
 
-    function handleReturnDateChange(retDateStr) {
-      const startInput = document.getElementById('start-date-input');
-      if (!startInput || !startInput.value || !retDateStr) return;
-      const start = parseYMD(startInput.value);
-      const end = parseYMD(retDateStr);
-      const diffDays = Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
-      const sumSpan = document.getElementById('dates-summary-span');
-      if (sumSpan) sumSpan.textContent = `${startInput.value} ➔ ${retDateStr} (${diffDays} Days / ${diffDays - 1} Nights)`;
+    function onTripDepartureSelect(selElem) {
+      if (!selElem || selElem.selectedIndex < 0) return;
+      const opt = selElem.options[selElem.selectedIndex];
+      applySelectedDepartureState(
+        opt.value,
+        opt.getAttribute('data-iso') || '',
+        opt.getAttribute('data-ret') || '',
+        parseInt(opt.getAttribute('data-seats') || '20', 10)
+      );
     }
 
-    function selectDepartureDate(isoStr, btnElem) {
-      const startInput = document.getElementById('start-date-input');
-      if (startInput) {
-        startInput.value = isoStr;
-        handleStartDateChange(isoStr);
-      }
-      document.querySelectorAll('.dep-date-pill').forEach(b => b.classList.remove('active-dep-pill'));
-      if (btnElem) btnElem.classList.add('active-dep-pill');
+    function selectDepartureDate(depId, isoStr, retStr, availSeats, btnElem) {
+      applySelectedDepartureState(depId, isoStr, retStr, availSeats);
     }
 
-    // Auto-initialize Return / Checkout date on page load
-    const startDateInput = document.getElementById('start-date-input');
-    if (startDateInput && startDateInput.value) {
-      handleStartDateChange(startDateInput.value);
+    const initDepSelect = document.getElementById('departure-id-select');
+    if (initDepSelect) {
+      onTripDepartureSelect(initDepSelect);
     }
 
     function selectTransport(modeName, delta, inputElem) {
@@ -1756,6 +1799,42 @@
       if (payBtn) {
         payBtn.textContent = `Pay ${formattedTotal} & Confirm Booking ↗`;
       }
+      if ((document.getElementById('coupon-code-input')?.value || '').trim()) {
+        applyBookingCoupon();
+      }
+    }
+
+    async function applyBookingCoupon() {
+      const code = (document.getElementById('coupon-code-input')?.value || '').trim();
+      const fb = document.getElementById('coupon-feedback');
+      const discRow = document.getElementById('fare-discount-row');
+      const discDisp = document.getElementById('fare-discount-display');
+      const liveTotal = document.getElementById('live-total');
+      const payBtn = document.getElementById('pay-confirm-btn');
+      const count = Math.max(1, parseInt(travellersInput ? travellersInput.value : 1, 10) || 1);
+      const basePaise = parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : 0, 10) || 0;
+      const subtotalPaise = Math.max(50000, (basePaise + (currentTransportDelta * 100)) * count);
+      if (!code) {
+        if (fb) fb.textContent = '';
+        if (discRow) discRow.style.display = 'none';
+        return;
+      }
+      try {
+        const res = await fetch(`/api/coupons/validate?code=${encodeURIComponent(code)}&subtotal_paise=${subtotalPaise}`);
+        const data = await res.json();
+        if (data.valid) {
+          const discRs = Math.round(data.discount_paise / 100);
+          const finalRs = Math.round(data.final_paise / 100);
+          if (fb) { fb.style.color = '#059669'; fb.textContent = `✓ Coupon ${data.code} applied (-₹${discRs.toLocaleString('en-IN')})`; }
+          if (discRow) discRow.style.display = 'flex';
+          if (discDisp) discDisp.textContent = `-₹${discRs.toLocaleString('en-IN')}`;
+          if (liveTotal) liveTotal.textContent = '₹' + finalRs.toLocaleString('en-IN');
+          if (payBtn && currentMethod !== 'pay_later') payBtn.textContent = `Pay ₹${finalRs.toLocaleString('en-IN')} & Confirm Booking ↗`;
+        } else {
+          if (fb) { fb.style.color = '#dc2626'; fb.textContent = data.error || 'Invalid coupon'; }
+          if (discRow) discRow.style.display = 'none';
+        }
+      } catch (_e) {}
     }
 
     function switchPaymentTab(method) {

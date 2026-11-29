@@ -41,6 +41,7 @@ def current_monthly_cycle(ref_date: date | None = None) -> tuple[str, str]:
 
 DATE_PRESETS: list[tuple[str, str]] = [
     ("all", "All Active"),
+    ("90d", "Last 90 Days"),
     ("1m", "1 Month"),
     ("2m", "2 Months"),
     ("3m", "3 Months"),
@@ -1098,3 +1099,162 @@ def export_monthly_history_pdf(bundle: dict[str, Any]) -> bytes:
             ("Refunds Processed", format_inr_text(bundle["summary"]["refund_paise"])),
         ],
     )
+
+
+def _esc_pdf(val: Any) -> str:
+    return str(val or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
+    """Generate an official TravelEasy Tax Invoice & Booking Receipt PDF using ReportLab."""
+    buf = BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=14 * mm,
+        rightMargin=14 * mm,
+        topMargin=14 * mm,
+        bottomMargin=14 * mm,
+    )
+    styles = getSampleStyleSheet()
+    hdr_title = ParagraphStyle("InvTitle", parent=styles["Heading1"], fontSize=18, textColor=colors.white, spaceAfter=2, fontName="Helvetica-Bold")
+    hdr_sub = ParagraphStyle("InvSub", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#D1FAE5"))
+    sec_hdr = ParagraphStyle("InvSec", parent=styles["Normal"], fontSize=10, textColor=colors.HexColor("#193826"), fontName="Helvetica-Bold", spaceBefore=8, spaceAfter=4)
+    cell_st = ParagraphStyle("InvCell", parent=styles["Normal"], fontSize=8.5, leading=11.5, textColor=colors.HexColor("#1E293B"))
+    cell_bold = ParagraphStyle("InvCellB", parent=cell_st, fontName="Helvetica-Bold")
+    tbl_hdr = ParagraphStyle("InvTblHdr", parent=styles["Normal"], fontSize=8.5, textColor=colors.white, fontName="Helvetica-Bold")
+    muted_st = ParagraphStyle("InvMuted", parent=styles["Normal"], fontSize=7.8, leading=10.5, textColor=colors.HexColor("#475569"))
+
+    ref = booking.get("reference", "N/A")
+    inv_no = f"INV-{ref}"
+    status = str(booking.get("status", "confirmed")).upper()
+    issue_date = str(booking.get("created_at") or date.today().isoformat())[:10]
+    travellers = max(1, int(booking.get("travellers") or 1))
+    total_paise = int(booking.get("total_paise") or 0)
+    unit_pkg_paise = int(booking.get("price_paise") or 0)
+    base_total_paise = unit_pkg_paise * travellers if unit_pkg_paise > 0 else total_paise
+    transport_paise = max(0, total_paise - base_total_paise)
+    if base_total_paise > total_paise:
+        base_total_paise = total_paise
+        transport_paise = 0
+
+    taxable_paise = round(total_paise / 1.05)
+    gst_paise = total_paise - taxable_paise
+    cgst_paise = gst_paise // 2
+    sgst_paise = gst_paise - cgst_paise
+
+    guest_name = booking.get("guest_name") or booking.get("customer_name") or "Valued Traveller"
+    guest_email = booking.get("guest_email") or booking.get("customer_email") or "-"
+    guest_phone = booking.get("guest_phone") or booking.get("customer_phone") or "-"
+    agent_label = f"{booking.get('agent_name')} ({booking.get('agent_code')})" if booking.get("agent_code") else "TravelEasy Direct Portal"
+
+    banner = Table(
+        [[
+            Paragraph("TravelEasy Travel ERP<br/><font size=9>Official Tax Invoice &amp; Booking Confirmation</font>", hdr_title),
+            Paragraph(
+                f"<b>INVOICE #:</b> {_esc_pdf(inv_no)}<br/>"
+                f"<b>BOOKING REF:</b> #{_esc_pdf(ref)}<br/>"
+                f"<b>STATUS:</b> {_esc_pdf(status)}<br/>"
+                f"<b>ISSUED:</b> {_esc_pdf(issue_date)}",
+                ParagraphStyle("InvRightHdr", parent=hdr_sub, alignment=2, textColor=colors.white, leading=12),
+            ),
+        ]],
+        colWidths=[112 * mm, 70 * mm],
+    )
+    banner.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#193826")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("PADDING", (0, 0), (-1, -1), 10),
+        ("LINEBELOW", (0, 0), (-1, 0), 2.5, colors.HexColor("#D99A38")),
+    ]))
+
+    meta_tbl = Table(
+        [
+            [
+                Paragraph(f"<b>Billed To (Lead Traveller):</b><br/>{_esc_pdf(guest_name)}<br/>Email: {_esc_pdf(guest_email)}<br/>Phone: {_esc_pdf(guest_phone)}", cell_st),
+                Paragraph(f"<b>Tour Package &amp; Schedule:</b><br/>{_esc_pdf(booking.get('title'))} ({_esc_pdf(booking.get('destination'))})<br/>Departure: {_esc_pdf(booking.get('travel_date'))} &rarr; Return: {_esc_pdf(booking.get('return_date') or booking.get('travel_date'))}<br/>Duration: {_esc_pdf(booking.get('duration'))} &middot; Guests: {travellers}", cell_st),
+            ],
+            [
+                Paragraph(f"<b>Payment Method:</b> {_esc_pdf(booking.get('payment_method') or 'Pay Later / Pending')}<br/><b>Payment Ref:</b> {_esc_pdf(booking.get('payment_ref') or 'Pending')}", cell_st),
+                Paragraph(f"<b>Booking Channel / Attribution:</b><br/>{_esc_pdf(agent_label)}", cell_st),
+            ],
+        ],
+        colWidths=[91 * mm, 91 * mm],
+    )
+    meta_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E2E8F0")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("PADDING", (0, 0), (-1, -1), 7),
+    ]))
+
+    items_rows = [
+        [
+            Paragraph("Description", tbl_hdr),
+            Paragraph("Rate / Guest", tbl_hdr),
+            Paragraph("Qty", tbl_hdr),
+            Paragraph("Amount (INR)", tbl_hdr),
+        ],
+        [
+            Paragraph(f"<b>1. Tour Package: {_esc_pdf(booking.get('title'))}</b><br/><font size=7.5 color='#475569'>Accommodation, meals, sightseeing &amp; tour support ({_esc_pdf(booking.get('destination'))})</font>", cell_st),
+            Paragraph(format_inr_text(unit_pkg_paise if unit_pkg_paise > 0 else (base_total_paise // travellers)), cell_st),
+            Paragraph(str(travellers), cell_st),
+            Paragraph(format_inr_text(base_total_paise), cell_bold),
+        ],
+        [
+            Paragraph(f"<b>2. Transportation: {_esc_pdf(booking.get('transport_mode') or 'Standard Transfers')}</b>", cell_st),
+            Paragraph(format_inr_text(transport_paise // travellers) if transport_paise else "Rs. 0", cell_st),
+            Paragraph(str(travellers), cell_st),
+            Paragraph(format_inr_text(transport_paise), cell_bold),
+        ],
+        [
+            Paragraph("Taxable Value (Excl. GST)", muted_st),
+            Paragraph("", cell_st),
+            Paragraph("", cell_st),
+            Paragraph(format_inr_text(taxable_paise), muted_st),
+        ],
+        [
+            Paragraph("Inclusive GST @ 5% (CGST 2.5% + SGST 2.5%)", muted_st),
+            Paragraph("", cell_st),
+            Paragraph("", cell_st),
+            Paragraph(f"{format_inr_text(gst_paise)} (CGST {format_inr_text(cgst_paise)} + SGST {format_inr_text(sgst_paise)})", muted_st),
+        ],
+        [
+            Paragraph("<b>GRAND TOTAL (INR, All Taxes Included)</b>", ParagraphStyle("GT", parent=cell_bold, fontSize=10, textColor=colors.HexColor("#193826"))),
+            Paragraph("", cell_st),
+            Paragraph("", cell_st),
+            Paragraph(f"<b>{format_inr_text(total_paise)}</b>", ParagraphStyle("GTV", parent=cell_bold, fontSize=11, textColor=colors.HexColor("#193826"))),
+        ],
+    ]
+    items_tbl = Table(items_rows, colWidths=[96 * mm, 30 * mm, 16 * mm, 40 * mm], repeatRows=1)
+    items_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#FEF3C7")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("PADDING", (0, 0), (-1, -1), 6),
+    ]))
+
+    policy_note = (
+        "<b>Cancellation &amp; Refund Policy:</b> Self-service cancellation is available in the Traveler Portal. "
+        "&ge;15 days before departure: 100% refund; 7&ndash;14 days: 75% refund; 2&ndash;6 days: 50% refund; "
+        "&lt;48 hours: non-refundable. Pay Later reservations expire automatically after 72 hours (3 days) if unpaid."
+    )
+    if booking.get("cancel_reason"):
+        policy_note += f"<br/><b>Cancellation Note:</b> {_esc_pdf(booking.get('cancel_reason'))}"
+
+    elements: list[Any] = [
+        banner,
+        Spacer(1, 8),
+        meta_tbl,
+        Spacer(1, 10),
+        Paragraph("ITEMIZED FARE &amp; TAX INVOICE BREAKDOWN", sec_hdr),
+        items_tbl,
+        Spacer(1, 12),
+        Paragraph(policy_note, muted_st),
+        Spacer(1, 10),
+        Paragraph("TravelEasy Travel ERP &middot; Official Computer-Generated Tax Invoice &middot; Helpline: +91 1800 200 4888 &middot; Email: traveldesk@traveleasy.local", muted_st),
+    ]
+    doc.build(elements)
+    return buf.getvalue()

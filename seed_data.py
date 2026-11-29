@@ -1,4 +1,5 @@
 from __future__ import annotations
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -431,7 +432,24 @@ def run_seed():
         }
     ]
 
+    deleted_titles: set[str] = set()
+    has_audit_tbl = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_logs'").fetchone()
+    if has_audit_tbl:
+        audit_cols = {r[1] for r in db.execute("PRAGMA table_info(audit_logs)").fetchall()}
+        if "previous_value" in audit_cols:
+            for row in db.execute(
+                "SELECT previous_value FROM audit_logs WHERE record_type='package' AND action='Tour package deleted permanently'"
+            ).fetchall():
+                try:
+                    data = json.loads(row[0] or "{}")
+                    if data.get("title"):
+                        deleted_titles.add(str(data["title"]))
+                except Exception:
+                    pass
+
     for p in packages_data:
+        if p["title"] in deleted_titles:
+            continue
         existing = db.execute(
             "SELECT id, origin, original_price_paise, upcoming_dates, trust_text, image_file, official_url, activities FROM packages WHERE title=?",
             (p["title"],),

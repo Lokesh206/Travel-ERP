@@ -145,12 +145,15 @@
           {% endif %}
 
           <div class="auth-input-group">
-            <label for="login-password">
+            <label for="login-password" style="display: flex; justify-content: space-between; align-items: center;">
               <span>Password</span>
+              {% if not register %}
+                <a href="{{ url_for('forgot_password', portal=active_portal) }}" style="font-size: 12px; color: #095ec2; font-weight: 700; text-decoration: none;">Forgot password?</a>
+              {% endif %}
             </label>
             <div class="input-with-icon">
               <span class="input-icon-glyph">🔒</span>
-              <input id="login-password" name="password" type="password" autocomplete="{{ 'new-password' if register else 'current-password' }}" placeholder="{{ 'At least 10 characters' if register else 'Enter your password' }}" {% if register %}minlength="10"{% endif %} required>
+              <input id="login-password" name="password" type="password" autocomplete="{{ 'new-password' if register else 'current-password' }}" placeholder="{{ 'At least 8 characters' if register else 'Enter your password' }}" {% if register %}minlength="8"{% endif %} required>
               <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility()" aria-label="Toggle password visibility" title="Show/Hide password">👁</button>
             </div>
           </div>
@@ -179,6 +182,13 @@
             <span>{{ 'Create Account & Start' if register else 'Sign In to Workspace' }}</span>
             <span>↗</span>
           </button>
+
+          {% if not register %}
+            <a href="{{ url_for('forgot_password', portal=active_portal) }}" id="forgot-password-btn" style="display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; padding: 11px 16px; border-radius: 12px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-weight: 700; font-size: 13.5px; text-decoration: none; box-sizing: border-box;">
+              <span>🔑 Forgot Password?</span>
+              <small style="color: #475569; font-weight: 600;">({{ 'Admin' if active_portal == 'admin' else ('Partner' if active_portal == 'agent' else ('Traveler' if active_portal == 'customer' else 'Admin · Partner · Traveler')) }})</small>
+            </a>
+          {% endif %}
         </form>
 
         <p class="auth-switch" style="margin-top: 18px;">

@@ -355,13 +355,46 @@
         </div>
       </div>
 
+      <!-- Marketing Promotional Banners & Announcements -->
+      {% if active_announcements or active_banners or active_coupons %}
+        <div style="margin-bottom: 18px; display: grid; gap: 10px;">
+          {% for ann in active_announcements %}
+            <div style="background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #9a3412; font-size: 13px;">
+              <span>📢 <strong>{{ ann.title }}:</strong> {{ ann.message }}</span>
+            </div>
+          {% endfor %}
+          {% if active_banners %}
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
+              {% for bn in active_banners %}
+                <div style="background: linear-gradient(135deg, #18181b, #27272a); color: #ffffff; border-radius: 14px; padding: 16px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                  <div>
+                    <span style="display: inline-block; background: #ea580c; color: #fff; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-bottom: 6px;">{{ bn.badge_text }}</span>
+                    <div style="font-weight: 800; font-size: 15px;">{{ bn.title }}</div>
+                    {% if bn.subtitle %}<div style="font-size: 12px; color: #d4d4d8; margin-top: 2px;">{{ bn.subtitle }}</div>{% endif %}
+                  </div>
+                  <a href="{{ bn.cta_url or '#trips' }}" style="background: #ffffff; color: #18181b; text-decoration: none; font-weight: 800; font-size: 12px; padding: 8px 12px; border-radius: 8px; white-space: nowrap;">{{ bn.cta_label or 'Explore' }}</a>
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if active_coupons %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; font-size: 12px; color: #334155;">
+              <strong>🏷️ Active Promo Codes:</strong>
+              {% for cp in active_coupons %}
+                <span style="background: #ffffff; border: 1px dashed #fb923c; color: #c2410c; padding: 2px 9px; border-radius: 6px; font-weight: 800;">{{ cp.code }} · {{ cp.discount_value ~ '% OFF' if cp.discount_type == 'percent' else (cp.discount_value / 100)|inr ~ ' OFF' }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+
       <div class="public-trip-grid image1-grid-layout">
         {% for package in packages %}
           <article class="public-trip-card image1-card">
             <!-- Top Photo Area (Collage / Photo with rounded top) -->
             <div class="image1-photo-container">
               <img class="image1-img" src="{{ url_for('static', filename=package.image_file or 'place-philippines.jpg') }}" alt="{{ package.title }}" loading="lazy">
-              <span class="image1-category-badge">{{ package.category }}</span>
+              <span class="image1-category-badge">{% if package.is_featured %}⭐ Featured · {% endif %}{{ package.category }}</span>
             </div>
 
             <!-- Card Body Area matching Image 1 -->
@@ -394,13 +427,15 @@
                 </div>
               </div>
 
-              <!-- Upcoming 5-Month Scheduled Departure Dates -->
+              <!-- Live Admin-Configured Scheduled Departure Dates -->
               <div class="image1-schedule-row">
                 <span class="schedule-icon">📅</span>
                 <div class="schedule-chips-wrap">
-                  {% set date_list = (package.upcoming_dates or '09 Dec, 14 Jan, 11 Feb, 18 Mar, 15 Apr').split(',') %}
-                  {% for dt in date_list %}
-                    <a href="{{ url_for('trip_details', package_id=package.id) }}#booking" class="schedule-date-chip {% if loop.first %}chip-current{% endif %}" title="Click to view departure on {{ dt.strip() }}" style="text-decoration: none; cursor: pointer;">{{ dt.strip() }}</a>
+                  {% set dep_list = package_departures_map.get(package.id, []) %}
+                  {% for dep in dep_list[:5] %}
+                    <a href="{{ url_for('trip_details', package_id=package.id, departure_id=dep.id, travel_date=dep.departure_date) }}#booking" class="schedule-date-chip {% if loop.first %}chip-current{% endif %}" title="{{ dep.display }} · {{ dep.available_seats }} seat(s) left" style="text-decoration: none; cursor: pointer;">{{ dep.chip }} ({{ dep.available_seats }})</a>
+                  {% else %}
+                    <span class="schedule-date-chip" style="background: #f8fafc; color: #64748b;">No open departures scheduled</span>
                   {% endfor %}
                 </div>
               </div>

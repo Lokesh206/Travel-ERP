@@ -344,8 +344,9 @@
   <!-- Top Action Bar (Hidden when printing) -->
   <div class="voucher-actions-bar">
     <a href="{{ url_for('dashboard', view='bookings') }}" class="voucher-btn btn-back">← Back to Dashboard</a>
-    <div style="display: flex; gap: 10px;">
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
       <a href="{{ url_for('public_home') }}" class="voucher-btn btn-back">🏠 Public Website</a>
+      <a href="{{ url_for('booking_invoice_pdf', reference=booking.reference, token=request.args.get('token', '')) }}" class="voucher-btn" style="background: #095ec2; color: #fff;">⬇ Download Official Invoice (PDF)</a>
       <button onclick="window.print()" class="voucher-btn btn-print">🖨️ Print / Save as PDF</button>
     </div>
   </div>
