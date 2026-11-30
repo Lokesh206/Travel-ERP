@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=13">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=14">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -374,75 +374,59 @@
 
       <div class="public-trip-grid image1-grid-layout">
         {% for package in packages %}
-          <article class="public-trip-card image1-card">
-            <!-- Top Photo Area (Collage / Photo with rounded top) -->
-            <div class="image1-photo-container">
-              <img class="image1-img" src="{{ url_for('static', filename=package.image_file or 'place-philippines.jpg') }}" alt="{{ package.title }}" loading="lazy">
-              <span class="image1-category-badge">{% if package.is_featured %}⭐ Featured · {% endif %}{{ package.category }}</span>
+          <article class="te-tour-card">
+            <!-- Cover Media Header with Route & Availability Overlay -->
+            <div class="te-tour-media">
+              <img class="te-tour-img" src="{{ url_for('static', filename=package.image_file or 'place-philippines.jpg') }}" alt="{{ package.title }}" loading="lazy">
+              <div class="te-tour-scrim"></div>
+              <div class="te-tour-top-badges">
+                <span class="te-cat-badge">{% if package.is_featured %}Featured · {% endif %}{{ package.category }}</span>
+                <span class="te-seat-badge {{ 'low' if package.available <= 4 }}">{{ package.available }} Seats Open</span>
+              </div>
+              <div class="te-tour-bottom-meta">
+                <span class="te-route-tag">{{ package.origin or 'Bengaluru' }} &rarr; {{ package.destination }}</span>
+                <span class="te-duration-tag">{{ package.duration }}</span>
+              </div>
             </div>
 
-            <!-- Card Body Area matching Image 1 -->
-            <div class="image1-body">
-              <h3 class="image1-title" title="{{ package.title }}">{{ package.title }}</h3>
+            <!-- TravelEasy Card Body -->
+            <div class="te-tour-body">
+              <h3 class="te-tour-title">{{ package.title }}</h3>
 
-              <!-- Split 2-Column Meta Grid -->
-              <div class="image1-meta-split">
-                <div class="image1-meta-left">
-                  <div class="meta-line">
-                    <span class="meta-icon">📍</span>
-                    <span class="meta-text" title="{{ package.origin or 'Bengaluru' }} – {{ package.destination }}">{{ package.origin or 'Bengaluru' }} – {{ package.destination }}</span>
-                  </div>
-                  <div class="meta-line">
-                    <span class="meta-icon">🕒</span>
-                    <span class="meta-text">{{ package.duration }}</span>
-                  </div>
-                </div>
-
-                <div class="image1-meta-right">
-                  <div class="price-strikethrough">
-                    Price <del>{{ (package.original_price_paise / 100)|inr if package.original_price_paise else ((package.price_paise * 1.05) / 100)|inr }}</del>/pp
-                  </div>
-                  <div class="price-highlight">
-                    {{ (package.price_paise / 100)|inr }}<span>/pp</span>
-                  </div>
-                  <div class="seats-left-pill">
-                    {{ package.available }} Seats Left
-                  </div>
-                </div>
-              </div>
+              {% if package.description %}
+                <p class="te-tour-desc">{{ package.description }}</p>
+              {% endif %}
 
               <!-- Live Admin-Configured Scheduled Departure Dates -->
-              <div class="image1-schedule-row">
-                <span class="schedule-icon">📅</span>
+              <div class="te-tour-departures">
+                <span class="te-dep-label">Scheduled Departures</span>
                 <div class="schedule-chips-wrap">
                   {% set dep_list = package_departures_map.get(package.id, []) %}
-                  {% for dep in dep_list[:5] %}
-                    <a href="{{ url_for('trip_details', package_id=package.id, departure_id=dep.id, travel_date=dep.departure_date) }}#booking" class="schedule-date-chip {% if loop.first %}chip-current{% endif %}" title="{{ dep.display }} · {{ dep.available_seats }} seat(s) left" style="text-decoration: none; cursor: pointer;">{{ dep.chip }} ({{ dep.available_seats }})</a>
+                  {% for dep in dep_list[:4] %}
+                    <a href="{{ url_for('trip_details', package_id=package.id, departure_id=dep.id, travel_date=dep.departure_date) }}#booking" class="schedule-date-chip {% if loop.first %}chip-current{% endif %}" title="{{ dep.display }} · {{ dep.available_seats }} seat(s) left" style="text-decoration: none; cursor: pointer;">{{ dep.chip }} · {{ dep.available_seats }} left</a>
                   {% else %}
                     <span class="schedule-date-chip" style="background: #f8fafc; color: #64748b;">No open departures scheduled</span>
                   {% endfor %}
                 </div>
               </div>
 
-              <!-- Full Tour Description -->
-              {% if package.description %}
-                <p class="image1-description">{{ package.description }}</p>
-              {% endif %}
-
-              <!-- Trust Guarantee Bar matching Image 1 -->
-              <div class="image1-trust-strip">
-                {{ package.trust_text or "150+ travelers can't be wrong – book your trip today!" }}
-              </div>
-
-              <!-- Action Buttons (Call + Book Now) -->
-              <div class="image1-actions-row">
-                <a class="btn-image1-call" href="tel:+919108367516" title="Call Travel Desk">
-                  <span class="btn-phone-symbol">📞</span>
-                  <span>Call</span>
-                </a>
-                <a class="btn-image1-viewmore" href="{{ url_for('trip_details', package_id=package.id) }}">
-                  Book Now
-                </a>
+              <!-- TravelEasy Pricing & Book Now Action Footer -->
+              <div class="te-tour-footer">
+                <div class="te-price-stack">
+                  <span class="te-price-mrp">Starting at <del>{{ (package.original_price_paise / 100)|inr if package.original_price_paise else ((package.price_paise * 1.05) / 100)|inr }}</del></span>
+                  <div class="te-price-now">{{ (package.price_paise / 100)|inr }}<span>/person</span></div>
+                </div>
+                <div class="te-tour-actions">
+                  <a class="te-btn-call" href="tel:+919108367516" title="Call TravelEasy Desk" aria-label="Call TravelEasy Desk">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                    </svg>
+                    <span>Call</span>
+                  </a>
+                  <a class="te-btn-book" href="{{ url_for('trip_details', package_id=package.id) }}">
+                    Book Now &rarr;
+                  </a>
+                </div>
               </div>
             </div>
           </article>
@@ -464,57 +448,125 @@
       <p class="trip-footnote">Prices are per person and shown in INR. Final availability and inclusions are confirmed with your booking request.</p>
     </section>
 
-    <!-- SECTION 2: Photo Gallery of Tourist Places in Marquee -->
-    <section class="tourist-gallery-section" id="gallery">
-      <div class="section-heading">
-        <div>
-          <span class="eyebrow">ICONIC TOURIST PLACES · MARQUEE PANORAMA</span>
-          <h2 style="white-space: nowrap;">Photo Gallery</h2>
-        </div>
-        <div class="gallery-marquee-controls-wrap">
-          <p style="margin: 0; max-width: 380px;">Continuous landmark panorama. Hover to pause, click <strong>"FIND THE TRIP"</strong> for stay, meals, activities and bookings.</p>
-          <button type="button" class="gallery-marquee-btn" id="gallery-marquee-btn" onclick="toggleGalleryMarquee()">
-            <span id="gallery-pause-icon">⏸</span>
-            <span id="gallery-pause-text">Pause scroll</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="gallery-marquee-viewport" id="gallery-viewport">
-        <div class="gallery-marquee-track" id="gallery-marquee-track">
-          {% for copy in range(2) %}
-            <div class="gallery-marquee-group" {% if copy %}aria-hidden="true"{% endif %}>
-              {% for landmark in tourist_landmarks %}
-                <article class="gallery-marquee-card">
-                  <div class="gallery-card-photo" style="position: relative !important; display: block !important; width: 100% !important; height: 200px !important; overflow: hidden !important; border-radius: 12px 12px 0 0 !important; background: #1d3326 url('{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}') center/cover no-repeat !important; padding: 0 !important; margin: 0 !important;">
-                    <img src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy" style="position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; object-fit: cover !important; display: block !important; border: 0 !important; z-index: 1 !important;">
-                    <div class="photo-gradient-overlay" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15,28,20,0.12) 0%, rgba(15,28,20,0.02) 40%, rgba(15,28,20,0.7) 100%); pointer-events: none; z-index: 2;"></div>
-                    <span class="gallery-duration-tag" style="position: absolute; bottom: 10px; left: 12px; z-index: 3;">{{ landmark.duration }}</span>
-                    <span class="gallery-category-pill" style="position: absolute; top: 10px; left: 12px; z-index: 3;">{{ landmark.category }}</span>
-                  </div>
-                  <div class="gallery-card-body">
-                    <span class="gallery-card-location">{{ landmark.destination }}</span>
-                    <h3 title="{{ landmark.title }}">{{ landmark.title }}</h3>
-                    <p>{{ landmark.description }}</p>
-                    <div class="gallery-card-footer">
-                      <a class="gallery-explore-link" href="{{ url_for('trip_details', package_id=landmark.id) }}">
-                        FIND THE TRIP <span>↗</span>
-                      </a>
-                      {% if landmark.official_url %}
-                        <a class="gallery-portal-link" href="{{ landmark.official_url }}" target="_blank" rel="noopener noreferrer" title="Visit official site">
-                          Official Portal ↗
-                        </a>
-                      {% endif %}
-                    </div>
-                  </div>
-                </article>
-              {% endfor %}
+    <!-- SECTION 2: Interactive Bento Photo Showcase & Lightbox -->
+    <section class="te-gallery-section" id="gallery">
+      <div class="te-gallery-shell">
+        <div class="te-gallery-header">
+          <div>
+            <span class="eyebrow">ICONIC TOURIST PLACES · CURATED SHOWCASE</span>
+            <h2 style="white-space: nowrap;">Photo Gallery</h2>
+          </div>
+          <div class="te-gallery-controls">
+            <div class="te-gallery-filters" role="tablist" aria-label="Filter photo gallery">
+              <button type="button" class="te-gallery-filter-btn active" onclick="filterGallery('all', this)">All Destinations</button>
+              <button type="button" class="te-gallery-filter-btn" onclick="filterGallery('domestic', this)">Domestic India</button>
+              <button type="button" class="te-gallery-filter-btn" onclick="filterGallery('international', this)">International</button>
             </div>
+            <div class="te-gallery-nav-arrows" aria-label="Browse photo filmstrip">
+              <button type="button" class="te-gallery-arrow" onclick="scrollGalleryStrip(-1)" aria-label="Previous photos">&lsaquo;</button>
+              <button type="button" class="te-gallery-arrow" onclick="scrollGalleryStrip(1)" aria-label="Next photos">&rsaquo;</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bento Spotlight Grid (First 5 Destinations) -->
+        <div class="te-gallery-bento" id="te-gallery-bento">
+          {% for landmark in tourist_landmarks[:5] %}
+            {% set region_tag = 'international' if landmark.category == 'International' else 'domestic' %}
+            <article class="te-gallery-tile {{ 'is-spotlight' if loop.first }}"
+                     data-region="{{ region_tag }}"
+                     data-idx="{{ loop.index0 }}"
+                     data-img="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}"
+                     data-title="{{ landmark.title }}"
+                     data-dest="{{ landmark.destination }}"
+                     data-duration="{{ landmark.duration }}"
+                     data-category="{{ landmark.category }}"
+                     data-desc="{{ landmark.description }}"
+                     data-trip-url="{{ url_for('trip_details', package_id=landmark.id) }}"
+                     data-official-url="{{ landmark.official_url or '' }}">
+              <img class="te-gallery-photo" src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
+              <div class="te-gallery-scrim" onclick="openGalleryLightbox({{ loop.index0 }})"></div>
+              <div class="te-gallery-top-pills">
+                <span class="te-gallery-cat">{{ landmark.category }}</span>
+                <span class="te-gallery-dur">{{ landmark.duration }}</span>
+              </div>
+              <div class="te-gallery-tile-content">
+                <span class="te-gallery-dest">{{ landmark.destination }}</span>
+                <h3>{{ landmark.title }}</h3>
+                {% if loop.first %}
+                  <p class="te-gallery-spotlight-desc">{{ landmark.description }}</p>
+                {% endif %}
+                <div class="te-gallery-tile-actions">
+                  <button type="button" class="te-gallery-preview-btn" onclick="openGalleryLightbox({{ loop.index0 }})">Preview Photo</button>
+                  <a class="te-gallery-trip-btn" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
+                </div>
+              </div>
+            </article>
           {% endfor %}
         </div>
+
+        <!-- Horizontal Interactive Destination Filmstrip (Remaining Landmarks) -->
+        {% if tourist_landmarks|length > 5 %}
+          <div class="te-gallery-strip" id="te-gallery-strip">
+            {% for landmark in tourist_landmarks[5:] %}
+              {% set full_idx = loop.index0 + 5 %}
+              {% set region_tag = 'international' if landmark.category == 'International' else 'domestic' %}
+              <article class="te-gallery-strip-card"
+                       data-region="{{ region_tag }}"
+                       data-idx="{{ full_idx }}"
+                       data-img="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}"
+                       data-title="{{ landmark.title }}"
+                       data-dest="{{ landmark.destination }}"
+                       data-duration="{{ landmark.duration }}"
+                       data-category="{{ landmark.category }}"
+                       data-desc="{{ landmark.description }}"
+                       data-trip-url="{{ url_for('trip_details', package_id=landmark.id) }}"
+                       data-official-url="{{ landmark.official_url or '' }}">
+                <div class="te-strip-photo-wrap" onclick="openGalleryLightbox({{ full_idx }})">
+                  <img src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
+                  <span class="te-gallery-cat">{{ landmark.category }}</span>
+                  <span class="te-strip-dur">{{ landmark.duration }}</span>
+                </div>
+                <div class="te-strip-body">
+                  <span class="te-strip-dest">{{ landmark.destination }}</span>
+                  <h3>{{ landmark.title }}</h3>
+                  <p>{{ landmark.description }}</p>
+                  <div class="te-strip-footer">
+                    <button type="button" class="te-strip-zoom" onclick="openGalleryLightbox({{ full_idx }})">View Photo</button>
+                    <a class="te-strip-book" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
+                  </div>
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        {% endif %}
       </div>
-      <p class="trip-footnote" style="margin: 14px auto 0; max-width: 1180px; padding: 0 35px;">Photos depict authentic Indian landmarks &amp; sacred pilgrimages. Hover to freeze, or click any destination to view full itinerary and booking details.</p>
     </section>
+
+    <!-- Gallery Lightbox Modal -->
+    <div class="te-lightbox" id="te-gallery-lightbox" hidden aria-modal="true" role="dialog" onclick="if(event.target===this) closeGalleryLightbox()">
+      <div class="te-lightbox-dialog">
+        <button type="button" class="te-lightbox-close" onclick="closeGalleryLightbox()" aria-label="Close photo preview">&times;</button>
+        <div class="te-lightbox-media">
+          <img id="te-lb-img" src="" alt="">
+          <button type="button" class="te-lightbox-nav prev" onclick="stepGalleryLightbox(-1)" aria-label="Previous destination">&lsaquo;</button>
+          <button type="button" class="te-lightbox-nav next" onclick="stepGalleryLightbox(1)" aria-label="Next destination">&rsaquo;</button>
+        </div>
+        <div class="te-lightbox-info">
+          <div class="te-lb-badges">
+            <span id="te-lb-cat" class="te-cat-badge"></span>
+            <span id="te-lb-dur" class="te-lb-dur-tag"></span>
+          </div>
+          <span id="te-lb-dest" class="te-gallery-dest" style="color: #eb5424;"></span>
+          <h3 id="te-lb-title"></h3>
+          <p id="te-lb-desc"></p>
+          <div class="te-lb-actions">
+            <a id="te-lb-book" class="te-btn-book" href="#trips">Book Now &rarr;</a>
+            <a id="te-lb-official" class="te-gallery-portal-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Official Portal &nearr;</a>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- SECTION 3: Upcoming Marquee -->
     <section class="marquee-section upcoming-section" aria-label="Upcoming trip ideas">
@@ -945,23 +997,73 @@
         }
       }
     }
-    let galleryMarqueePaused = false;
-    function toggleGalleryMarquee() {
-      const track = document.getElementById('gallery-marquee-track');
-      const icon = document.getElementById('gallery-pause-icon');
-      const text = document.getElementById('gallery-pause-text');
-      if (!track) return;
-      galleryMarqueePaused = !galleryMarqueePaused;
-      if (galleryMarqueePaused) {
-        track.classList.add('is-paused');
-        if (icon) icon.textContent = '▶';
-        if (text) text.textContent = 'Resume scroll';
-      } else {
-        track.classList.remove('is-paused');
-        if (icon) icon.textContent = '⏸';
-        if (text) text.textContent = 'Pause scroll';
-      }
+    function filterGallery(region, btn) {
+      document.querySelectorAll('.te-gallery-filter-btn').forEach((el) => el.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.querySelectorAll('#gallery [data-region]').forEach((card) => {
+        const match = region === 'all' || card.getAttribute('data-region') === region;
+        card.style.display = match ? '' : 'none';
+      });
     }
+
+    function scrollGalleryStrip(direction) {
+      const strip = document.getElementById('te-gallery-strip');
+      if (!strip) return;
+      strip.scrollBy({ left: direction * 340, behavior: 'smooth' });
+    }
+
+    let currentGalleryIdx = 0;
+    function getGalleryCards() {
+      return Array.from(document.querySelectorAll('#gallery [data-idx]'));
+    }
+
+    function openGalleryLightbox(idx) {
+      const cards = getGalleryCards();
+      const card = cards.find((el) => Number(el.getAttribute('data-idx')) === Number(idx)) || cards[0];
+      if (!card) return;
+      currentGalleryIdx = Number(card.getAttribute('data-idx')) || 0;
+      const modal = document.getElementById('te-gallery-lightbox');
+      document.getElementById('te-lb-img').src = card.getAttribute('data-img') || '';
+      document.getElementById('te-lb-img').alt = card.getAttribute('data-title') || '';
+      document.getElementById('te-lb-cat').textContent = card.getAttribute('data-category') || '';
+      document.getElementById('te-lb-dur').textContent = card.getAttribute('data-duration') || '';
+      document.getElementById('te-lb-dest').textContent = card.getAttribute('data-dest') || '';
+      document.getElementById('te-lb-title').textContent = card.getAttribute('data-title') || '';
+      document.getElementById('te-lb-desc').textContent = card.getAttribute('data-desc') || '';
+      document.getElementById('te-lb-book').href = card.getAttribute('data-trip-url') || '#trips';
+      const officialLink = document.getElementById('te-lb-official');
+      const officialUrl = card.getAttribute('data-official-url') || '';
+      if (officialUrl) {
+        officialLink.href = officialUrl;
+        officialLink.hidden = false;
+      } else {
+        officialLink.hidden = true;
+      }
+      modal.hidden = false;
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeGalleryLightbox() {
+      const modal = document.getElementById('te-gallery-lightbox');
+      if (modal) modal.hidden = true;
+      document.body.style.overflow = '';
+    }
+
+    function stepGalleryLightbox(delta) {
+      const visible = getGalleryCards().filter((el) => el.style.display !== 'none');
+      if (!visible.length) return;
+      const pos = visible.findIndex((el) => Number(el.getAttribute('data-idx')) === currentGalleryIdx);
+      const nextPos = pos === -1 ? 0 : (pos + delta + visible.length) % visible.length;
+      openGalleryLightbox(Number(visible[nextPos].getAttribute('data-idx')));
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const modal = document.getElementById('te-gallery-lightbox');
+      if (!modal || modal.hidden) return;
+      if (e.key === 'Escape') closeGalleryLightbox();
+      if (e.key === 'ArrowRight') stepGalleryLightbox(1);
+      if (e.key === 'ArrowLeft') stepGalleryLightbox(-1);
+    });
   </script>
 </body>
 </html>
