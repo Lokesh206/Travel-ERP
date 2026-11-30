@@ -103,10 +103,14 @@ def load_or_create_secret_key() -> str:
         return secrets.token_hex(32)
 
 
+APP_BOOT_ID = secrets.token_hex(12)
+
 app = Flask(__name__)
 app.config.update(
     SECRET_KEY=load_or_create_secret_key(),
-    PERMANENT_SESSION_LIFETIME=timedelta(days=90),
+    SESSION_COOKIE_NAME="traveleasy_sid",
+    SESSION_REFRESH_EACH_REQUEST=False,
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("TRAVEL_ERP_HTTPS", "").lower() == "true",
@@ -1873,6 +1877,10 @@ def prepare_request() -> None:
         session["csrf_token"] = secrets.token_urlsafe(32)
     g.user = None
     if session.get("user_id"):
+        if not app.testing and session.get("boot_id") != APP_BOOT_ID:
+            session.clear()
+            session["csrf_token"] = secrets.token_urlsafe(32)
+            return
         g.user = g.db.execute(
             "SELECT id,name,email,role,admin_role,is_active FROM users WHERE id=?",
             (session["user_id"],),
@@ -2579,8 +2587,9 @@ def _find_user_by_phone(
 
 def _handle_portal_login(forced_portal: str | None = None) -> Any:
     portal = _normalize_portal_name(forced_portal or request.form.get("portal") or request.args.get("portal"))
-    if g.user:
-        return redirect(safe_local_next(request.args.get("next")) or url_for("dashboard"))
+    if g.user and request.method == "GET":
+        if forced_portal is None or g.user["role"] == forced_portal:
+            return redirect(safe_local_next(request.args.get("next")) or url_for("dashboard"))
     if request.method == "POST":
         if not _check_rate_limit("login", limit=15, window_sec=60):
             flash("Too many sign-in attempts. Please wait a minute and try again.", "error")
@@ -2662,8 +2671,9 @@ def _handle_portal_login(forced_portal: str | None = None) -> Any:
 
             next_url = safe_local_next(request.form.get("next") or request.args.get("next"))
             session.clear()
-            session.permanent = True
+            session.permanent = False
             session["user_id"] = user["id"]
+            session["boot_id"] = APP_BOOT_ID
             session["csrf_token"] = secrets.token_urlsafe(32)
             return redirect(next_url or url_for("dashboard"))
 

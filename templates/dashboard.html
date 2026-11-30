@@ -71,98 +71,98 @@
     <a class="brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 46px; width: auto; vertical-align: middle; object-fit: contain;"></a>
     <div class="workspace-label">WORKSPACE</div>
     <nav class="nav-menu">
-      <a class="nav-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}"><span>◫</span> Overview</a>
-      <a class="nav-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}"><span>⌘</span> {% if g.user.role == 'admin' %}Tour Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %} <span class="nav-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span></a>
-      <a class="nav-link {{ 'active' if view == 'bookings' }}" href="{{ url_for('dashboard', view='bookings') }}"><span>▤</span> {% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %} {% if g.user.role == 'admin' and stats.pending_bookings %}<span class="nav-count" style="background: #fbf1de; color: #9c7940;">{{ stats.pending_bookings }}</span>{% endif %}</a>
+      <a class="nav-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}">Overview</a>
+      <a class="nav-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}">{% if g.user.role == 'admin' %}Tour Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %} <span class="nav-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span></a>
+      <a class="nav-link {{ 'active' if view == 'bookings' }}" href="{{ url_for('dashboard', view='bookings') }}">{% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %} {% if g.user.role == 'admin' and stats.pending_bookings %}<span class="nav-count" style="background: #fbf1de; color: #9c7940;">{{ stats.pending_bookings }}</span>{% endif %}</a>
       {% if g.user.role == 'agent' %}
-        <a class="nav-link {{ 'active' if view == 'book_client' }}" href="{{ url_for('dashboard', view='book_client') }}" style="background: #eef7ee; color: #1c4b27; font-weight: 700;"><span>✍</span> Book for Client ↗</a>
-        <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Earnings &amp; Wallet</a>
-        <a class="nav-link {{ 'active' if view == 'team' }}" href="{{ url_for('dashboard', view='team') }}"><span>♧</span> My Travel Circle</a>
+        <a class="nav-link {{ 'active' if view == 'book_client' }}" href="{{ url_for('dashboard', view='book_client') }}" style="background: #eef7ee; color: #1c4b27; font-weight: 700;">Book for Client</a>
+        <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}">Earnings &amp; Wallet</a>
+        <a class="nav-link {{ 'active' if view == 'team' }}" href="{{ url_for('dashboard', view='team') }}">My Travel Circle</a>
       {% endif %}
       {% if g.user.role == 'admin' %}
         <div class="workspace-label nav-spacer">ADMINISTRATION</div>
         {% if has_permission('overview') %}
-          <a class="nav-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}"><span>📊</span> Visual Analytics <span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">Live</span></a>
+          <a class="nav-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}">Visual Analytics <span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">Live</span></a>
         {% endif %}
         {% if has_permission('departures') %}
-          <a class="nav-link {{ 'active' if view == 'departures' }}" href="{{ url_for('dashboard', view='departures') }}"><span>🗓️</span> Departures &amp; Holds <span class="nav-count">{{ departures|length if departures is defined else 0 }}</span></a>
+          <a class="nav-link {{ 'active' if view == 'departures' }}" href="{{ url_for('dashboard', view='departures') }}">Departures &amp; Holds <span class="nav-count">{{ departures|length if departures is defined else 0 }}</span></a>
         {% endif %}
         {% if has_permission('agent_manage') %}
-          <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}"><span>📝</span> Agent Applications {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
+          <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}">Agent Applications {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('agents') %}
-          <a class="nav-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}"><span>♧</span> Partner Hierarchy <span class="nav-count">{{ hierarchy_agents|length }}</span></a>
+          <a class="nav-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}">Partner Hierarchy <span class="nav-count">{{ hierarchy_agents|length }}</span></a>
         {% endif %}
         {% if has_permission('customers') %}
-          <a class="nav-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}"><span>👥</span> Customers <span class="nav-count">{{ stats.customers }}</span></a>
+          <a class="nav-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}">Customers <span class="nav-count">{{ stats.customers }}</span></a>
         {% endif %}
         {% if has_permission('commissions') %}
-          <a class="nav-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}"><span>◈</span> Commission &amp; Ledger</a>
+          <a class="nav-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}">Commission &amp; Ledger</a>
         {% endif %}
         {% if has_permission('wallet') %}
-          <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}"><span>◉</span> Payouts Queue {% if stats.pending_withdrawals %}<span class="nav-count" style="background: #faeae7; color: #a4594c;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
+          <a class="nav-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}">Payouts Queue {% if stats.pending_withdrawals %}<span class="nav-count" style="background: #faeae7; color: #a4594c;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('finance') %}
-          <a class="nav-link {{ 'active' if view == 'finance' }}" href="{{ url_for('dashboard', view='finance') }}"><span>🏦</span> Finance &amp; Accounts</a>
+          <a class="nav-link {{ 'active' if view == 'finance' }}" href="{{ url_for('dashboard', view='finance') }}">Finance &amp; Accounts</a>
         {% endif %}
         {% if has_permission('reports') %}
-          <a class="nav-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}"><span>📑</span> Reports &amp; Exports</a>
+          <a class="nav-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}">Reports &amp; Exports</a>
         {% endif %}
         {% if has_permission('inquiries') %}
-          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}"><span>✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
+          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}">Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('crm') %}
           <details {{ 'open' if view == 'crm' }} style="margin: 2px 0;">
             <summary class="nav-link {{ 'active' if view == 'crm' }}" style="cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center;">
-              <span><span>🔄</span> CRM Suite</span>
+              <span>CRM</span>
               <span style="font-size: 10px;">▾</span>
             </summary>
             <div style="padding-left: 16px; display: grid; gap: 2px; margin-top: 2px; margin-bottom: 4px;">
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'enquiry' }}" href="{{ url_for('dashboard', view='crm', crm_tab='enquiry') }}" style="font-size: 12px; padding: 6px 10px;"><span>📞</span> Enquiry</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'supplier_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='supplier_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📅</span> Supplier Quotation</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'package_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='package_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Package Quotation</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'group_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='group_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Group Quotation</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'hotel_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='hotel_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Hotel Quotation</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'flight_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='flight_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Flight Quotation</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'car_rental_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='car_rental_quotation') }}" style="font-size: 12px; padding: 6px 10px;"><span>📄</span> Car Rental Quotation</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'id_proof' }}" href="{{ url_for('dashboard', view='crm', crm_tab='id_proof') }}" style="font-size: 12px; padding: 6px 10px;"><span>🪪</span> ID Proof</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'inventory' }}" href="{{ url_for('dashboard', view='crm', crm_tab='inventory') }}" style="font-size: 12px; padding: 6px 10px;"><span>📊</span> Inventory</a>
-              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'online_leads' }}" href="{{ url_for('dashboard', view='crm', crm_tab='online_leads') }}" style="font-size: 12px; padding: 6px 10px;"><span>📞</span> Online Leads</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'enquiry' }}" href="{{ url_for('dashboard', view='crm', crm_tab='enquiry') }}" style="font-size: 12px; padding: 6px 10px;">Enquiry</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'supplier_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='supplier_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Supplier Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'package_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='package_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Package Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'group_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='group_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Group Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'hotel_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='hotel_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Hotel Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'flight_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='flight_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Flight Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'car_rental_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='car_rental_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Car Rental Quotation</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'id_proof' }}" href="{{ url_for('dashboard', view='crm', crm_tab='id_proof') }}" style="font-size: 12px; padding: 6px 10px;">ID Proof</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'inventory' }}" href="{{ url_for('dashboard', view='crm', crm_tab='inventory') }}" style="font-size: 12px; padding: 6px 10px;">Inventory</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'online_leads' }}" href="{{ url_for('dashboard', view='crm', crm_tab='online_leads') }}" style="font-size: 12px; padding: 6px 10px;">Online Leads</a>
             </div>
           </details>
         {% endif %}
         {% if has_permission('suppliers') %}
-          <a class="nav-link {{ 'active' if view == 'suppliers' }}" href="{{ url_for('dashboard', view='suppliers') }}"><span>🏨</span> Suppliers &amp; Payouts</a>
+          <a class="nav-link {{ 'active' if view == 'suppliers' }}" href="{{ url_for('dashboard', view='suppliers') }}">Suppliers &amp; Payouts</a>
         {% endif %}
         {% if has_permission('marketing') %}
-          <a class="nav-link {{ 'active' if view == 'marketing' }}" href="{{ url_for('dashboard', view='marketing') }}"><span>📣</span> Marketing &amp; Coupons</a>
+          <a class="nav-link {{ 'active' if view == 'marketing' }}" href="{{ url_for('dashboard', view='marketing') }}">Marketing &amp; Coupons</a>
         {% endif %}
         {% if has_permission('emails') %}
-          <a class="nav-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}"><span>📧</span> Dispatched Emails <span class="nav-count">{{ stats.sent_emails_count }}</span></a>
+          <a class="nav-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}">Dispatched Emails <span class="nav-count">{{ stats.sent_emails_count }}</span></a>
         {% endif %}
         {% if has_permission('reviews') %}
-          <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}"><span>★</span> Traveler Reviews</a>
+          <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}">Traveler Reviews</a>
         {% endif %}
         {% if has_permission('audit') %}
-          <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}"><span>◷</span> Activity Audit</a>
-          <a class="nav-link {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}"><span>🗓️</span> Monthly History &amp; Purge</a>
+          <a class="nav-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}">Activity Audit</a>
+          <a class="nav-link {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}">Monthly History &amp; Purge</a>
         {% endif %}
         {% if has_permission('security') %}
-          <a class="nav-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}"><span>🛡️</span> Admin Team &amp; RBAC <span class="nav-count">{{ admin_users|length if admin_users is defined else 1 }}</span></a>
+          <a class="nav-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}">Admin Team &amp; RBAC <span class="nav-count">{{ admin_users|length if admin_users is defined else 1 }}</span></a>
         {% endif %}
         <div class="workspace-label nav-spacer">PUBLIC SITE</div>
-        <a class="nav-link" href="{{ url_for('public_home') }}" target="_blank" rel="noopener noreferrer"><span>↗</span> Public Website</a>
+        <a class="nav-link" href="{{ url_for('public_home') }}" target="_blank" rel="noopener noreferrer">Public Website</a>
       {% endif %}
       <div class="workspace-label nav-spacer">DOCUMENTATION</div>
-      <a class="nav-link {{ 'active' if view == 'guide' }}" href="{{ url_for('dashboard', view='guide') }}"><span>📑</span> Architecture &amp; Demo Guide</a>
+      <a class="nav-link {{ 'active' if view == 'guide' }}" href="{{ url_for('dashboard', view='guide') }}">Architecture &amp; Demo Guide</a>
       <div class="workspace-label nav-spacer">SESSION</div>
       <form method="post" action="{{ url_for('logout') }}" style="margin: 0;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button type="submit" class="nav-link nav-logout-item" title="Sign out of your account" style="width: 100%; text-align: left; border: none; cursor: pointer; background: transparent;"><span>🚪</span> Sign Out</button>
+        <button type="submit" class="nav-link nav-logout-item" title="Sign out of your account" style="width: 100%; text-align: left; border: none; cursor: pointer; background: transparent;">Sign Out</button>
       </form>
     </nav>
     <div class="sidebar-bottom">
-      <div class="help-card"><span class="help-spark">✳</span><strong>Travel Desk Active</strong><p>Direct support on call &amp; chat.</p><a href="{{ url_for('public_home') }}#contact">Contact desk <span>↗</span></a></div>
+      <div class="help-card"><strong>Travel Desk Active</strong><p>Direct support on call &amp; chat.</p><a href="{{ url_for('public_home') }}#contact">Contact desk</a></div>
       <div class="profile-row">
         <span class="avatar" style="background: {% if g.user.role == 'admin' %}#25422e{% elif g.user.role == 'agent' %}#7b5e32{% else %}#3b5a75{% endif %}; color: #fff;">{{ g.user.name[:1]|upper }}</span>
         <div class="profile-copy">
@@ -171,7 +171,7 @@
         </div>
         <form method="post" action="{{ url_for('logout') }}" style="margin-left: auto;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button class="sidebar-signout-btn" type="submit" aria-label="Sign out" title="Sign out of TravelEasy">🚪 Sign Out</button>
+          <button class="sidebar-signout-btn" type="submit" aria-label="Sign out" title="Sign out of TravelEasy">Sign Out</button>
         </form>
       </div>
     </div>
@@ -202,27 +202,27 @@
       <nav class="mobile-drawer-nav">
         <div class="mobile-drawer-section-label">Main Navigation</div>
         <a class="mobile-drawer-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}">
-          <span class="link-icon">◫</span> Overview
+          Overview
         </a>
         <a class="mobile-drawer-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}">
-          <span class="link-icon">⌘</span> {% if g.user.role == 'admin' %}Manage Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %}
+          {% if g.user.role == 'admin' %}Manage Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %}
           <span class="link-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span>
         </a>
         <a class="mobile-drawer-link {{ 'active' if view == 'bookings' }}" href="{{ url_for('dashboard', view='bookings') }}">
-          <span class="link-icon">▤</span> {% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %}
+          {% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %}
           {% if g.user.role == 'admin' and stats.pending_bookings %}<span class="link-count">{{ stats.pending_bookings }}</span>{% endif %}
         </a>
 
         {% if g.user.role == 'agent' %}
           <div class="mobile-drawer-section-label">Agent Desk</div>
           <a class="mobile-drawer-link {{ 'active' if view == 'book_client' }}" href="{{ url_for('dashboard', view='book_client') }}">
-            <span class="link-icon">✍</span> Book for Client ↗
+            Book for Client
           </a>
           <a class="mobile-drawer-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}">
-            <span class="link-icon">◉</span> Earnings &amp; Wallet
+            Earnings &amp; Wallet
           </a>
           <a class="mobile-drawer-link {{ 'active' if view == 'team' }}" href="{{ url_for('dashboard', view='team') }}">
-            <span class="link-icon">♧</span> Travel Circle
+            Travel Circle
           </a>
         {% endif %}
 
@@ -230,100 +230,100 @@
           <div class="mobile-drawer-section-label">Administration</div>
           {% if has_permission('overview') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}">
-              <span class="link-icon">📊</span> Visual Analytics <span class="link-count">Live</span>
+              Visual Analytics <span class="link-count">Live</span>
             </a>
           {% endif %}
           {% if has_permission('departures') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'departures' }}" href="{{ url_for('dashboard', view='departures') }}">
-              <span class="link-icon">🗓️</span> Departures &amp; Holds <span class="link-count">{{ departures|length if departures is defined else 0 }}</span>
+              Departures &amp; Holds <span class="link-count">{{ departures|length if departures is defined else 0 }}</span>
             </a>
           {% endif %}
           {% if has_permission('agent_manage') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}">
-              <span class="link-icon">📝</span> Agent Applications {% if stats.pending_partners %}<span class="link-count" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
+              Agent Applications {% if stats.pending_partners %}<span class="link-count" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
             </a>
           {% endif %}
           {% if has_permission('agents') %}
             <a class="mobile-drawer-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}">
-              <span class="link-icon">♧</span> Partner Hierarchy <span class="link-count">{{ hierarchy_agents|length }}</span>
+              Partner Hierarchy <span class="link-count">{{ hierarchy_agents|length }}</span>
             </a>
           {% endif %}
           {% if has_permission('customers') %}
             <a class="mobile-drawer-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}">
-              <span class="link-icon">👥</span> Customers <span class="link-count">{{ stats.customers }}</span>
+              Customers <span class="link-count">{{ stats.customers }}</span>
             </a>
           {% endif %}
           {% if has_permission('commissions') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}">
-              <span class="link-icon">◈</span> Commission &amp; Ledger
+              Commission &amp; Ledger
             </a>
           {% endif %}
           {% if has_permission('wallet') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'wallet' }}" href="{{ url_for('dashboard', view='wallet') }}">
-              <span class="link-icon">◉</span> Payouts Queue {% if stats.pending_withdrawals %}<span class="link-count">{{ stats.pending_withdrawals }}</span>{% endif %}
+              Payouts Queue {% if stats.pending_withdrawals %}<span class="link-count">{{ stats.pending_withdrawals }}</span>{% endif %}
             </a>
           {% endif %}
           {% if has_permission('finance') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'finance' }}" href="{{ url_for('dashboard', view='finance') }}">
-              <span class="link-icon">🏦</span> Finance &amp; Accounts
+              Finance &amp; Accounts
             </a>
           {% endif %}
           {% if has_permission('reports') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}">
-              <span class="link-icon">📑</span> Reports &amp; Exports
+              Reports &amp; Exports
             </a>
           {% endif %}
           {% if has_permission('inquiries') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}">
-              <span class="link-icon">✉</span> Contact Inbox {% if stats.new_inquiries %}<span class="link-count">{{ stats.new_inquiries }}</span>{% endif %}
+              Contact Inbox {% if stats.new_inquiries %}<span class="link-count">{{ stats.new_inquiries }}</span>{% endif %}
             </a>
           {% endif %}
           {% if has_permission('crm') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'crm' }}" href="{{ url_for('dashboard', view='crm') }}">
-              <span class="link-icon">🤝</span> CRM &amp; Leads
+              CRM
             </a>
           {% endif %}
           {% if has_permission('suppliers') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'suppliers' }}" href="{{ url_for('dashboard', view='suppliers') }}">
-              <span class="link-icon">🏨</span> Suppliers &amp; Payouts
+              Suppliers &amp; Payouts
             </a>
           {% endif %}
           {% if has_permission('marketing') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'marketing' }}" href="{{ url_for('dashboard', view='marketing') }}">
-              <span class="link-icon">📣</span> Marketing &amp; Coupons
+              Marketing &amp; Coupons
             </a>
           {% endif %}
           {% if has_permission('emails') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'emails' }}" href="{{ url_for('dashboard', view='emails') }}">
-              <span class="link-icon">📧</span> Dispatched Emails <span class="link-count">{{ stats.sent_emails_count }}</span>
+              Dispatched Emails <span class="link-count">{{ stats.sent_emails_count }}</span>
             </a>
           {% endif %}
           {% if has_permission('reviews') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}">
-              <span class="link-icon">★</span> Traveler Reviews
+              Traveler Reviews
             </a>
           {% endif %}
           {% if has_permission('audit') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'audit' }}" href="{{ url_for('dashboard', view='audit') }}">
-              <span class="link-icon">◷</span> Activity Audit
+              Activity Audit
             </a>
             <a class="mobile-drawer-link {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}">
-              <span class="link-icon">🗓️</span> Monthly History &amp; Purge
+              Monthly History &amp; Purge
             </a>
           {% endif %}
           {% if has_permission('security') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'security' }}" href="{{ url_for('dashboard', view='security') }}">
-              <span class="link-icon">🛡️</span> Admin Team &amp; RBAC
+              Admin Team &amp; RBAC
             </a>
           {% endif %}
         {% endif %}
 
         <div class="mobile-drawer-section-label">Quick Links</div>
         <a class="mobile-drawer-link {{ 'active' if view == 'guide' }}" href="{{ url_for('dashboard', view='guide') }}">
-          <span class="link-icon">📑</span> Architecture &amp; Guide
+          Architecture &amp; Guide
         </a>
         <a class="mobile-drawer-link" href="{{ url_for('public_home') }}" target="_blank" rel="noopener noreferrer">
-          <span class="link-icon">↗</span> View Main Website
+          View Main Website
         </a>
       </nav>
 
@@ -331,7 +331,7 @@
         <form method="post" action="{{ url_for('logout') }}" style="margin: 0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button class="mobile-drawer-signout-btn" type="submit">
-            <span>🚪</span> Sign Out of Account
+            Sign Out of Account
           </button>
         </form>
       </div>
@@ -429,8 +429,8 @@
         <!-- ADMIN COMMAND CENTER HEADER -->
         <section class="admin-command-strip">
           <div>
-            <span class="auth-badge-pill" style="margin-bottom: 8px;">👑 TravelEasy Administrator Command Center</span>
-            <h1>Welcome back, <em>{{ g.user.name }}.</em></h1>
+            <span class="auth-badge-pill" style="margin-bottom: 8px;">TravelEasy Administrator Command Center</span>
+            <h1>Good Morning <em>{{ 'Lokesh' if g.user.name == 'TravelEasy' else g.user.name }}</em></h1>
             <p>Unified operational control over <strong>{{ all_packages|length }} tour packages</strong>, live bookings, commissions, partner network, and finance ledgers.</p>
           </div>
           <div class="admin-quick-actions-bar">
@@ -5251,7 +5251,7 @@
       </section>
 
     <!-- =================================================================== -->
-    <!-- VIEW: 10-MODULE STRUCTURED CRM SUITE -->
+    <!-- VIEW: 10-MODULE STRUCTURED CRM -->
     <!-- =================================================================== -->
     {% elif view == 'crm' and g.user.role == 'admin' %}
       {% set crm_tabs_meta = [
@@ -5268,7 +5268,7 @@
       ] %}
       <section class="page-heading">
         <div>
-          <span class="eyebrow">ENTERPRISE CRM SUITE · {{ crm_tab|replace('_',' ')|upper }}</span>
+          <span class="eyebrow">CRM · {{ crm_tab|replace('_',' ')|upper }}</span>
           <h1>CRM Operations <em>&amp; Quotations Hub.</em></h1>
           <p class="muted">Complete structured workflow across Enquiries, Supplier/Package/Group/Hotel/Flight/Car Quotations, ID Proof Vault, Inventory Allotments, and Online Leads.</p>
         </div>

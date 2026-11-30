@@ -100,7 +100,7 @@
           </div>
         {% endif %}
 
-        <form method="post" class="auth-form" id="login-form">
+        <form method="post" class="auth-form" id="login-form" autocomplete="off">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="portal" value="{{ active_portal }}">
           <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
@@ -121,7 +121,7 @@
             </label>
             <div class="input-with-icon">
               <span class="input-icon-glyph">✉</span>
-              <input id="login-email" name="email" type="{{ 'email' if register else 'text' }}" autocomplete="username" placeholder="{% if register %}e.g. you@example.com{% elif active_portal == 'customer' %}e.g. you@example.com or 9876543210{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in or mobile{% elif active_portal == 'agent' %}e.g. TE-L1-1001, partner@example.com, or mobile{% else %}e.g. email, 9876543210, or TE-L1-1001{% endif %}" required>
+              <input id="login-email" name="email" type="{{ 'email' if register else 'text' }}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{% if register %}e.g. you@example.com{% elif active_portal == 'customer' %}e.g. you@example.com or 9876543210{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in or mobile{% elif active_portal == 'agent' %}e.g. TE-L1-1001, partner@example.com, or mobile{% else %}e.g. email, 9876543210, or TE-L1-1001{% endif %}" required>
             </div>
             {% if not register %}
               <small style="color: #64748b; font-size: 11px; margin-top: 4px; display: block;">
@@ -153,7 +153,7 @@
             </label>
             <div class="input-with-icon">
               <span class="input-icon-glyph">🔒</span>
-              <input id="login-password" name="password" type="password" autocomplete="{{ 'new-password' if register else 'current-password' }}" placeholder="{{ 'At least 8 characters' if register else 'Enter your password' }}" {% if register %}minlength="8"{% endif %} required>
+              <input id="login-password" name="password" type="password" autocomplete="new-password" placeholder="{{ 'At least 8 characters' if register else 'Enter your password' }}" {% if register %}minlength="8"{% endif %} required>
               <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility()" aria-label="Toggle password visibility" title="Show/Hide password">👁</button>
             </div>
           </div>
