@@ -144,20 +144,6 @@
         </div>
 
         <h1>Travel around<br>the world.<br><em>TravelEasy.</em></h1>
-        <p>Explore 10 vibrant states across India &amp; 6 world destinations with 5-month departure schedules and 24/7 travel desk support.</p>
-
-        <!-- Quick Region Filter Buttons -->
-        <div class="hero-region-pills-row">
-          <a class="hero-region-pill {% if selected_region == 'domestic' %}pill-active{% endif %}" href="{{ url_for('public_home', region='domestic') }}#trips" title="View trips across different states in India">
-            Domestic (10 Indian States)
-          </a>
-          <a class="hero-region-pill {% if selected_region == 'international' %}pill-active{% endif %}" href="{{ url_for('public_home', region='international') }}#trips" title="View world destinations">
-            International (6 World Places)
-          </a>
-          <a class="hero-region-pill pill-reset" href="{{ url_for('public_home') }}#trips" onclick="resetAllAndRefresh(event)" title="Reset all filters and view all 16 packages">
-            Show All 16 Displays
-          </a>
-        </div>
 
         <div class="hero-actions">
           <a class="button button-orange" href="#trips">Browse Packages <span>↘</span></a>
@@ -627,7 +613,6 @@
           </a>
         </aside>
       </div>
-      <p class="trip-footnote" style="margin-top: 18px;">{{ review_count }} verified reviews from completed journeys across India.</p>
     </section>
 
     <!-- SECTION 5: Contact Desk -->
