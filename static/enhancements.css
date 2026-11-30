@@ -3991,11 +3991,18 @@ body.admin-mode .finance-summary-grid {
   margin-bottom: 24px;
 }
 
-.te-gallery-header h2 {
+.te-gallery-header h2,
+.te-gallery-attractive-title {
   margin: 6px 0 0;
   font-family: Georgia, serif;
   font-size: clamp(28px, 3.6vw, 40px);
   color: #1a2e21;
+  white-space: nowrap;
+}
+
+.te-gallery-attractive-title em {
+  color: #eb5424;
+  font-style: italic;
 }
 
 .te-gallery-controls {
@@ -4204,20 +4211,26 @@ body.admin-mode .finance-summary-grid {
 }
 
 .te-gallery-strip-card {
-  flex: 0 0 280px;
+  flex: 0 0 300px;
   scroll-snap-align: start;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  border-radius: 18px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.te-gallery-strip-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 30px rgba(25, 56, 38, 0.11);
 }
 
 .te-strip-photo-wrap {
   position: relative;
-  height: 165px;
+  height: 195px;
   overflow: hidden;
   cursor: pointer;
 }
@@ -4310,6 +4323,21 @@ body.admin-mode .finance-summary-grid {
   padding: 6px 12px;
   border-radius: 8px;
   text-decoration: none;
+}
+
+.te-strip-official {
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.te-strip-official:hover {
+  border-color: #193826;
+  color: #193826;
 }
 
 .te-lightbox[hidden] {

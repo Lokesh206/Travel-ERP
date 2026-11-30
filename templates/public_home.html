@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=14">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=15">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -448,13 +448,13 @@
       <p class="trip-footnote">Prices are per person and shown in INR. Final availability and inclusions are confirmed with your booking request.</p>
     </section>
 
-    <!-- SECTION 2: Interactive Bento Photo Showcase & Lightbox -->
+    <!-- SECTION 2: Interactive Photo Gallery Showcase -->
     <section class="te-gallery-section" id="gallery">
       <div class="te-gallery-shell">
         <div class="te-gallery-header">
           <div>
-            <span class="eyebrow">ICONIC TOURIST PLACES · CURATED SHOWCASE</span>
-            <h2 style="white-space: nowrap;">Photo Gallery</h2>
+            <span class="eyebrow">SIGNATURE DESTINATIONS · VISUAL ARCHIVE</span>
+            <h2 class="te-gallery-attractive-title">Discover Our <em>Photo Gallery.</em></h2>
           </div>
           <div class="te-gallery-controls">
             <div class="te-gallery-filters" role="tablist" aria-label="Filter photo gallery">
@@ -462,18 +462,18 @@
               <button type="button" class="te-gallery-filter-btn" onclick="filterGallery('domestic', this)">Domestic India</button>
               <button type="button" class="te-gallery-filter-btn" onclick="filterGallery('international', this)">International</button>
             </div>
-            <div class="te-gallery-nav-arrows" aria-label="Browse photo filmstrip">
+            <div class="te-gallery-nav-arrows" aria-label="Browse photo gallery">
               <button type="button" class="te-gallery-arrow" onclick="scrollGalleryStrip(-1)" aria-label="Previous photos">&lsaquo;</button>
               <button type="button" class="te-gallery-arrow" onclick="scrollGalleryStrip(1)" aria-label="Next photos">&rsaquo;</button>
             </div>
           </div>
         </div>
 
-        <!-- Bento Spotlight Grid (First 5 Destinations) -->
-        <div class="te-gallery-bento" id="te-gallery-bento">
-          {% for landmark in tourist_landmarks[:5] %}
+        <!-- Clean Framed Photo Gallery Strip (Unobstructed Image + Full Description) -->
+        <div class="te-gallery-strip" id="te-gallery-strip">
+          {% for landmark in tourist_landmarks %}
             {% set region_tag = 'international' if landmark.category == 'International' else 'domestic' %}
-            <article class="te-gallery-tile {{ 'is-spotlight' if loop.first }}"
+            <article class="te-gallery-strip-card"
                      data-region="{{ region_tag }}"
                      data-idx="{{ loop.index0 }}"
                      data-img="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}"
@@ -484,62 +484,28 @@
                      data-desc="{{ landmark.description }}"
                      data-trip-url="{{ url_for('trip_details', package_id=landmark.id) }}"
                      data-official-url="{{ landmark.official_url or '' }}">
-              <img class="te-gallery-photo" src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
-              <div class="te-gallery-scrim" onclick="openGalleryLightbox({{ loop.index0 }})"></div>
-              <div class="te-gallery-top-pills">
+              <div class="te-strip-photo-wrap" onclick="openGalleryLightbox({{ loop.index0 }})">
+                <img src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
                 <span class="te-gallery-cat">{{ landmark.category }}</span>
-                <span class="te-gallery-dur">{{ landmark.duration }}</span>
+                <span class="te-strip-dur">{{ landmark.duration }}</span>
               </div>
-              <div class="te-gallery-tile-content">
-                <span class="te-gallery-dest">{{ landmark.destination }}</span>
+              <div class="te-strip-body">
+                <span class="te-strip-dest">{{ landmark.destination }}</span>
                 <h3>{{ landmark.title }}</h3>
-                {% if loop.first %}
-                  <p class="te-gallery-spotlight-desc">{{ landmark.description }}</p>
-                {% endif %}
-                <div class="te-gallery-tile-actions">
-                  <button type="button" class="te-gallery-preview-btn" onclick="openGalleryLightbox({{ loop.index0 }})">Preview Photo</button>
-                  <a class="te-gallery-trip-btn" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
+                <p>{{ landmark.description }}</p>
+                <div class="te-strip-footer">
+                  <button type="button" class="te-strip-zoom" onclick="openGalleryLightbox({{ loop.index0 }})">View Photo</button>
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    {% if landmark.official_url %}
+                      <a class="te-strip-official" href="{{ landmark.official_url }}" target="_blank" rel="noopener noreferrer" title="Visit official site">Official &nearr;</a>
+                    {% endif %}
+                    <a class="te-strip-book" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
+                  </div>
                 </div>
               </div>
             </article>
           {% endfor %}
         </div>
-
-        <!-- Horizontal Interactive Destination Filmstrip (Remaining Landmarks) -->
-        {% if tourist_landmarks|length > 5 %}
-          <div class="te-gallery-strip" id="te-gallery-strip">
-            {% for landmark in tourist_landmarks[5:] %}
-              {% set full_idx = loop.index0 + 5 %}
-              {% set region_tag = 'international' if landmark.category == 'International' else 'domestic' %}
-              <article class="te-gallery-strip-card"
-                       data-region="{{ region_tag }}"
-                       data-idx="{{ full_idx }}"
-                       data-img="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}"
-                       data-title="{{ landmark.title }}"
-                       data-dest="{{ landmark.destination }}"
-                       data-duration="{{ landmark.duration }}"
-                       data-category="{{ landmark.category }}"
-                       data-desc="{{ landmark.description }}"
-                       data-trip-url="{{ url_for('trip_details', package_id=landmark.id) }}"
-                       data-official-url="{{ landmark.official_url or '' }}">
-                <div class="te-strip-photo-wrap" onclick="openGalleryLightbox({{ full_idx }})">
-                  <img src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
-                  <span class="te-gallery-cat">{{ landmark.category }}</span>
-                  <span class="te-strip-dur">{{ landmark.duration }}</span>
-                </div>
-                <div class="te-strip-body">
-                  <span class="te-strip-dest">{{ landmark.destination }}</span>
-                  <h3>{{ landmark.title }}</h3>
-                  <p>{{ landmark.description }}</p>
-                  <div class="te-strip-footer">
-                    <button type="button" class="te-strip-zoom" onclick="openGalleryLightbox({{ full_idx }})">View Photo</button>
-                    <a class="te-strip-book" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
-                  </div>
-                </div>
-              </article>
-            {% endfor %}
-          </div>
-        {% endif %}
       </div>
     </section>
 
