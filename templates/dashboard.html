@@ -28,6 +28,17 @@
     body.admin-mode .admin-command-strip h1,
     body.admin-mode .admin-command-strip p { color: #f8fafc !important; }
     body.admin-mode .admin-command-strip em { color: #fb923c !important; }
+    body.admin-mode .admin-command-strip h1,
+    body.admin-mode .admin-command-strip h1 em,
+    body.admin-mode .page-heading h1,
+    body.admin-mode .page-heading h1 em,
+    body.admin-mode .guide-hero h1,
+    body.admin-mode .guide-hero h1 em {
+      font-family: 'DM Sans', 'Manrope', system-ui, -apple-system, sans-serif !important;
+      font-style: normal !important;
+      font-weight: 800 !important;
+      letter-spacing: -0.02em !important;
+    }
     body.admin-mode .admin-btn-pill.primary,
     body.admin-mode .admin-tab-btn.active {
       background: #ea580c !important;
@@ -431,7 +442,6 @@
           <div>
             <span class="auth-badge-pill" style="margin-bottom: 8px;">TravelEasy Administrator Command Center</span>
             <h1>Good Morning <em>{{ 'Lokesh' if g.user.name == 'TravelEasy' else g.user.name }}</em></h1>
-            <p>Unified operational control over <strong>{{ all_packages|length }} tour packages</strong>, live bookings, commissions, partner network, and finance ledgers.</p>
           </div>
           <div class="admin-quick-actions-bar">
             <a class="admin-btn-pill primary" href="{{ url_for('dashboard', view='packages') }}#create-package-panel">
@@ -1409,7 +1419,6 @@
         <div>
           <span class="eyebrow">EXECUTIVE INTELLIGENCE CENTER</span>
           <h1>Real-Time Operations &amp; <em>Visual Analytics.</em></h1>
-          <p class="muted">Live graphical data telemetry across revenue trajectory, booking conversions, transportation share, and tour package occupancy.</p>
         </div>
         <div style="display: flex; gap: 8px;">
           <button type="button" onclick="syncDatabaseLive()" class="button button-green"><span>🔄</span> Sync Data Now</button>
@@ -1644,7 +1653,7 @@
         <div>
           <span class="eyebrow">{% if g.user.role == 'admin' %}ADMIN TOUR PACKAGE CONTROLS{% else %}THOUGHTFULLY PUT TOGETHER{% endif %}</span>
           <h1>{% if g.user.role == 'admin' %}Tour Packages <em>&amp; Escapes.</em>{% else %}A change of <em>scenery.</em>{% endif %}</h1>
-          <p class="muted">{% if g.user.role == 'admin' %}Add, manage, toggle visibility, and configure pricing and seats across India.{% else %}Good places. Good people. Really good stories to bring home.{% endif %}</p>
+          {% if g.user.role != 'admin' %}<p class="muted">Good places. Good people. Really good stories to bring home.</p>{% endif %}
         </div>
         {% if g.user.role == 'admin' %}
           <a class="button button-green" href="#create-package-panel">+ Add New Tour Package ↗</a>
@@ -1996,7 +2005,7 @@
         <div>
           <span class="eyebrow">RESERVATIONS &amp; ITINERARIES</span>
           <h1>{% if g.user.role == 'agent' %}Client <em>Reservations Ledger.</em>{% else %}The Booking <em>Master Ledger.</em>{% endif %}</h1>
-          <p class="muted">Follow each trip as it progresses from reservation request to completed journey. Printable soft-copy vouchers and travel reports are issued for all bookings.</p>
+          {% if g.user.role != 'admin' %}<p class="muted">Follow each trip as it progresses from reservation request to completed journey. Printable soft-copy vouchers and travel reports are issued for all bookings.</p>{% endif %}
         </div>
         <div style="display: flex; gap: 10px;">
           {% if g.user.role == 'agent' %}
@@ -2274,7 +2283,7 @@
         <div>
           <span class="eyebrow">{{ 'AGENT FINANCES' if g.user.role == 'agent' else 'PAYOUT OPERATIONS &amp; SETTLEMENTS' }}</span>
           <h1>{{ 'Good journeys. ' if g.user.role == 'agent' else 'The money ' }}<em>{{ 'good returns.' if g.user.role == 'agent' else 'side of travel.' }}</em></h1>
-          <p class="muted">{{ 'A transparent view of your commissions, balance and payouts.' if g.user.role == 'agent' else 'Review withdrawal requests and approve partner settlements.' }}</p>
+          {% if g.user.role != 'admin' %}<p class="muted">A transparent view of your commissions, balance and payouts.</p>{% endif %}
         </div>
       </section>
 
@@ -2501,7 +2510,6 @@
           <div>
             <span class="eyebrow" style="color: #e11d48;">DEDICATED RECRUITMENT DESK</span>
             <h1>Agent Applications &amp; <em>Onboarding.</em></h1>
-            <p class="muted">Review, classify, and approve travel partner applicants. Referral codes are automatically generated based on their level (TE-L1-XXXX for direct, TE-L2-XXXX for subordinate, etc.).</p>
           </div>
           <div style="display: flex; gap: 10px;">
             <a href="{{ url_for('dashboard', view='agents') }}" class="button button-secondary" style="border-radius: 9999px; font-weight: 700;">
@@ -2731,7 +2739,6 @@
         <div>
           <span class="eyebrow">TWO-STEP VALIDATION · INFINITE BRANCHING HIERARCHY</span>
           <h1>Partner Hierarchy &amp; <em>Approvals.</em></h1>
-          <p class="muted">Adjacency list &amp; materialized path model. New recruits are initiated by superiors and explicitly approved by the Owner.</p>
         </div>
       </section>
 
@@ -3001,7 +3008,6 @@
         <div>
           <span class="eyebrow">BALANCED DOUBLE-ENTRY LEDGER ENGINE · {{ period_label|upper }}</span>
           <h1>Commission Dashboard &amp; <em>Financial Metrics.</em></h1>
-          <p class="muted">Track all generated commissions, cancellation clawbacks, tier distributions, owner share, and partner wallet liabilities in real time.</p>
         </div>
         {% if has_permission('reports') %}
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -3493,7 +3499,6 @@
         <div>
           <span class="eyebrow">CUSTOMER SUPPORT &amp; INQUIRIES</span>
           <h1>The Travel Desk <em>Inbox.</em></h1>
-          <p class="muted">Messages submitted from the public website contact form and live chat.</p>
         </div>
       </section>
 
@@ -3564,7 +3569,6 @@
         <div>
           <span class="eyebrow">CUSTOMER STORIES &amp; REVIEWS</span>
           <h1>Verified Traveler <em>Feedback.</em></h1>
-          <p class="muted">Customer reviews submitted for journeys marked completed.</p>
         </div>
       </section>
       <section class="review-grid admin-review-grid">
@@ -3600,7 +3604,6 @@
         <div>
           <span class="eyebrow">TRANSACTIONAL COMMUNICATIONS &amp; LIVE SMTP</span>
           <h1>Dispatched Emails &amp; <em>SMTP Configuration.</em></h1>
-          <p class="muted">Configure real Gmail/SMTP delivery for Forgot Password recovery links, Booking Confirmations, and PDF Invoices, and inspect every outbound log.</p>
         </div>
       </section>
 
@@ -3730,7 +3733,6 @@
         <div>
           <span class="eyebrow">TRANSPARENCY &amp; PERMANENT RETENTION</span>
           <h1>System Audit <em>Trail &amp; Long-Term Storage.</em></h1>
-          <p class="muted">Permanent historical record of all administrative, agent, booking, email, and wallet data. All entered records are preserved long-term without automatic deletion.</p>
         </div>
       </section>
 
@@ -3821,7 +3823,6 @@
         <div>
           <span class="eyebrow">MONTHLY HISTORY CYCLE · {{ m_start }} TO {{ m_end }}</span>
           <h1>Monthly History <em>Archive &amp; Cycle Reset.</em></h1>
-          <p class="muted">Inspect every booking, partner registration, commission line, payout, email, inquiry, and audit event for your monthly window (default: 28th to 28th). Download the complete archive first before erasing a completed month.</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <a href="{{ url_for('export_monthly_history', m_start=m_start, m_end=m_end, fmt='xlsx') }}" class="button button-green">⬇ Download Excel (.xlsx)</a>
@@ -4025,7 +4026,6 @@
         <div>
           <span class="eyebrow">DATE-WISE INVENTORY &amp; SEAT HOLD CONTROL</span>
           <h1>Calendar Departures <em>&amp; Seat Holds.</em></h1>
-          <p class="muted">Enforce per-departure seat limits, monitor confirmed vs pending holds, and reclaim expired unpaid seats.</p>
         </div>
         <form method="post" action="{{ url_for('admin_release_holds') }}" style="margin: 0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -4147,7 +4147,6 @@
         <div>
           <span class="eyebrow">GRANULAR ROLE-BASED ACCESS CONTROL (7 ROLES)</span>
           <h1>Admin Team <em>&amp; Security Controls.</em></h1>
-          <p class="muted">Create least-privilege staff admin accounts, assign granular permissions, and inspect the RBAC security matrix.</p>
         </div>
       </section>
 
@@ -4612,7 +4611,6 @@
         <div>
           <span class="eyebrow">CUSTOMER MANAGEMENT MODULE</span>
           <h1>Customer <em>Directory ({{ customers_total_count }} Accounts)</em></h1>
-          <p class="muted">Search by name, mobile, or email; inspect lifetime bookings, refunds, and support history.</p>
         </div>
         {% if has_permission('reports') %}
           <div style="display: flex; gap: 8px;">
@@ -4709,7 +4707,6 @@
         <div>
           <span class="eyebrow">FINANCE &amp; ACCOUNTS RECONCILIATION ({{ period_label|upper }})</span>
           <h1>Collections, Liabilities <em>&amp; P&amp;L Summary.</em></h1>
-          <p class="muted">Reconciled view distinguishing gross booking volume, collected cash, commission liabilities, refunds, gateway fees, and supplier payouts.</p>
         </div>
         {% if has_permission('reports') %}
           <div style="display: flex; gap: 8px;">
@@ -4836,7 +4833,6 @@
         <div>
           <span class="eyebrow">RECONCILED BUSINESS REPORTS · {{ period_label|upper }}</span>
           <h1>Reports <em>&amp; Exports Center.</em></h1>
-          <p class="muted">Unified reporting engine where on-screen views, Print, Excel (.xlsx), and PDF files compute directly from identical database totals.</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" onclick="window.print()" class="button button-dark">🖨 Print</button>
@@ -4955,7 +4951,7 @@
         <div>
           <span class="auth-badge-pill" style="margin-bottom: 8px;">📑 TECHNICAL SPECIFICATION &amp; LIVE OPERATIONS</span>
           <h1>System Architecture <em>&amp; Live Operational Guide.</em></h1>
-          <p>Complete enterprise documentation of TravelEasy Travel ERP: live hierarchy ledger balances, multi-tier commission rules (10% Owner + 10% Agent + 2%/3%/4% overrides), database architecture, and module walkthrough.</p>
+          {% if g.user.role != 'admin' %}<p>Complete enterprise documentation of TravelEasy Travel ERP: live hierarchy ledger balances, multi-tier commission rules (10% Owner + 10% Agent + 2%/3%/4% overrides), database architecture, and module walkthrough.</p>{% endif %}
         </div>
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
           <a class="button button-white" href="#credentials-section">🔑 Live Accounts</a>
@@ -5270,7 +5266,6 @@
         <div>
           <span class="eyebrow">CRM · {{ crm_tab|replace('_',' ')|upper }}</span>
           <h1>CRM Operations <em>&amp; Quotations Hub.</em></h1>
-          <p class="muted">Complete structured workflow across Enquiries, Supplier/Package/Group/Hotel/Flight/Car Quotations, ID Proof Vault, Inventory Allotments, and Online Leads.</p>
         </div>
       </section>
 
@@ -5602,7 +5597,6 @@
         <div>
           <span class="eyebrow">VENDORS, HOTELS &amp; TRANSPORT PARTNERS</span>
           <h1>Supplier <em>Management &amp; Payouts.</em></h1>
-          <p class="muted">Manage partner hotels, fleet operators, rate agreements, and supplier payouts synced directly with Finance P&amp;L.</p>
         </div>
       </section>
 
@@ -5722,7 +5716,6 @@
         <div>
           <span class="eyebrow">CAMPAIGNS, PROMO CODES &amp; SEARCH METADATA</span>
           <h1>Marketing, <em>Coupons &amp; SEO.</em></h1>
-          <p class="muted">Manage homepage promo banners, instant discount coupon codes, system announcements, featured packages, and SEO titles.</p>
         </div>
       </section>
 
