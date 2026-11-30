@@ -279,14 +279,54 @@
     }
 
     .hero-substrip {
-      padding: 16px 24px;
-      background: #ffffff;
+      padding: 14px 26px;
+      background: #f8fafc;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
       border-top: 1px solid var(--te-card-border);
+    }
+    .te-trip-headline-block {
+      padding: 24px 26px 20px;
+      background: #ffffff;
+    }
+    .te-trip-headline {
+      margin: 0 0 14px;
+      font-size: clamp(23px, 2.7vw, 31px);
+      font-weight: 800;
+      line-height: 1.24;
+      color: #0f172a;
+      letter-spacing: -0.02em;
+    }
+    .te-trip-meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .te-meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #f3f4f6;
+      border: 1px solid #e5e7eb;
+      color: #1f2937;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 10px;
+    }
+    .te-meta-chip svg {
+      color: #374151;
+      flex-shrink: 0;
+    }
+    .te-trip-lead-desc {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.62;
+      color: #475569;
     }
     .substrip-verified {
       display: inline-flex;
@@ -586,9 +626,67 @@
       border: 1px solid var(--te-card-border);
       border-radius: var(--te-card-radius);
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
-      padding: 28px;
+      padding: 0;
+      overflow: hidden;
       position: sticky;
       top: 96px;
+    }
+    .te-booking-price-banner {
+      background: #fcf7f0;
+      padding: 22px 24px 18px;
+      border-bottom: 1px solid #eee5d8;
+    }
+    .te-starting-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: #475569;
+      margin-bottom: 6px;
+    }
+    .te-booking-panel-body {
+      padding: 20px 24px 24px;
+    }
+    .te-select-dep-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .te-select-dep-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      color: #475569;
+    }
+    .te-dep-live-seats {
+      font-size: 12px;
+      font-weight: 700;
+      color: #059669;
+    }
+    .te-btn-book-now {
+      width: 100%;
+      background: #eb5424;
+      color: #ffffff !important;
+      font-size: 15px;
+      font-weight: 800;
+      padding: 13px 20px;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      box-shadow: 0 4px 14px rgba(235, 84, 36, 0.3);
+      transition: background 0.2s ease, transform 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .te-btn-book-now:hover {
+      background: #d94819;
+      transform: translateY(-1px);
     }
     .booking-eyebrow {
       font-size: 11px;
@@ -608,20 +706,21 @@
     .trip-booking-price {
       font-size: 32px;
       font-weight: 800;
-      color: #0f2942;
+      color: #0f172a;
       margin: 0;
-      line-height: 1;
+      line-height: 1.1;
     }
     .trip-booking-price span {
-      font-size: 14px;
+      font-size: 15px;
       font-weight: 500;
-      color: var(--te-text-muted);
+      color: #64748b;
     }
     .original-price-strike {
       font-size: 14px;
-      color: #94a3b8;
+      color: #64748b;
       text-decoration: line-through;
-      margin-right: 6px;
+      display: inline-block;
+      margin-top: 4px;
     }
     .save-tag-pill {
       background: #ecfdf5;
@@ -956,29 +1055,59 @@
         <section class="trip-hero-showcase">
           <div class="hero-photo-wrap">
             <img src="{{ url_for('static', filename=package.image_file or 'gallery-monument.jpg') }}" alt="{{ package.title }}" class="hero-cover-photo" fetchpriority="high">
-            <div class="hero-photo-vignette"></div>
 
             <div class="hero-badge-overlay">
               <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                 <span class="badge-pill badge-pill-region">
                   {% if 'India' in package.destination or package.destination in ['Goa', 'Kashmir', 'Kerala', 'Agra', 'Amritsar', 'Kevadia', 'Jaisalmer', 'Manali'] %}
-                    🇮🇳 Domestic India
+                    Domestic India
                   {% else %}
-                    ✈️ International Holiday
+                    International Holiday
                   {% endif %}
                 </span>
-                <span class="badge-pill badge-pill-cat">🏛️ {{ package.category }}</span>
+                <span class="badge-pill badge-pill-cat">{{ package.category }}</span>
               </div>
               <div style="display: flex; gap: 8px;">
                 <span class="badge-pill badge-pill-rating">★ 4.95 Rating</span>
-                <span class="badge-pill badge-pill-urgency">● {{ package.available }} Seats Left</span>
+                <span class="badge-pill badge-pill-urgency">{{ package.available }} Seats Left</span>
               </div>
             </div>
+          </div>
 
-            <div class="hero-floating-details">
-              <h1>{{ package.title }}</h1>
-              <p>{{ package.description }}</p>
+          <div class="te-trip-headline-block">
+            <h1 class="te-trip-headline">{{ package.title }}</h1>
+            <div class="te-trip-meta-pills">
+              <span class="te-meta-chip">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                  <circle cx="12" cy="10" r="3"></circle>
+                </svg>
+                <span>{{ package.destination }}</span>
+              </span>
+              <span class="te-meta-chip">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <span>{{ package.duration }}</span>
+              </span>
+              <span class="te-meta-chip">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                <span>All Ages</span>
+              </span>
+              <span class="te-meta-chip">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span>150+ Happy Travellers</span>
+              </span>
             </div>
+            <p class="te-trip-lead-desc">{{ package.description }}</p>
           </div>
 
           <div class="hero-substrip">
@@ -988,7 +1117,7 @@
             </div>
             {% if package.official_url %}
               <a class="official-portal-pill" href="{{ package.official_url }}" target="_blank" rel="noopener noreferrer">
-                🏛️ Official Portal: {{ package.official_url }} ↗
+                Official Portal: {{ package.official_url }} ↗
               </a>
             {% endif %}
           </div>
@@ -1156,77 +1285,69 @@
 
       <!-- Right Column: Booking & Reservation Console -->
       <aside class="trip-booking-panel" id="booking">
-        <span class="booking-eyebrow">RESERVE THIS ESCAPE</span>
-
-        <div class="booking-price-row">
-          <div>
-            <span class="original-price-strike">₹{{ '{:,}'.format(((package.price_paise * 102) // 10000) * 100) }}</span>
-            <p class="trip-booking-price" id="base-price" data-price-paise="{{ package.price_paise }}">
-              {{ (package.price_paise / 100)|inr }} <span>/ person</span>
-            </p>
+        <div class="te-booking-price-banner">
+          <div class="te-starting-label">
+            <span>Starting From</span>
+            <span class="save-tag-pill">Save 5%</span>
           </div>
-          <span class="save-tag-pill">Save 5%</span>
+          <p class="trip-booking-price" id="base-price" data-price-paise="{{ package.price_paise }}">
+            {{ (package.price_paise / 100)|inr }}<span>/person</span>
+          </p>
+          <span class="original-price-strike">₹{{ '{:,}'.format(((package.price_paise * 105) // 10000) * 100) }}/person</span>
         </div>
 
-        <p class="trip-availability {{ 'sold-out' if package.available == 0 }}">
-          ● {{ package.available }} {{ 'seats' if package.available != 1 else 'seat' }} currently available
-        </p>
+        <div class="te-booking-panel-body">
+          {% if upcoming_schedule and g.user and g.user.role != 'admin' %}
+            <form method="post" action="{{ url_for('create_booking') }}" class="trip-booking-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
+              <input type="hidden" name="package_id" value="{{ package.id }}">
+              <input type="hidden" name="return_to" value="{{ url_for('trip_details', package_id=package.id) }}#booking">
 
-        {% if upcoming_schedule and g.user and g.user.role != 'admin' %}
-          <form method="post" action="{{ url_for('create_booking') }}" class="trip-booking-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
-            <input type="hidden" name="package_id" value="{{ package.id }}">
-            <input type="hidden" name="return_to" value="{{ url_for('trip_details', package_id=package.id) }}#booking">
-
-            <!-- Admin-Configured Scheduled Departure Dates Selector -->
-            <div class="upcoming-departures-box">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span style="font-size: 11px; font-weight: 700; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px;">
-                  📅 Published Departures (Single Source of Truth)
-                </span>
-                <span style="font-size: 10px; color: var(--te-blue-primary); font-weight: 700;">Tap to select</span>
-              </div>
-              <div class="departure-dates-chips">
-                {% for dt_item in upcoming_schedule %}
-                  <button type="button"
-                          class="dep-date-pill {% if dt_item.id == initial_departure_id %}active-dep-pill{% endif %}"
-                          data-dep-id="{{ dt_item.id }}"
-                          data-iso="{{ dt_item.departure_date }}"
-                          data-ret="{{ dt_item.return_date }}"
-                          data-seats="{{ dt_item.available_seats }}"
-                          onclick="selectDepartureDate('{{ dt_item.id }}', '{{ dt_item.departure_date }}', '{{ dt_item.return_date }}', {{ dt_item.available_seats }}, this)">
-                    <span>🗓️</span> {{ dt_item.chip }} ({{ dt_item.available_seats }} seats)
-                  </button>
-                {% endfor %}
-              </div>
-            </div>
-
-            <!-- Selected Departure Dropdown + Synchronized Return Date -->
-            <div class="trip-booking-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
-              <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
-                Departure / Start Date
-                <select name="departure_id" id="departure-id-select" class="date-input-field" required onchange="onTripDepartureSelect(this)">
+              <!-- Clean Select Departure Date Dropdown -->
+              <div style="margin-bottom: 12px;">
+                <div class="te-select-dep-header">
+                  <label for="departure-id-select" class="te-select-dep-label">Select Departure Date</label>
+                  <span class="te-dep-live-seats" id="te-dep-live-seats">
+                    {% if selected_departure %}{{ selected_departure.available_seats }} left{% else %}{{ package.available }} seats open{% endif %}
+                  </span>
+                </div>
+                <select name="departure_id" id="departure-id-select" class="date-input-field" style="height: 46px; border-radius: 12px;" required onchange="onTripDepartureSelect(this)">
                   {% for dt_item in upcoming_schedule %}
                     <option value="{{ dt_item.id }}" data-iso="{{ dt_item.departure_date }}" data-ret="{{ dt_item.return_date }}" data-seats="{{ dt_item.available_seats }}" {% if dt_item.id == initial_departure_id %}selected{% endif %}>
-                      {{ dt_item.display }} · {{ dt_item.available_seats }} seats left
+                      {{ dt_item.display }} · {{ dt_item.available_seats }} left
                     </option>
                   {% endfor %}
                 </select>
                 <input name="travel_date" id="start-date-input" type="hidden" value="{{ initial_travel_date }}">
-              </label>
+              </div>
 
-              <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
-                Return / Checkout Date
-                <input name="return_date" id="return-date-input" class="date-input-field" type="date" value="{{ initial_return_date }}" required readonly style="background: #f8fafc;">
-              </label>
-            </div>
+              <!-- Quick Departure Chips & Return Date -->
+              <div class="upcoming-departures-box" style="padding: 12px 14px; margin-bottom: 12px;">
+                <div class="departure-dates-chips" style="margin-bottom: 10px;">
+                  {% for dt_item in upcoming_schedule %}
+                    <button type="button"
+                            class="dep-date-pill {% if dt_item.id == initial_departure_id %}active-dep-pill{% endif %}"
+                            data-dep-id="{{ dt_item.id }}"
+                            data-iso="{{ dt_item.departure_date }}"
+                            data-ret="{{ dt_item.return_date }}"
+                            data-seats="{{ dt_item.available_seats }}"
+                            onclick="selectDepartureDate('{{ dt_item.id }}', '{{ dt_item.departure_date }}', '{{ dt_item.return_date }}', {{ dt_item.available_seats }}, this)">
+                      {{ dt_item.chip }} ({{ dt_item.available_seats }} left)
+                    </button>
+                  {% endfor %}
+                </div>
+                <label style="margin-bottom: 0; font-size: 11px; font-weight: 700; color: #475569; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                  <span>Return / Checkout</span>
+                  <input name="return_date" id="return-date-input" class="date-input-field" type="date" value="{{ initial_return_date }}" required readonly style="width: 150px; height: 34px; background: #ffffff;">
+                </label>
+              </div>
 
-            <!-- Visual Itinerary Duration Badge -->
-            <div id="itinerary-dates-badge" style="background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 10px 14px; font-size: 11.5px; color: var(--te-blue-primary); margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
-              <span>📅 <strong>Schedule:</strong> {{ package.duration }}</span>
-              <span id="dates-summary-span" style="font-weight: 800;">{{ initial_travel_date }} ➔ {{ initial_return_date }}</span>
-            </div>
+              <!-- Visual Itinerary Duration Badge -->
+              <div id="itinerary-dates-badge" style="background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 9px 12px; font-size: 11.5px; color: var(--te-blue-primary); margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
+                <span><strong>Schedule:</strong> {{ package.duration }}</span>
+                <span id="dates-summary-span" style="font-weight: 800;">{{ initial_travel_date }} ➔ {{ initial_return_date }}</span>
+              </div>
 
             <!-- Traveller & E-Ticket Recipient Details -->
             <div class="trip-booking-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
@@ -1495,69 +1616,54 @@
               </div>
             </div>
 
-            <button class="btn-pay-submit" id="pay-confirm-btn" type="submit">
-              Pay {{ (package.price_paise / 100)|inr }} &amp; Confirm Booking ↗
+            <button class="te-btn-book-now" id="pay-confirm-btn" type="submit">
+              Book Now · {{ (package.price_paise / 100)|inr }}
             </button>
           </form>
 
         {% elif upcoming_schedule and not g.user %}
-          <!-- Upcoming Scheduled Departure Dates Selector for Guests -->
-          <div class="upcoming-departures-box">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <span style="font-size: 11px; font-weight: 700; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px;">
-                📅 Published Departures
+          <div style="margin-bottom: 14px;">
+            <div class="te-select-dep-header">
+              <label for="departure-id-select" class="te-select-dep-label">Select Departure Date</label>
+              <span class="te-dep-live-seats" id="te-dep-live-seats">
+                {% if selected_departure %}{{ selected_departure.available_seats }} left{% else %}{{ package.available }} seats open{% endif %}
               </span>
-              <span style="font-size: 10px; color: var(--te-blue-primary); font-weight: 700;">Tap date to select</span>
             </div>
-            <div class="departure-dates-chips">
+            <select id="departure-id-select" class="date-input-field" style="height: 46px; border-radius: 12px;" onchange="onTripDepartureSelect(this)">
               {% for dt_item in upcoming_schedule %}
-                <button type="button"
-                        class="dep-date-pill {% if dt_item.id == initial_departure_id %}active-dep-pill{% endif %}"
-                        data-dep-id="{{ dt_item.id }}"
-                        data-iso="{{ dt_item.departure_date }}"
-                        data-ret="{{ dt_item.return_date }}"
-                        data-seats="{{ dt_item.available_seats }}"
-                        onclick="selectDepartureDate('{{ dt_item.id }}', '{{ dt_item.departure_date }}', '{{ dt_item.return_date }}', {{ dt_item.available_seats }}, this)">
-                  <span>🗓️</span> {{ dt_item.chip }} ({{ dt_item.available_seats }} seats)
-                </button>
+                <option value="{{ dt_item.id }}" data-iso="{{ dt_item.departure_date }}" data-ret="{{ dt_item.return_date }}" data-seats="{{ dt_item.available_seats }}" {% if dt_item.id == initial_departure_id %}selected{% endif %}>
+                  {{ dt_item.display }} · {{ dt_item.available_seats }} left
+                </option>
               {% endfor %}
-            </div>
+            </select>
+            <input id="start-date-input" type="hidden" value="{{ initial_travel_date }}">
+            <input id="return-date-input" type="hidden" value="{{ initial_return_date }}">
           </div>
 
-          <div class="trip-booking-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
-            <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
-              Departure / Start Date
-              <select id="departure-id-select" class="date-input-field" onchange="onTripDepartureSelect(this)">
-                {% for dt_item in upcoming_schedule %}
-                  <option value="{{ dt_item.id }}" data-iso="{{ dt_item.departure_date }}" data-ret="{{ dt_item.return_date }}" data-seats="{{ dt_item.available_seats }}" {% if dt_item.id == initial_departure_id %}selected{% endif %}>
-                    {{ dt_item.display }} · {{ dt_item.available_seats }} seats left
-                  </option>
-                {% endfor %}
-              </select>
-              <input id="start-date-input" type="hidden" value="{{ initial_travel_date }}">
-            </label>
-
-            <label style="margin-bottom: 0; font-size: 11.5px; font-weight: 700; color: #334155;">
-              Return / Checkout Date
-              <input id="return-date-input" class="date-input-field" type="date" value="{{ initial_return_date }}" readonly style="background: #f8fafc;">
-            </label>
+          <div class="departure-dates-chips" style="margin-bottom: 14px;">
+            {% for dt_item in upcoming_schedule[:4] %}
+              <button type="button"
+                      class="dep-date-pill {% if dt_item.id == initial_departure_id %}active-dep-pill{% endif %}"
+                      data-dep-id="{{ dt_item.id }}"
+                      data-iso="{{ dt_item.departure_date }}"
+                      data-ret="{{ dt_item.return_date }}"
+                      data-seats="{{ dt_item.available_seats }}"
+                      onclick="selectDepartureDate('{{ dt_item.id }}', '{{ dt_item.departure_date }}', '{{ dt_item.return_date }}', {{ dt_item.available_seats }}, this)">
+                {{ dt_item.chip }} ({{ dt_item.available_seats }} left)
+              </button>
+            {% endfor %}
           </div>
 
-          <div id="itinerary-dates-badge" style="background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 10px 14px; font-size: 11.5px; color: var(--te-blue-primary); margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
-            <span>📅 <strong>Schedule:</strong> {{ package.duration }}</span>
+          <div id="itinerary-dates-badge" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; font-size: 11.5px; color: #334155; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
+            <span><strong>Duration:</strong> {{ package.duration }}</span>
             <span id="dates-summary-span" style="font-weight: 800;">{{ initial_travel_date }} ➔ {{ initial_return_date }}</span>
           </div>
 
-          <div class="booking-live-price" style="margin-bottom: 12px;">
-            <span style="font-size: 12px; color: #64748b;">Starting from:</span>
-            <strong style="font-size: 24px; color: #0f2942; display: block;">{{ (package.price_paise / 100)|inr }} / person</strong>
-          </div>
-
-          <a class="btn-pay-submit" id="guest-signin-date-btn" href="{{ url_for('login', next=url_for('trip_details', package_id=package.id, departure_id=initial_departure_id, travel_date=initial_travel_date) ~ '#booking') }}" style="text-decoration: none;">
-            Sign in to book selected date <span>↗</span>
+          <a class="te-btn-book-now" id="guest-signin-date-btn" href="{{ url_for('login', next=url_for('trip_details', package_id=package.id, departure_id=initial_departure_id, travel_date=initial_travel_date) ~ '#booking') }}">
+            Book Now
           </a>
-          <a class="button button-secondary button-wide" style="margin-top: 10px; text-align: center; display: block; border-radius: 12px; font-weight: 700;" href="{{ url_for('register') }}">
-            New traveller? Create account <span>↗</span>
+          <a class="button button-secondary button-wide" style="margin-top: 10px; text-align: center; display: block; border-radius: 12px; font-weight: 700; font-size: 12.5px;" href="{{ url_for('register') }}">
+            New traveller? Create account &rarr;
           </a>
 
         {% elif not upcoming_schedule %}
@@ -1568,14 +1674,15 @@
           </a>
         {% endif %}
 
-        <!-- Direct WhatsApp booking assistance -->
-        <a class="btn-whatsapp-booking" href="https://wa.me/919108367516?text=Hello%20TravelEasy%2C%20I%20am%20interested%20in%20booking%20the%20trip%20'{{ package.title|urlencode }}'%20({{ package.duration }}).%20Please%20guide%20me." target="_blank" rel="noopener noreferrer">
-          <span>💬</span> Instant WhatsApp Booking ↗
-        </a>
+          <!-- Direct WhatsApp booking assistance -->
+          <a class="btn-whatsapp-booking" href="https://wa.me/919108367516?text=Hello%20TravelEasy%2C%20I%20am%20interested%20in%20booking%20the%20trip%20'{{ package.title|urlencode }}'%20({{ package.duration }}).%20Please%20guide%20me." target="_blank" rel="noopener noreferrer">
+            Instant WhatsApp Assistance ↗
+          </a>
 
-        <p style="font-size: 11px; color: #64748b; line-height: 1.45; text-align: center; margin: 14px 0 0;">
-          Reservations are directly saved in the system. The travel desk will confirm your preferred dates, stay details, and schedule.
-        </p>
+          <p style="font-size: 11px; color: #64748b; line-height: 1.45; text-align: center; margin: 14px 0 0;">
+            Reservations are directly saved in the system. The travel desk will confirm your preferred dates, stay details, and schedule.
+          </p>
+        </div>
       </aside>
     </div>
   </main>
@@ -1680,6 +1787,8 @@
       if (retInput) retInput.value = checkoutStr;
       const sumSpan = document.getElementById('dates-summary-span');
       if (sumSpan && isoStr) sumSpan.textContent = `${isoStr} ➔ ${checkoutStr} (${tripDays} Days / ${Math.max(0, tripDays - 1)} Nights)`;
+      const liveSeats = document.getElementById('te-dep-live-seats');
+      if (liveSeats && availSeats >= 0) liveSeats.textContent = `${availSeats} left`;
 
       if (travellersInput && availSeats > 0) {
         travellersInput.max = String(Math.min(20, availSeats));
