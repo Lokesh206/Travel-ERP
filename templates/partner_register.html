@@ -472,7 +472,7 @@
       <a class="nav-link-item" href="{{ url_for('public_home') }}">Home</a>
       <a class="nav-link-item" href="{{ url_for('referral_program') }}">Referral Program</a>
       <a class="nav-link-item" href="{{ url_for('public_home') }}#contact">Contact</a>
-      <a class="btn-login-pill" href="{{ url_for('login') }}">👤 Partner Login</a>
+      <a class="btn-login-pill" href="{{ url_for('login') }}">Partner Login</a>
     </nav>
   </header>
 
@@ -493,7 +493,7 @@
   <!-- Hero Section -->
   <section class="register-hero">
     <div class="badge-pill-hero">
-      <span>🤝</span> TRAVEL AGENCY PARTNER NETWORK
+      TRAVEL AGENCY PARTNER NETWORK
     </div>
     <h1>Apply to Join TravelEasy</h1>
     <p>Build your independent travel agency business. Earn guaranteed flat 10% commission on direct bookings, cascading overrides up to depth 4, and instant payouts from your TravelEasy Wallet to your bank account.</p>
@@ -525,7 +525,6 @@
 
         <!-- 1. Personal Information -->
         <div class="form-section-title">
-          <span class="section-icon">👤</span>
           <span>1. Partner Personal Information</span>
         </div>
 
@@ -548,7 +547,6 @@
 
         <!-- 2. Account Security -->
         <div class="form-section-title">
-          <span class="section-icon">🔒</span>
           <span>2. Account Password</span>
         </div>
 
@@ -565,7 +563,6 @@
 
         <!-- 3. Hierarchy Link / Partner Classification -->
         <div class="form-section-title">
-          <span class="section-icon">♧</span>
           <span>3. Partner Classification &amp; Sponsorship</span>
         </div>
 
@@ -574,7 +571,7 @@
           <label class="sponsorship-choice-card {{ 'selected' if not (sponsor_code_val or request.args.get('ref')) }}" id="choice-card-direct">
             <input type="radio" name="sponsor_choice" value="direct" id="choice-direct" {{ 'checked' if not (sponsor_code_val or request.args.get('ref')) }} onchange="toggleSponsorInput()">
             <div class="choice-content">
-              <strong>🌟 Direct Level 1 (L1) Partner (No Previous Referral ID Needed)</strong>
+              <strong>Direct Level 1 (L1) Partner (No Previous Referral ID Needed)</strong>
               <p>I am applying directly under TravelEasy. I will be an independent <strong>Class L1 Agent</strong> with direct 10% commission on every booking and the ability to recruit sub-agents.</p>
             </div>
           </label>
@@ -583,7 +580,7 @@
           <label class="sponsorship-choice-card {{ 'selected' if (sponsor_code_val or request.args.get('ref')) }}" id="choice-card-referred">
             <input type="radio" name="sponsor_choice" value="referred" id="choice-referred" {{ 'checked' if (sponsor_code_val or request.args.get('ref')) }} onchange="toggleSponsorInput()">
             <div class="choice-content">
-              <strong>🤝 I was referred by an existing TravelEasy Partner</strong>
+              <strong>I was referred by an existing TravelEasy Partner</strong>
               <p>If an existing accredited partner invited you, enter their Referral Code (e.g. TE-L1-XXXX) to join under their agency network.</p>
             </div>
           </label>
@@ -602,7 +599,6 @@
 
         <!-- 4. Bank Account Details for TravelEasy Wallet Transfers -->
         <div class="form-section-title">
-          <span class="section-icon">🏦</span>
           <span>4. Bank Account for TravelEasy Wallet Transfers <span class="opt">(Optional - Can be updated in dashboard)</span></span>
         </div>
 
@@ -655,13 +651,13 @@
     <aside class="benefits-side">
       <!-- Wallet Transfer Card -->
       <div class="wallet-badge-card">
-        <h4><span>💳</span> TravelEasy Wallet &amp; Bank Transfer</h4>
+        <h4>TravelEasy Wallet &amp; Bank Transfer</h4>
         <p>All direct booking commissions (flat 10%) and cascading overrides are instantly credited to your TravelEasy Wallet. Transfer your balance to your bank account with complete transparency.</p>
       </div>
 
       <!-- Commission Rules Breakdown -->
       <div class="benefit-panel">
-        <h3><span>◈</span> Multi-Tier Commission Schedule</h3>
+        <h3>Multi-Tier Commission Schedule</h3>
         <p style="font-size: 13px; color: #64748b; margin: 0 0 10px;">Based on your assigned Level and referral code:</p>
         <div class="commission-breakdown-list">
           <div class="comm-row">

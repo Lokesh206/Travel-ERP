@@ -140,7 +140,6 @@
       <!-- Foreground Hero Copy & Quick Filter Switchers -->
       <div class="hero-copy hero-foreground-content">
         <div class="hero-slide-indicator-badge" id="hero-slide-badge">
-          <span class="badge-flag-icon">🇮🇳</span>
           <span class="badge-title-text" id="hero-slide-badge-text">DOMESTIC: DIFFERENT STATES ACROSS INDIA</span>
         </div>
 
@@ -150,13 +149,13 @@
         <!-- Quick Region Filter Buttons -->
         <div class="hero-region-pills-row">
           <a class="hero-region-pill {% if selected_region == 'domestic' %}pill-active{% endif %}" href="{{ url_for('public_home', region='domestic') }}#trips" title="View trips across different states in India">
-            <span>🇮🇳</span> Domestic (10 Indian States)
+            Domestic (10 Indian States)
           </a>
           <a class="hero-region-pill {% if selected_region == 'international' %}pill-active{% endif %}" href="{{ url_for('public_home', region='international') }}#trips" title="View world destinations">
-            <span>🌍</span> International (6 World Places)
+            International (6 World Places)
           </a>
           <a class="hero-region-pill pill-reset" href="{{ url_for('public_home') }}#trips" onclick="resetAllAndRefresh(event)" title="Reset all filters and view all 16 packages">
-            <span>🔄</span> Show All 16 Displays
+            Show All 16 Displays
           </a>
         </div>
 
@@ -164,7 +163,6 @@
           <a class="button button-orange" href="#trips">Browse Packages <span>↘</span></a>
           <a class="hero-secondary" href="#thought-journey">Our Travel Thought <span>↓</span></a>
         </div>
-        <div class="hero-footnote"><span class="hero-footnote-mark">✳</span> Real 4K Ultra-HD photography (3840×2160) · High dynamic range · Slow cinematic motion</div>
       </div>
 
       <!-- Floating Slideshow Controls (Prev, Next, Play/Pause, Indicators) -->
@@ -196,7 +194,7 @@
           <button type="button" class="search-tab-pill tab-bus {% if selected_category == 'Pilgrimage' %}active{% endif %}" onclick="selectSearchTab('Pilgrimage', this)">Bus</button>
           <button type="button" class="search-tab-pill tab-visa {% if selected_category == 'International' or selected_region == 'international' %}active{% endif %}" onclick="selectSearchTab('International', this)">Visa / World</button>
           <button type="button" class="search-tab-pill tab-activities {% if selected_category == 'Adventure' %}active{% endif %}" onclick="selectSearchTab('Adventure', this)">Activities</button>
-          <button type="button" class="search-tab-pill tab-reset-all" onclick="resetAllAndRefresh(event)" title="Reset all filters and refresh display">🔄 Reset All</button>
+          <button type="button" class="search-tab-pill tab-reset-all" onclick="resetAllAndRefresh(event)" title="Reset all filters and refresh display">Reset All</button>
         </div>
 
         <!-- 5-Field Input Strip matching Image 3 -->
@@ -274,7 +272,7 @@
               <span>Search Now</span>
             </button>
             <button type="button" class="hero-search-reset-btn" onclick="resetAllAndRefresh(event)" title="Reset and refresh all filters">
-              🔄 Reset
+              Reset
             </button>
           </div>
         </form>
@@ -282,13 +280,13 @@
         {% if selected_destination or selected_origin or selected_category or selected_region or query_text %}
           <div class="hero-search-active-filter">
             <span>Active Filter: <strong>
-              {% if selected_region == 'domestic' %}🇮🇳 Domestic (10 Indian States)
-              {% elif selected_region == 'international' %}🌍 International (6 World Places)
+              {% if selected_region == 'domestic' %}Domestic (10 Indian States)
+              {% elif selected_region == 'international' %}International (6 World Places)
               {% endif %}
               {{ selected_origin or '' }} {{ '→ ' ~ selected_destination if selected_destination else (selected_category or '') }}
             </strong></span>
             <a href="{{ url_for('public_home') }}#trips" class="clear-search-pill" onclick="resetAllAndRefresh(event)">
-              🔄 Reset All Filters &amp; Refresh All Displays
+              Reset All Filters &amp; Refresh All Displays
             </a>
           </div>
         {% endif %}
@@ -333,8 +331,8 @@
       <div class="section-heading">
         <div>
           <span class="eyebrow">
-            {% if selected_region == 'domestic' %}🇮🇳 DOMESTIC DESTINATIONS · 10 STATES ACROSS INDIA
-            {% elif selected_region == 'international' %}🌍 INTERNATIONAL DESTINATIONS · 6 WORLD PLACES
+            {% if selected_region == 'domestic' %}DOMESTIC DESTINATIONS · 10 STATES ACROSS INDIA
+            {% elif selected_region == 'international' %}INTERNATIONAL DESTINATIONS · 6 WORLD PLACES
             {% else %}A FEW PLACES WE LOVE · 5-MONTH UPCOMING CALENDAR{% endif %}
           </span>
           <h2>
@@ -343,16 +341,14 @@
             {% else %}Pick a place.<br><em>We’ll mind the details.</em>{% endif %}
           </h2>
         </div>
-        <div style="text-align: right;">
-          <p>From world-renowned monuments to sacred pilgrimages, each package includes stays, meals, activities, and private transfers.
-            {% if selected_destination or selected_category or selected_origin or selected_region or query_text %}<br><span class="filter-caption">Showing {{ packages|length }} matching {{ 'trip' if packages|length == 1 else 'trips' }}.</span>{% endif %}
-          </p>
-          {% if selected_destination or selected_category or selected_origin or selected_region or query_text %}
+        {% if selected_destination or selected_category or selected_origin or selected_region or query_text %}
+          <div style="text-align: right;">
+            <p><span class="filter-caption">Showing {{ packages|length }} matching {{ 'trip' if packages|length == 1 else 'trips' }}.</span></p>
             <a href="{{ url_for('public_home') }}#trips" class="reset-all-display-link" onclick="resetAllAndRefresh(event)">
-              🔄 Reset Filters &amp; Show All 16 Trips
+              Reset Filters &amp; Show All 16 Trips
             </a>
-          {% endif %}
-        </div>
+          </div>
+        {% endif %}
       </div>
 
       <!-- Marketing Promotional Banners & Announcements -->
@@ -465,7 +461,7 @@
             {% if selected_destination or selected_category or selected_origin or selected_region or query_text %}
               <div style="margin-top: 14px;">
                 <a class="button button-orange reset-action-big-btn" href="{{ url_for('public_home') }}#trips" onclick="resetAllAndRefresh(event)">
-                  🔄 Reset All Filters &amp; View All 16 Displays
+                  Reset All Filters &amp; View All 16 Displays
                 </a>
               </div>
             {% endif %}
@@ -790,14 +786,14 @@
 
     // Hero Background Slideshow Engine (Slow, Enhanced 4K UHD Quality, Domestic & International)
     const heroSlidesData = [
-      { flag: '🇮🇳', title: 'DOMESTIC 4K: TAJ MAHAL & YAMUNA REFLECTION', detail: 'Agra · Uttar Pradesh · Mughal Architecture & Iconic Reflection Pool' },
-      { flag: '🌍', title: 'INTERNATIONAL 4K: PHILIPPINES TURQUOISE LAGOONS', detail: 'El Nido · Palawan · Limestone Karsts & Crystal Waters' },
-      { flag: '🇮🇳', title: 'DOMESTIC 4K: KASHMIR VALLEY & HIMALAYAN PEAKS', detail: 'Srinagar · Dal Lake · Snow-Capped Alpine Vistas' },
-      { flag: '🌍', title: 'INTERNATIONAL 4K: DUBAI FUTURISTIC SKYLINE', detail: 'Burj Khalifa · Marina Promenade & Desert Sunsets' },
-      { flag: '🇮🇳', title: 'DOMESTIC 4K: KERALA BACKWATERS & EMERALD PALMS', detail: 'Alappuzha · Houseboat Cruises · Serene Tropical Canals' },
-      { flag: '🌍', title: 'INTERNATIONAL 4K: SWISS ALPS & MOUNTAIN TRAILS', detail: 'Europe · Alpine Glaciers & Scenic Panoramic Railways' },
-      { flag: '🇮🇳', title: 'DOMESTIC 4K: ROYAL AMBER FORT & RAJASTHAN PALACES', detail: 'Jaipur · Golden Sandstone Architecture & Royal Heritage' },
-      { flag: '🌍', title: 'INTERNATIONAL 4K: BALI TANAH LOT & OCEAN WAVES', detail: 'Indonesia · Sacred Cliff Temples & Tropical Sunset Coast' }
+      { flag: '', title: 'DOMESTIC 4K: TAJ MAHAL & YAMUNA REFLECTION', detail: 'Agra · Uttar Pradesh · Mughal Architecture & Iconic Reflection Pool' },
+      { flag: '', title: 'INTERNATIONAL 4K: PHILIPPINES TURQUOISE LAGOONS', detail: 'El Nido · Palawan · Limestone Karsts & Crystal Waters' },
+      { flag: '', title: 'DOMESTIC 4K: KASHMIR VALLEY & HIMALAYAN PEAKS', detail: 'Srinagar · Dal Lake · Snow-Capped Alpine Vistas' },
+      { flag: '', title: 'INTERNATIONAL 4K: DUBAI FUTURISTIC SKYLINE', detail: 'Burj Khalifa · Marina Promenade & Desert Sunsets' },
+      { flag: '', title: 'DOMESTIC 4K: KERALA BACKWATERS & EMERALD PALMS', detail: 'Alappuzha · Houseboat Cruises · Serene Tropical Canals' },
+      { flag: '', title: 'INTERNATIONAL 4K: SWISS ALPS & MOUNTAIN TRAILS', detail: 'Europe · Alpine Glaciers & Scenic Panoramic Railways' },
+      { flag: '', title: 'DOMESTIC 4K: ROYAL AMBER FORT & RAJASTHAN PALACES', detail: 'Jaipur · Golden Sandstone Architecture & Royal Heritage' },
+      { flag: '', title: 'INTERNATIONAL 4K: BALI TANAH LOT & OCEAN WAVES', detail: 'Indonesia · Sacred Cliff Temples & Tropical Sunset Coast' }
     ];
 
     let currentSlideIdx = 0;
