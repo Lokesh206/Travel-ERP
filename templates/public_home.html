@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=12">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=13">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -149,23 +149,6 @@
           <a class="button button-orange" href="#trips">Browse Packages <span>↘</span></a>
           <a class="hero-secondary" href="#thought-journey">Our Travel Thought <span>↓</span></a>
         </div>
-      </div>
-
-      <!-- Floating Slideshow Controls (Prev, Next, Play/Pause, Indicators) -->
-      <div class="hero-slideshow-controls">
-        <button type="button" class="slide-nav-btn slide-prev-btn" onclick="prevHeroSlide()" aria-label="Previous background slide">‹</button>
-        <div class="slide-dots-group" id="slide-dots-group">
-          <span class="slide-dot active" onclick="jumpToHeroSlide(0)" title="Slide 1: 4K Taj Mahal Agra"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(1)" title="Slide 2: 4K Philippines Lagoon"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(2)" title="Slide 3: 4K Kashmir Himalayas"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(3)" title="Slide 4: 4K Dubai Skyline"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(4)" title="Slide 5: 4K Kerala Backwaters"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(5)" title="Slide 6: 4K Swiss Alps"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(6)" title="Slide 7: 4K Amber Fort Jaipur"></span>
-          <span class="slide-dot" onclick="jumpToHeroSlide(7)" title="Slide 8: 4K Bali Ocean Temple"></span>
-        </div>
-        <button type="button" class="slide-nav-btn slide-next-btn" onclick="nextHeroSlide()" aria-label="Next background slide">›</button>
-        <button type="button" class="slide-playpause-btn" id="slide-playpause-btn" onclick="toggleSlidePlayPause()" title="Pause/Play background slideshow">⏸</button>
       </div>
     </section>
 
@@ -441,19 +424,24 @@
                 </div>
               </div>
 
+              <!-- Full Tour Description -->
+              {% if package.description %}
+                <p class="image1-description">{{ package.description }}</p>
+              {% endif %}
+
               <!-- Trust Guarantee Bar matching Image 1 -->
               <div class="image1-trust-strip">
                 {{ package.trust_text or "150+ travelers can't be wrong – book your trip today!" }}
               </div>
 
-              <!-- Action Buttons matching Image 1 (Call + View More) -->
+              <!-- Action Buttons (Call + Book Now) -->
               <div class="image1-actions-row">
                 <a class="btn-image1-call" href="tel:+919108367516" title="Call Travel Desk">
                   <span class="btn-phone-symbol">📞</span>
                   <span>Call</span>
                 </a>
                 <a class="btn-image1-viewmore" href="{{ url_for('trip_details', package_id=package.id) }}">
-                  View More
+                  Book Now
                 </a>
               </div>
             </div>
@@ -484,6 +472,7 @@
           <h2 style="white-space: nowrap;">Photo Gallery</h2>
         </div>
         <div class="gallery-marquee-controls-wrap">
+          <p style="margin: 0; max-width: 380px;">Continuous landmark panorama. Hover to pause, click <strong>"FIND THE TRIP"</strong> for stay, meals, activities and bookings.</p>
           <button type="button" class="gallery-marquee-btn" id="gallery-marquee-btn" onclick="toggleGalleryMarquee()">
             <span id="gallery-pause-icon">⏸</span>
             <span id="gallery-pause-text">Pause scroll</span>
