@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=15">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=16">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -469,41 +469,82 @@
           </div>
         </div>
 
-        <!-- Clean Framed Photo Gallery Strip (Unobstructed Image + Full Description) -->
+        <!-- Clean Framed Photo Gallery Strip (Slow Continuous Motion + Extra Destination Photos) -->
+        {% set extra_gallery_photos = [
+          {'image_file': 'gallery-tea.jpg', 'title': 'Munnar Misty Tea Estates', 'destination': 'Munnar, Kerala', 'category': 'Nature & Hills', 'duration': '4 Days / 3 Nights', 'region': 'domestic', 'trip_url': url_for('public_home', region='domestic') ~ '#trips', 'desc': 'Rolling emerald tea plantations wrapped in morning mist across the Western Ghats.'},
+          {'image_file': 'hero-slide-international-3.jpg', 'title': 'Swiss Alpine Glacier Peaks', 'destination': 'Interlaken & Alps, Switzerland', 'category': 'International', 'duration': '7 Days / 6 Nights', 'region': 'international', 'trip_url': url_for('public_home', region='international') ~ '#trips', 'desc': 'Snow-crowned alpine ridges, turquoise glacial lakes, and panoramic scenic rail routes.'},
+          {'image_file': 'gallery-udupi.jpg', 'title': 'Udupi Temple & Malpe Shore', 'destination': 'Udupi, Karnataka', 'category': 'Heritage & Coastal', 'duration': '3 Days / 2 Nights', 'region': 'domestic', 'trip_url': url_for('public_home', region='domestic') ~ '#trips', 'desc': 'Sacred coastal heritage paired with serene Arabian Sea sunsets along Karnataka beaches.'},
+          {'image_file': 'hero-slide-domestic-4.jpg', 'title': 'Amber Fort & Royal Jaipur', 'destination': 'Jaipur, Rajasthan', 'category': 'Heritage & Wonders', 'duration': '4 Days / 3 Nights', 'region': 'domestic', 'trip_url': url_for('public_home', region='domestic') ~ '#trips', 'desc': 'Sunlit sandstone ramparts, mirror-work palaces, and colourful heritage courtyards.'},
+          {'image_file': 'gallery-desert.jpg', 'title': 'Thar Golden Sand Dunes', 'destination': 'Jaisalmer, Rajasthan', 'category': 'Desert & Culture', 'duration': '4 Days / 3 Nights', 'region': 'domestic', 'trip_url': url_for('public_home', region='domestic') ~ '#trips', 'desc': 'Camel safaris over glowing desert dunes and starlit heritage fort evenings.'},
+          {'image_file': 'hero-slide-international-2.jpg', 'title': 'Dubai Marina Skyline', 'destination': 'Dubai, UAE', 'category': 'International', 'duration': '5 Days / 4 Nights', 'region': 'international', 'trip_url': url_for('public_home', region='international') ~ '#trips', 'desc': 'Illuminated waterfront towers, luxury dhow cruises, and golden desert horizons.'},
+          {'image_file': 'gallery-coast.jpg', 'title': 'Konkan & Goa Golden Palms', 'destination': 'Goa Coast, India', 'category': 'Beach & Leisure', 'duration': '4 Days / 3 Nights', 'region': 'domestic', 'trip_url': url_for('public_home', region='domestic') ~ '#trips', 'desc': 'Palm-fringed beaches, Portuguese heritage quarters, and relaxed coastal evenings.'},
+          {'image_file': 'gallery-himalaya.jpg', 'title': 'Himalayan Cedar Ridges', 'destination': 'Manali & Solang, Himachal', 'category': 'Mountain Escapes', 'duration': '5 Days / 4 Nights', 'region': 'domestic', 'trip_url': url_for('public_home', region='domestic') ~ '#trips', 'desc': 'Crisp cedar forests, roaring mountain rivers, and snow-dusted Himalayan passes.'}
+        ] %}
         <div class="te-gallery-strip" id="te-gallery-strip">
-          {% for landmark in tourist_landmarks %}
-            {% set region_tag = 'international' if landmark.category == 'International' else 'domestic' %}
-            <article class="te-gallery-strip-card"
-                     data-region="{{ region_tag }}"
-                     data-idx="{{ loop.index0 }}"
-                     data-img="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}"
-                     data-title="{{ landmark.title }}"
-                     data-dest="{{ landmark.destination }}"
-                     data-duration="{{ landmark.duration }}"
-                     data-category="{{ landmark.category }}"
-                     data-desc="{{ landmark.description }}"
-                     data-trip-url="{{ url_for('trip_details', package_id=landmark.id) }}"
-                     data-official-url="{{ landmark.official_url or '' }}">
-              <div class="te-strip-photo-wrap" onclick="openGalleryLightbox({{ loop.index0 }})">
-                <img src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
-                <span class="te-gallery-cat">{{ landmark.category }}</span>
-                <span class="te-strip-dur">{{ landmark.duration }}</span>
-              </div>
-              <div class="te-strip-body">
-                <span class="te-strip-dest">{{ landmark.destination }}</span>
-                <h3>{{ landmark.title }}</h3>
-                <p>{{ landmark.description }}</p>
-                <div class="te-strip-footer">
-                  <button type="button" class="te-strip-zoom" onclick="openGalleryLightbox({{ loop.index0 }})">View Photo</button>
-                  <div style="display: flex; align-items: center; gap: 6px;">
-                    {% if landmark.official_url %}
-                      <a class="te-strip-official" href="{{ landmark.official_url }}" target="_blank" rel="noopener noreferrer" title="Visit official site">Official &nearr;</a>
-                    {% endif %}
-                    <a class="te-strip-book" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
+          {% for copy_pass in range(2) %}
+            {% for landmark in tourist_landmarks %}
+              {% set region_tag = 'international' if landmark.category == 'International' else 'domestic' %}
+              <article class="te-gallery-strip-card {{ 'is-dup-card' if copy_pass == 1 }}"
+                       {% if copy_pass == 1 %}aria-hidden="true"{% endif %}
+                       data-region="{{ region_tag }}"
+                       data-idx="{{ loop.index0 }}"
+                       data-img="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}"
+                       data-title="{{ landmark.title }}"
+                       data-dest="{{ landmark.destination }}"
+                       data-duration="{{ landmark.duration }}"
+                       data-category="{{ landmark.category }}"
+                       data-desc="{{ landmark.description }}"
+                       data-trip-url="{{ url_for('trip_details', package_id=landmark.id) }}"
+                       data-official-url="{{ landmark.official_url or '' }}">
+                <div class="te-strip-photo-wrap" onclick="openGalleryLightbox({{ loop.index0 }})">
+                  <img src="{{ url_for('static', filename=landmark.image_file or 'gallery-monument.jpg') }}" alt="{{ landmark.title }}" loading="lazy">
+                  <span class="te-gallery-cat">{{ landmark.category }}</span>
+                  <span class="te-strip-dur">{{ landmark.duration }}</span>
+                </div>
+                <div class="te-strip-body">
+                  <span class="te-strip-dest">{{ landmark.destination }}</span>
+                  <h3>{{ landmark.title }}</h3>
+                  <div class="te-strip-footer">
+                    <button type="button" class="te-strip-zoom" onclick="openGalleryLightbox({{ loop.index0 }})">View Photo</button>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                      {% if landmark.official_url %}
+                        <a class="te-strip-official" href="{{ landmark.official_url }}" target="_blank" rel="noopener noreferrer" title="Visit official site">Official &nearr;</a>
+                      {% endif %}
+                      <a class="te-strip-book" href="{{ url_for('trip_details', package_id=landmark.id) }}">Book Now &rarr;</a>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </article>
+              </article>
+            {% endfor %}
+            {% for ex in extra_gallery_photos %}
+              {% set ex_idx = tourist_landmarks|length + loop.index0 %}
+              <article class="te-gallery-strip-card {{ 'is-dup-card' if copy_pass == 1 }}"
+                       {% if copy_pass == 1 %}aria-hidden="true"{% endif %}
+                       data-region="{{ ex.region }}"
+                       data-idx="{{ ex_idx }}"
+                       data-img="{{ url_for('static', filename=ex.image_file) }}"
+                       data-title="{{ ex.title }}"
+                       data-dest="{{ ex.destination }}"
+                       data-duration="{{ ex.duration }}"
+                       data-category="{{ ex.category }}"
+                       data-desc="{{ ex.desc }}"
+                       data-trip-url="{{ ex.trip_url }}"
+                       data-official-url="">
+                <div class="te-strip-photo-wrap" onclick="openGalleryLightbox({{ ex_idx }})">
+                  <img src="{{ url_for('static', filename=ex.image_file) }}" alt="{{ ex.title }}" loading="lazy">
+                  <span class="te-gallery-cat">{{ ex.category }}</span>
+                  <span class="te-strip-dur">{{ ex.duration }}</span>
+                </div>
+                <div class="te-strip-body">
+                  <span class="te-strip-dest">{{ ex.destination }}</span>
+                  <h3>{{ ex.title }}</h3>
+                  <div class="te-strip-footer">
+                    <button type="button" class="te-strip-zoom" onclick="openGalleryLightbox({{ ex_idx }})">View Photo</button>
+                    <a class="te-strip-book" href="{{ ex.trip_url }}">Book Now &rarr;</a>
+                  </div>
+                </div>
+              </article>
+            {% endfor %}
           {% endfor %}
         </div>
       </div>
@@ -963,13 +1004,17 @@
         }
       }
     }
+    let activeGalleryRegion = 'all';
     function filterGallery(region, btn) {
+      activeGalleryRegion = region;
       document.querySelectorAll('.te-gallery-filter-btn').forEach((el) => el.classList.remove('active'));
       if (btn) btn.classList.add('active');
       document.querySelectorAll('#gallery [data-region]').forEach((card) => {
         const match = region === 'all' || card.getAttribute('data-region') === region;
         card.style.display = match ? '' : 'none';
       });
+      const strip = document.getElementById('te-gallery-strip');
+      if (strip) strip.scrollLeft = 0;
     }
 
     function scrollGalleryStrip(direction) {
@@ -978,9 +1023,39 @@
       strip.scrollBy({ left: direction * 340, behavior: 'smooth' });
     }
 
+    // Slow continuous horizontal motion on Photo Gallery (pauses on hover/modal)
+    (function initSlowGalleryMotion() {
+      const strip = document.getElementById('te-gallery-strip');
+      if (!strip) return;
+      let paused = false;
+      let exactScroll = 0;
+      strip.addEventListener('mouseenter', () => { paused = true; });
+      strip.addEventListener('mouseleave', () => { exactScroll = strip.scrollLeft; paused = false; });
+      strip.addEventListener('touchstart', () => { paused = true; }, { passive: true });
+      strip.addEventListener('touchend', () => { exactScroll = strip.scrollLeft; paused = false; }, { passive: true });
+
+      function tick() {
+        const lb = document.getElementById('te-gallery-lightbox');
+        const lbOpen = lb && !lb.hidden;
+        if (!paused && !lbOpen && strip.scrollWidth > strip.clientWidth + 10) {
+          if (Math.abs(strip.scrollLeft - exactScroll) > 4) {
+            exactScroll = strip.scrollLeft;
+          }
+          exactScroll += 0.55;
+          const half = strip.scrollWidth / 2;
+          if (half > 0 && exactScroll >= half) {
+            exactScroll -= half;
+          }
+          strip.scrollLeft = exactScroll;
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
     let currentGalleryIdx = 0;
     function getGalleryCards() {
-      return Array.from(document.querySelectorAll('#gallery [data-idx]'));
+      return Array.from(document.querySelectorAll('#gallery [data-idx]:not(.is-dup-card)'));
     }
 
     function openGalleryLightbox(idx) {
