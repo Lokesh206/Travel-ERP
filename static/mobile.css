@@ -1109,7 +1109,7 @@
     letter-spacing: -1.5px !important;
   }
   .hero-search-wrapper {
-    margin-top: -32px !important;
+    margin: 16px auto 24px !important;
     padding: 0 12px !important;
   }
   .hero-search-card {
