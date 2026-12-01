@@ -1391,6 +1391,19 @@
   font-family: 'Manrope', sans-serif !important;
 }
 
+.auth-art-copy h1.auth-single-line-title {
+  font-size: clamp(18px, 1.9vw, 27px) !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.5px !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .auth-art-copy h1.auth-single-line-title {
+    white-space: normal;
+  }
+}
+
 .auth-art-copy h1 em {
   color: #c9eab0 !important;
   font-family: Georgia, serif !important;
@@ -1567,7 +1580,7 @@
 .input-with-icon select {
   width: 100% !important;
   height: 44px !important;
-  padding: 0 40px 0 38px !important;
+  padding: 0 54px 0 14px !important;
   border: 1.5px solid #d9e2d6 !important;
   border-radius: 9px !important;
   background: #fbfdfa !important;
@@ -2594,6 +2607,31 @@
   background: #d44516 !important;
 }
 
+.button-blue {
+  background: #0073e6 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  border: none !important;
+  box-shadow: 0 4px 16px rgba(0, 115, 230, 0.35) !important;
+}
+
+.button-blue:hover {
+  background: #005bb8 !important;
+}
+
+.traveleasy-hero .hero-copy h1.hero-single-line-title {
+  font-size: clamp(24px, 3.6vw, 52px) !important;
+  line-height: 1.15 !important;
+  letter-spacing: -1.2px !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .traveleasy-hero .hero-copy h1.hero-single-line-title {
+    white-space: normal;
+  }
+}
+
 /* 3. Hero Search Widget */
 .hero-search-wrapper {
   position: relative;
@@ -3209,7 +3247,7 @@
 .hero-foreground-content {
   position: relative;
   z-index: 5;
-  max-width: 680px;
+  max-width: 1120px;
 }
 
 .hero-slide-indicator-badge {

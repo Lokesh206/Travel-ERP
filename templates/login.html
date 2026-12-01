@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=11">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=17">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=11">
 </head>
 <body class="auth-page">
@@ -30,12 +30,12 @@
             <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
           </span>
         </a>
-        <span class="auth-badge-pill">★ TRAVEL AROUND THE WORLD</span>
+        <span class="auth-badge-pill">TRAVEL AROUND THE WORLD</span>
       </div>
 
       <div class="auth-art-copy">
         <span class="eyebrow eyebrow-light"><span class="live-dot"></span> TRAVEL ENTERPRISE WORKSPACE</span>
-        <h1>Travel around<br>the world.<br><em>TravelEasy.</em></h1>
+        <h1 class="auth-single-line-title">Travel around the world. <em>TravelEasy.</em></h1>
         <p>Handcrafted journeys thoughtfully planned with upfront transparent pricing, guaranteed concierge care, and unified travel desk operations.</p>
 
         <ul class="auth-highlights-list">
@@ -85,15 +85,15 @@
             </div>
             <div class="demo-chips-grid" style="grid-template-columns: repeat(3, 1fr); gap: 8px;">
               <a href="{{ url_for('admin_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'admin' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'admin' else '#ffffff' }};">
-                <span>👑 Admin</span>
+                <span>Admin</span>
                 <small>Operations</small>
               </a>
               <a href="{{ url_for('partner_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'agent' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'agent' else '#ffffff' }};">
-                <span>💼 Partner</span>
+                <span>Partner</span>
                 <small>L1–L4 Desk</small>
               </a>
               <a href="{{ url_for('customer_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'customer' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'customer' else '#ffffff' }};">
-                <span>✈️ Traveller</span>
+                <span>Traveller</span>
                 <small>My Trips</small>
               </a>
             </div>
@@ -109,7 +109,6 @@
             <div class="auth-input-group">
               <label for="reg-name">Your Full Name</label>
               <div class="input-with-icon">
-                <span class="input-icon-glyph">👤</span>
                 <input id="reg-name" name="name" autocomplete="name" placeholder="Priya Sharma" maxlength="80" required>
               </div>
             </div>
@@ -120,7 +119,6 @@
               {% if register %}Email Address{% elif active_portal == 'agent' %}Partner Referral ID, Email, or Mobile Number{% elif active_portal in ('admin', 'customer') %}Email Address or Mobile Number{% else %}Email, Mobile Number, or Referral ID{% endif %}
             </label>
             <div class="input-with-icon">
-              <span class="input-icon-glyph">✉</span>
               <input id="login-email" name="email" type="{{ 'email' if register else 'text' }}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{% if register %}e.g. you@example.com{% elif active_portal == 'customer' %}e.g. you@example.com or 9876543210{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in or mobile{% elif active_portal == 'agent' %}e.g. TE-L1-1001, partner@example.com, or mobile{% else %}e.g. email, 9876543210, or TE-L1-1001{% endif %}" required>
             </div>
             {% if not register %}
@@ -138,7 +136,6 @@
             <div class="auth-input-group">
               <label for="reg-phone">Mobile Number <span class="optional">(recommended for number login)</span></label>
               <div class="input-with-icon">
-                <span class="input-icon-glyph">📱</span>
                 <input id="reg-phone" name="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" maxlength="20">
               </div>
             </div>
@@ -152,9 +149,8 @@
               {% endif %}
             </label>
             <div class="input-with-icon">
-              <span class="input-icon-glyph">🔒</span>
               <input id="login-password" name="password" type="password" autocomplete="new-password" placeholder="{{ 'At least 8 characters' if register else 'Enter your password' }}" {% if register %}minlength="8"{% endif %} required>
-              <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility()" aria-label="Toggle password visibility" title="Show/Hide password">👁</button>
+              <button type="button" class="toggle-password-btn" id="toggle-password-btn" onclick="togglePasswordVisibility()" aria-label="Toggle password visibility" title="Show/Hide password" style="font-size: 11.5px; font-weight: 700;">Show</button>
             </div>
           </div>
 
@@ -162,7 +158,6 @@
             <div class="auth-input-group">
               <label for="reg-role">I am joining as</label>
               <div class="input-with-icon">
-                <span class="input-icon-glyph">◈</span>
                 <select id="reg-role" name="role">
                   <option value="customer">A Traveller (explore &amp; book trips)</option>
                   <option value="agent">A Travel Partner / Agent (earn commissions)</option>
@@ -172,7 +167,6 @@
             <div class="auth-input-group">
               <label for="reg-referral">Partner Referral Code <span class="optional">(optional)</span></label>
               <div class="input-with-icon">
-                <span class="input-icon-glyph">↗</span>
                 <input id="reg-referral" name="referral" placeholder="e.g. TE-L1-1001" maxlength="24">
               </div>
             </div>
@@ -180,12 +174,11 @@
 
           <button class="auth-submit-btn" type="submit" id="auth-submit">
             <span>{{ 'Create Account & Start' if register else 'Sign In to Workspace' }}</span>
-            <span>↗</span>
           </button>
 
           {% if not register %}
             <a href="{{ url_for('forgot_password', portal=active_portal) }}" id="forgot-password-btn" style="display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; padding: 11px 16px; border-radius: 12px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-weight: 700; font-size: 13.5px; text-decoration: none; box-sizing: border-box;">
-              <span>🔑 Forgot Password?</span>
+              <span>Forgot Password?</span>
               <small style="color: #475569; font-weight: 600;">({{ 'Admin' if active_portal == 'admin' else ('Partner' if active_portal == 'agent' else ('Traveler' if active_portal == 'customer' else 'Admin · Partner · Traveler')) }})</small>
             </a>
           {% endif %}
@@ -199,12 +192,12 @@
         </p>
 
         <p class="auth-switch auth-site-link" style="margin-top: 8px;">
-          <a href="{{ url_for('public_home') }}">← Back to TravelEasy Homepage</a>
+          <a href="{{ url_for('public_home') }}">Back to TravelEasy Homepage</a>
         </p>
       </div>
 
       <div style="margin-top: 22px; text-align: center; color: #8e9b8f; font-size: 10px;">
-        <span>🔒 256-Bit SSL Encrypted · Official Travel ERP Portal</span>
+        <span>256-Bit SSL Encrypted · Official Travel ERP Portal</span>
       </div>
     </section>
   </main>
@@ -212,8 +205,11 @@
   <script>
     function togglePasswordVisibility() {
       const passField = document.getElementById('login-password');
+      const toggleBtn = document.getElementById('toggle-password-btn');
       if (!passField) return;
-      passField.type = passField.type === 'password' ? 'text' : 'password';
+      const show = passField.type === 'password';
+      passField.type = show ? 'text' : 'password';
+      if (toggleBtn) toggleBtn.textContent = show ? 'Hide' : 'Show';
     }
   </script>
 </body>
