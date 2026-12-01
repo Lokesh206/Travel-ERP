@@ -632,6 +632,7 @@
             <li><strong>Level-Based Code:</strong> On approval, your unique Level-based Referral Code (e.g. <code>TE-L{level}-XXXX</code>) is generated.</li>
             <li><strong>Guaranteed Commission:</strong> Flat 10% direct booking commission is credited to your TravelEasy Wallet. Intermediate superiors receive cascading overrides (2% / 3% / 4% up to Level 4). Level 5+ has 0% overrides.</li>
             <li><strong>Bank Transfer:</strong> Wallet funds can be transferred to your registered bank account anytime.</li>
+            <li><strong>Note:</strong> Agents must complete the packages offered by TravelEasy to qualify for referral rewards and level progression.</li>
           </ul>
         </div>
 
@@ -649,6 +650,19 @@
 
     <!-- Right: Partner Quick Login Sidebar -->
     <aside class="benefits-side">
+      <!-- More Info & Agent Package Note Card -->
+      <div class="benefit-panel" style="border-top: 4px solid #ea580c;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px;">
+          <h3 style="margin: 0;">Partner More Info</h3>
+          <button type="button" id="more-info-btn" onclick="toggleMoreInfoNote()" aria-expanded="true" style="background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: #ffffff; border: none; padding: 8px 18px; border-radius: 9999px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 14px rgba(234, 88, 12, 0.35);">
+            More Info
+          </button>
+        </div>
+        <div id="more-info-note" style="background: #fffbeb; border: 1.5px solid #fcd34d; border-left: 4px solid #ea580c; border-radius: 10px; padding: 12px 14px; font-size: 13px; color: #78350f; line-height: 1.55;">
+          <strong>Note:</strong> Agents must complete the packages offered by TravelEasy to be eligible for referral rewards and level progression.
+        </div>
+      </div>
+
       <!-- Quick Login Card -->
       <div class="benefit-panel" style="text-align: center;">
         <h3 style="justify-content: center;">Already an Approved Partner?</h3>
@@ -683,6 +697,15 @@
         cardDirect.classList.remove('selected');
         cardReferred.classList.add('selected');
       }
+    }
+
+    function toggleMoreInfoNote() {
+      const note = document.getElementById('more-info-note');
+      const btn = document.getElementById('more-info-btn');
+      if (!note || !btn) return;
+      const isHidden = note.style.display === 'none';
+      note.style.display = isHidden ? 'block' : 'none';
+      btn.setAttribute('aria-expanded', String(isHidden));
     }
   </script>
 
