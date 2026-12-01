@@ -980,9 +980,6 @@
               <span style="font-size: 11.5px; color: #a5f3fc; font-weight: 700;">● Active Status</span>
             </div>
             <h1 style="color: #ffffff; margin: 0 0 8px; font-size: 26px;">Good day, <em>{{ g.user.name }}.</em></h1>
-            <p style="color: #e2e8f0; font-size: 13.5px; margin: 0 0 16px; max-width: 650px;">
-              Your TravelEasy Partner Command Desk. You earn guaranteed flat <strong>10% direct booking commission</strong>, cascading overrides up to depth 4, and instant payouts to your bank account.
-            </p>
             
             <div style="display: flex; align-items: stretch; gap: 12px; flex-wrap: wrap; margin-top: 12px;">
               <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.18); padding: 8px 14px; border-radius: 10px; flex: 1 1 180px;">
@@ -1133,7 +1130,7 @@
               </div>
             </div>
             <p class="muted" style="font-size: 12.5px; margin: 0 0 16px;">
-              Available to transfer: <strong style="color: #047857;">{{ (available_balance / 100)|inr }}</strong>. Funds are transferred instantly via NEFT/IMPS with authentic bank UTR reference.
+              Available to transfer: <strong style="color: #047857;">{{ (available_balance / 100)|inr }}</strong>
             </p>
 
             <form method="post" action="{{ url_for('request_withdrawal') }}" class="stack-form">
@@ -1256,7 +1253,6 @@
           <div>
             <span class="eyebrow">YOUR TRAVEL WORKSPACE</span>
             <h1>{{ 'A little more world, ' if g.user.role == 'customer' else 'Good things are ' }}<em>{{ 'a little more you.' if g.user.role == 'customer' else 'in motion.' }}</em></h1>
-            <p class="muted">{{ 'Somewhere wonderful is waiting. Where to next?' if g.user.role == 'customer' else 'Here’s the lay of the land. Plenty of good journeys ahead.' }}</p>
           </div>
           <a href="{{ url_for('dashboard', view='packages') }}" class="button button-green">{{ 'Find my next trip' if g.user.role == 'customer' else 'Explore the collection' }} <span>↗</span></a>
         </section>
@@ -1653,7 +1649,6 @@
         <div>
           <span class="eyebrow">{% if g.user.role == 'admin' %}ADMIN TOUR PACKAGE CONTROLS{% else %}THOUGHTFULLY PUT TOGETHER{% endif %}</span>
           <h1>{% if g.user.role == 'admin' %}Tour Packages <em>&amp; Escapes.</em>{% else %}A change of <em>scenery.</em>{% endif %}</h1>
-          {% if g.user.role != 'admin' %}<p class="muted">Good places. Good people. Really good stories to bring home.</p>{% endif %}
         </div>
         {% if g.user.role == 'admin' %}
           <a class="button button-green" href="#create-package-panel">+ Add New Tour Package ↗</a>
@@ -1891,7 +1886,6 @@
         <div>
           <span class="eyebrow">PARTNER AGENCY DESK</span>
           <h1>Book a Journey for <em>Your Client.</em></h1>
-          <p class="muted">Register reservations on behalf of your travelers under your official referral code ({{ my_agent.code }}). Confirmation vouchers and trip reports will be emailed to both you and your client.</p>
         </div>
         <a class="button button-green" href="{{ url_for('dashboard', view='bookings') }}">View Client Bookings ↗</a>
       </section>
@@ -2005,7 +1999,6 @@
         <div>
           <span class="eyebrow">RESERVATIONS &amp; ITINERARIES</span>
           <h1>{% if g.user.role == 'agent' %}Client <em>Reservations Ledger.</em>{% else %}The Booking <em>Master Ledger.</em>{% endif %}</h1>
-          {% if g.user.role != 'admin' %}<p class="muted">Follow each trip as it progresses from reservation request to completed journey. Printable soft-copy vouchers and travel reports are issued for all bookings.</p>{% endif %}
         </div>
         <div style="display: flex; gap: 10px;">
           {% if g.user.role == 'agent' %}
@@ -2283,7 +2276,6 @@
         <div>
           <span class="eyebrow">{{ 'AGENT FINANCES' if g.user.role == 'agent' else 'PAYOUT OPERATIONS &amp; SETTLEMENTS' }}</span>
           <h1>{{ 'Good journeys. ' if g.user.role == 'agent' else 'The money ' }}<em>{{ 'good returns.' if g.user.role == 'agent' else 'side of travel.' }}</em></h1>
-          {% if g.user.role != 'admin' %}<p class="muted">A transparent view of your commissions, balance and payouts.</p>{% endif %}
         </div>
       </section>
 
@@ -2321,7 +2313,6 @@
                 <h2>Transfer to Bank Account</h2>
               </div>
             </div>
-            <p class="muted small-copy">Transfer your TravelEasy wallet balance to your bank account via instant NEFT / IMPS with automated UTR confirmation.</p>
             <form method="post" action="{{ url_for('request_withdrawal') }}" class="stack-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
@@ -2379,7 +2370,6 @@
             <div>
               <span class="eyebrow">FINANCE APPROVAL QUEUE</span>
               <h2>{{ withdrawals|length }} Payout Requests</h2>
-              <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">All partner withdrawals are reviewed against locked atomic ledger balances with UTR &amp; audit tracking.</p>
             </div>
           </div>
           <div class="table-scroll">
@@ -2451,7 +2441,6 @@
             <div>
               <span class="eyebrow" style="color: #095ec2;">FINANCE LEDGER OVERRIDE</span>
               <h2>Manual Wallet Adjustment (Audited Credit / Debit)</h2>
-              <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">Apply audited bonus credits or debit clawbacks directly to a partner's wallet. Every adjustment records before/after balance and IP in Audit Logs.</p>
             </div>
           </div>
           <form method="post" action="{{ url_for('adjust_agent_wallet') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end;">
@@ -2555,7 +2544,6 @@
           <div>
             <span class="eyebrow" style="color: #e11d48;">STRICT TWO-STEP OWNER VERIFICATION</span>
             <h2>Submitted Agent Applications ({{ pending_partners|length }})</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">These applicants have submitted registrations to become TravelEasy agents. Approve them to auto-generate their unique Level Referral Code and activate their portal.</p>
           </div>
           {% if pending_partners %}
             <span class="badge" style="background: #ffe4e6; color: #be123c; padding: 6px 14px; border-radius: 9999px; font-weight: 800; font-size: 12px;">{{ pending_partners|length }} Action Required</span>
@@ -2651,7 +2639,6 @@
           <div>
             <span class="eyebrow" style="color: #047857;">APPROVED &amp; MANAGED ROSTER</span>
             <h2>Partner Directory ({{ hierarchy_agents|length }} Agents)</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">Classified by their referral codes. Suspend, reactivate, or reset credentials safely with full audit logging.</p>
           </div>
           <a href="{{ url_for('dashboard', view='agents') }}" class="button button-small" style="background: #f1f5f9; color: #1e293b; border-radius: 9999px; font-weight: 700;">
             Full Hierarchy Tree &rarr;
@@ -2748,7 +2735,6 @@
           <div>
             <span class="eyebrow" style="color: #d97706;">STRICT TWO-STEP VERIFICATION</span>
             <h2>Pending Partner Applications ({% if pending_partners %}{{ pending_partners|length }}{% else %}0{% endif %})</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">Applications submitted via Referral Program awaiting explicit Owner approval. Unique referral codes will be generated upon approval.</p>
           </div>
           {% if pending_partners %}
             <span class="badge" style="background: #fef3c7; color: #b45309; padding: 6px 12px; border-radius: 9999px; font-weight: 700; font-size: 12px;">Action Required</span>
@@ -3143,17 +3129,14 @@
         <div class="panel" style="border-top: 4px solid #095ec2;">
           <span class="eyebrow" style="color: #095ec2;">PLATFORM OWNER CUT</span>
           <h3 style="margin: 6px 0 8px; font-size: 18px;">Owner: {{ '%.2g'|format(global_commission_rule.owner_bps / 100) }}%</h3>
-          <p style="font-size: 12.5px; color: #64748b; margin: 0;">Guaranteed flat platform owner share credited on confirmed bookings.</p>
         </div>
         <div class="panel" style="border-top: 4px solid #059669;">
           <span class="eyebrow" style="color: #059669;">L1 DIRECT AGENT RATE</span>
           <h3 style="margin: 6px 0 8px; font-size: 18px;">L1 Booking Agent: {{ '%.2g'|format(global_commission_rule.agent_direct_bps / 100) }}%</h3>
-          <p style="font-size: 12.5px; color: #64748b; margin: 0;">Direct commission credited to the booking partner's wallet.</p>
         </div>
         <div class="panel" style="border-top: 4px solid #f5a623;">
           <span class="eyebrow" style="color: #d97706;">L2 – L4 HIERARCHY OVERRIDES</span>
           <h3 style="margin: 6px 0 8px; font-size: 17px;">L2 {{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}% · L3 {{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}% · L4 {{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}%</h3>
-          <p style="font-size: 12.5px; color: #64748b; margin: 0;">Upline hierarchy split: L2 Parent ({{ '%.2g'|format(global_commission_rule.dist1_bps / 100) }}%), L3 Grandparent ({{ '%.2g'|format(global_commission_rule.dist2_bps / 100) }}%), L4 Apex ({{ '%.2g'|format(global_commission_rule.dist3_bps / 100) }}%).</p>
         </div>
         <div class="panel" style="border-top: 4px solid #7c3aed;">
           <span class="eyebrow" style="color: #7c3aed;">L5 EXTRA TIER OPTION &amp; DEPTH</span>
@@ -3170,7 +3153,6 @@
           <div>
             <span class="eyebrow" style="color: #059669;">EDIT &amp; ASSIGN COMMISSION HIERARCHY</span>
             <h2>Configure Global Default or Package Override (L1–L5)</h2>
-            <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">Default hierarchy: L1 10%, L2 5%, L3 3%, L4 2% + Optional L5 / Extra Slot. Changes apply cleanly to new settlements while protecting existing ledgers.</p>
           </div>
         </div>
         <form method="post" action="{{ url_for('update_commission_rule_matrix') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end;">
@@ -3283,7 +3265,6 @@
           <div>
             <span class="eyebrow">DOUBLE-ENTRY LEDGER AUDIT</span>
             <h2>Atomic Ledger Transactions ({% if ledger_transactions_list %}{{ ledger_transactions_list|length }}{% else %}0{% endif %} Recorded)</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">All settlements and cancellation reversals are processed atomically guaranteeing exact debit = credit balance.</p>
           </div>
           <span class="badge" style="background: #eef7eb; color: #2d6b3c; padding: 4px 10px; border-radius: 9999px; font-weight: 700; font-size: 12px;">Balanced 100%</span>
         </div>
@@ -3346,7 +3327,6 @@
         <div>
           <span class="eyebrow">YOUR AGENCY CIRCLE · MATERIALIZED PATH</span>
           <h1>My Partner Hierarchy &amp; <em>Downline.</em></h1>
-          <p class="muted">Track your recruited travel partners, hierarchy tier, and cascading overrides in real-time.</p>
         </div>
       </section>
 
@@ -3385,7 +3365,6 @@
           <div>
             <span class="eyebrow">INFINITE BRANCHING DOWNLINE</span>
             <h2>My Recruited Travel Partners ({% if downline_recruits %}{{ downline_recruits|length }}{% else %}0{% endif %})</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">All partners in your referral branch. You receive cascading overrides from bookings generated up to depth 4!</p>
           </div>
         </div>
         <div class="table-scroll">
@@ -3448,7 +3427,6 @@
           <div>
             <span class="eyebrow">LEDGER CREDITS</span>
             <h2>My Commission &amp; Override History ({% if ledger_earnings %}{{ ledger_earnings|length }}{% else %}0{% endif %})</h2>
-            <p class="muted" style="font-size: 13px; margin: 2px 0 0;">Itemized ledger entries credited to your partner wallet from direct bookings and cascading team overrides.</p>
           </div>
         </div>
         <div class="table-scroll">
@@ -3615,10 +3593,6 @@
               {{ 'LIVE SMTP CONNECTED (' ~ smtp_config.source|upper ~ ')' if smtp_config.configured else 'LOCAL OUTBOX ONLY — NO SMTP SERVER CONFIGURED' }}
             </span>
             <h2>Real Inbox Delivery Settings (Gmail / Custom SMTP)</h2>
-            <p class="muted" style="font-size: 12.5px; margin: 2px 0 0;">
-              Why emails weren't arriving: without an SMTP host and App Password configured, messages are stored locally in the Outbox ledger only.
-              For Gmail: enable 2-Step Verification &rarr; create a 16-char <strong>App Password</strong> &rarr; enter <code>smtp.gmail.com</code>, Port <code>587</code>, and your Gmail below (or set <code>TRAVEL_ERP_SMTP_*</code> env vars in Render).
-            </p>
           </div>
           <button type="button" class="mini-action" onclick="document.getElementById('smtp-host-input').value='smtp.gmail.com'; document.getElementById('smtp-port-input').value='587'; document.getElementById('smtp-tls-input').checked=true;">⚡ Fill Gmail Preset</button>
         </div>
@@ -3871,9 +3845,6 @@
           <div>
             <span class="eyebrow" style="color: #c2410c;">5-MONTH AUTO ROLLOVER &amp; MANUAL CYCLE BOOKING ARCHIVE</span>
             <h2>Download Report &amp; Clear Cycle Bookings (Users &amp; Agents Stay Lifelong)</h2>
-            <p class="muted" style="font-size: 13px; margin: 4px 0 0;">
-              <strong>Registered Customers, Partners/Agents, Wallet Balances, Tour Packages &amp; Admin Accounts remain 100% permanent forever.</strong> Bookings stay active for 1–5 months; bookings older than 5 months (before <code>{{ cutoff_5m_date }}</code>) are automatically saved as Excel/PDF reports below before rolling over. You can also download &amp; clear a completed monthly booking window below.
-            </p>
           </div>
         </div>
         {% set cycle_ready = monthly_archive_downloaded and monthly_archive_downloaded.start == m_start and monthly_archive_downloaded.end == m_end %}
@@ -4951,7 +4922,6 @@
         <div>
           <span class="auth-badge-pill" style="margin-bottom: 8px;">📑 TECHNICAL SPECIFICATION &amp; LIVE OPERATIONS</span>
           <h1>System Architecture <em>&amp; Live Operational Guide.</em></h1>
-          {% if g.user.role != 'admin' %}<p>Complete enterprise documentation of TravelEasy Travel ERP: live hierarchy ledger balances, multi-tier commission rules (10% Owner + 10% Agent + 2%/3%/4% overrides), database architecture, and module walkthrough.</p>{% endif %}
         </div>
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
           <a class="button button-white" href="#credentials-section">🔑 Live Accounts</a>
@@ -4970,7 +4940,6 @@
           </div>
           <span class="guide-badge">100% REAL DATABASE DATA</span>
         </div>
-        <p class="muted" style="margin: 0 0 18px 0; font-size: 13px;">Showing real hierarchy accounts and actual SQLite wallet ledger balances from the live system.</p>
         
         <div class="table-scroll">
           <table>
@@ -5016,7 +4985,6 @@
           </div>
           <span class="guide-badge">7 CORE ENTERPRISE MODULES</span>
         </div>
-        <p class="muted" style="margin: 0 0 18px 0; font-size: 13px;">A walkthrough of key workflows and live operational screens across the Travel ERP platform:</p>
 
         <div class="walkthrough-grid">
           <article class="walkthrough-card">

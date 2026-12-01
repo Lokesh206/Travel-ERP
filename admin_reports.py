@@ -41,18 +41,10 @@ def current_monthly_cycle(ref_date: date | None = None) -> tuple[str, str]:
 
 DATE_PRESETS: list[tuple[str, str]] = [
     ("all", "All Active"),
-    ("90d", "Last 90 Days"),
-    ("1m", "1 Month"),
-    ("2m", "2 Months"),
-    ("3m", "3 Months"),
-    ("4m", "4 Months"),
-    ("5m", "5 Months"),
-    ("monthly_cycle", "Cycle (28th–28th)"),
     ("today", "Today"),
     ("7d", "7 Days"),
     ("this_month", "This Month"),
-    ("prev_month", "Prev Month"),
-    ("ytd", "YTD"),
+    ("90d", "Last 90 Days"),
     ("custom", "Custom Range"),
 ]
 
