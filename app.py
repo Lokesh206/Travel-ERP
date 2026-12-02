@@ -3234,7 +3234,9 @@ def trip_details(package_id: int) -> Any:
     trip["stay_type"] = trip["stay_type"] or "Comfortable locally operated accommodation"
     trip["meal_plan"] = trip["meal_plan"] or "Meals confirmed with your travel desk"
     trip["transport"] = trip["transport"] or "Transport details confirmed before booking"
-    trip["inclusions"] = trip["inclusions"] or "Trip support from the travel desk"
+    inc_text, exc_text = _split_inclusions_exclusions(trip.get("inclusions"))
+    trip["inclusions"] = inc_text or "Trip support from the travel desk"
+    trip["exclusions"] = exc_text
     trip["itinerary"] = trip["itinerary"] or "A day-by-day itinerary will be arranged with your travel desk."
     if not trip.get("image_file"):
         destination = trip["destination"].lower()
@@ -3740,8 +3742,36 @@ def dashboard() -> Any:
         "new_bookings_24h": g.db.execute("SELECT COUNT(*) FROM bookings WHERE datetime(created_at) >= datetime('now', '-24 hours')").fetchone()[0] if role == "admin" else 0,
     }
     all_packages = g.db.execute(
-        "SELECT *, capacity-reserved AS available FROM packages ORDER BY id"
+        """SELECT p.*, p.capacity - p.reserved AS available,
+                  d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary
+           FROM packages p
+           LEFT JOIN package_details d ON d.package_id = p.id
+           ORDER BY p.id"""
     ).fetchall() if role == "admin" else packages
+    package_edit_map: dict[str, dict[str, Any]] = {}
+    if role == "admin":
+        for ap in all_packages:
+            ap_inc, ap_exc = _split_inclusions_exclusions(ap["inclusions"])
+            package_edit_map[str(ap["id"])] = {
+                "id": ap["id"],
+                "title": ap["title"] or "",
+                "destination": ap["destination"] or "",
+                "category": ap["category"] or "Heritage & Wonders",
+                "duration": ap["duration"] or "",
+                "price": f"{(ap['price_paise'] or 0) / 100:.2f}",
+                "capacity": ap["capacity"] or 1,
+                "reserved": ap["reserved"] or 0,
+                "image_file": ap["image_file"] or "place-tajmahal.jpg",
+                "official_url": ap["official_url"] or "",
+                "activities": ap["activities"] or "",
+                "description": ap["description"] or "",
+                "stay_type": ap["stay_type"] or "",
+                "meal_plan": ap["meal_plan"] or "",
+                "transport": ap["transport"] or "",
+                "inclusions": ap_inc,
+                "exclusions": ap_exc,
+                "itinerary": ap["itinerary"] or "",
+            }
     if role == "customer":
         stats["bookings"] = len(bookings)
         stats["confirmed"] = sum(b["status"] in ("confirmed", "completed") for b in bookings)
@@ -4873,7 +4903,7 @@ def dashboard() -> Any:
         "dashboard.html", view=view, period=period, period_label=period_label,
         start_date=start_iso or start_date_arg, end_date=end_iso or end_date_arg,
         date_presets=admin_reports.DATE_PRESETS, report_catalog=admin_reports.REPORT_CATALOG,
-        packages=packages, all_packages=all_packages, bookings=bookings, stats=stats,
+        packages=packages, all_packages=all_packages, package_edit_map=package_edit_map, bookings=bookings, stats=stats,
         bookings_total_count=bookings_total_count, bookings_page=page, bookings_total_pages=bookings_total_pages,
         bq=bq, b_pkg=b_pkg, b_dep=b_dep, b_status=b_status, b_pay=b_pay,
         cutoff_90d_date=cutoff_90d_date, show_archived_90d=show_archived_90d, archived_90d_count=archived_90d_count,
@@ -5575,6 +5605,44 @@ def update_booking(booking_id: int) -> Any:
     return redirect(url_for("dashboard", view="bookings"))
 
 
+_EXCLUSIONS_DELIM = "\n---EXCLUSIONS---\n"
+
+
+def _split_inclusions_exclusions(raw: str | None) -> tuple[str, str]:
+    text = (raw or "").strip()
+    if _EXCLUSIONS_DELIM in text:
+        inc_part, exc_part = text.split(_EXCLUSIONS_DELIM, 1)
+        return inc_part.strip(), exc_part.strip()
+    return text, ""
+
+
+def _combine_inclusions_exclusions(inclusions: str, exclusions: str) -> str:
+    inc_clean = (inclusions or "").strip() or "Trip support from the travel desk"
+    exc_clean = (exclusions or "").strip()
+    if exc_clean:
+        return f"{inc_clean}{_EXCLUSIONS_DELIM}{exc_clean}"
+    return inc_clean
+
+
+def _save_uploaded_package_image(file_storage: Any) -> str | None:
+    if not file_storage or not getattr(file_storage, "filename", ""):
+        return None
+    filename = secure_filename(file_storage.filename)
+    ext = Path(filename).suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise ValueError("Uploaded cover image must be PNG, JPG, JPEG, or WEBP.")
+    file_storage.stream.seek(0, 2)
+    size = file_storage.stream.tell()
+    file_storage.stream.seek(0)
+    if size > 8 * 1024 * 1024:
+        raise ValueError("Uploaded cover image must be 8 MB or smaller.")
+    pkg_img_dir = Path(app.root_path) / "static" / "uploads" / "packages"
+    pkg_img_dir.mkdir(parents=True, exist_ok=True)
+    stored_name = f"pkg_{secrets.token_hex(6)}{ext}"
+    file_storage.save(pkg_img_dir / stored_name)
+    return f"uploads/packages/{stored_name}"
+
+
 @app.post("/packages")
 @permission_required("packages")
 def create_package() -> Any:
@@ -5587,6 +5655,7 @@ def create_package() -> Any:
     meal_plan = request.form.get("meal_plan", "").strip()
     transport = request.form.get("transport", "").strip()
     inclusions = request.form.get("inclusions", "").strip()
+    exclusions = request.form.get("exclusions", "").strip()
     itinerary = request.form.get("itinerary", "").strip()
     image_file = request.form.get("image_file", "").strip() or "place-tajmahal.jpg"
     official_url = request.form.get("official_url", "").strip()
@@ -5601,6 +5670,9 @@ def create_package() -> Any:
             parsed = urlsplit(official_url)
             if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
                 raise ValueError("Official Tourism URL must begin with http:// or https://.")
+        uploaded_img = _save_uploaded_package_image(request.files.get("image_upload"))
+        if uploaded_img:
+            image_file = uploaded_img
         parsed_dep_isos: list[str] = []
         if departure_dates_raw:
             for part in departure_dates_raw.split(","):
@@ -5612,6 +5684,7 @@ def create_package() -> Any:
                     raise ValueError(f"Departure date {d_str} cannot be in the past.")
                 if d_str not in parsed_dep_isos:
                     parsed_dep_isos.append(d_str)
+        combined_inclusions = _combine_inclusions_exclusions(inclusions, exclusions)
         with immediate_tx(g.db):
             cursor = g.db.execute(
                 """INSERT INTO packages(title,destination,category,description,duration,price_paise,capacity,image_file,official_url,activities)
@@ -5626,7 +5699,7 @@ def create_package() -> Any:
                 (pkg_id, stay_type or "Comfortable locally operated accommodation",
                  meal_plan or "Meals confirmed with your travel desk",
                  transport or "Transport details confirmed before booking",
-                 inclusions or "Trip support from the travel desk",
+                 combined_inclusions,
                  itinerary or "A day-by-day itinerary will be arranged with your travel desk."),
             )
             for dep_iso in parsed_dep_isos:
@@ -5638,6 +5711,97 @@ def create_package() -> Any:
             _sync_package_upcoming_dates_summary(g.db, pkg_id)
             audit("Travel package created", "package", pkg_id, None, {"title": title, "destination": destination, "capacity": capacity, "departures": parsed_dep_isos})
         flash(f"'{title}' has been added with {len(parsed_dep_isos)} departure date(s).", "success")
+    except ValueError as error:
+        flash(str(error), "error")
+    return redirect(url_for("dashboard", view="packages"))
+
+
+@app.post("/packages/<int:package_id>/edit")
+@permission_required("packages")
+def edit_package(package_id: int) -> Any:
+    title = request.form.get("title", "").strip()
+    destination = request.form.get("destination", "").strip()
+    category = request.form.get("category", "Heritage & Wonders").strip()
+    duration = request.form.get("duration", "").strip()
+    description = request.form.get("description", "").strip()
+    stay_type = request.form.get("stay_type", "").strip()
+    meal_plan = request.form.get("meal_plan", "").strip()
+    transport = request.form.get("transport", "").strip()
+    inclusions = request.form.get("inclusions", "").strip()
+    exclusions = request.form.get("exclusions", "").strip()
+    itinerary = request.form.get("itinerary", "").strip()
+    image_file = request.form.get("image_file", "").strip()
+    official_url = request.form.get("official_url", "").strip()
+    activities = request.form.get("activities", "").strip()
+    departure_dates_raw = request.form.get("departure_dates", "").strip()
+    capacity = request.form.get("capacity", type=int)
+    try:
+        price = money_to_paise(request.form.get("price", ""))
+        if not title or not destination or not duration or not description or len(title) > 100 or not capacity or not 1 <= capacity <= 10000:
+            raise ValueError("Complete each field and enter a capacity from 1 to 10,000.")
+        if official_url:
+            parsed = urlsplit(official_url)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+                raise ValueError("Official Tourism URL must begin with http:// or https://.")
+        uploaded_img = _save_uploaded_package_image(request.files.get("image_upload"))
+        parsed_dep_isos: list[str] = []
+        if departure_dates_raw:
+            for part in departure_dates_raw.split(","):
+                d_str = part.strip()
+                if not d_str:
+                    continue
+                d_obj = date.fromisoformat(d_str)
+                if d_obj < date.today():
+                    raise ValueError(f"Departure date {d_str} cannot be in the past.")
+                if d_str not in parsed_dep_isos:
+                    parsed_dep_isos.append(d_str)
+        combined_inclusions = _combine_inclusions_exclusions(inclusions, exclusions)
+        with immediate_tx(g.db):
+            pkg = g.db.execute("SELECT * FROM packages WHERE id=?", (package_id,)).fetchone()
+            if not pkg:
+                abort(404)
+            if capacity < (pkg["reserved"] or 0):
+                raise ValueError(f"Capacity cannot be less than currently reserved seats ({pkg['reserved']}).")
+            final_image = uploaded_img or image_file or pkg["image_file"] or "place-tajmahal.jpg"
+            g.db.execute(
+                """UPDATE packages
+                   SET title=?, destination=?, category=?, description=?, duration=?, price_paise=?, capacity=?, image_file=?, official_url=?, activities=?
+                   WHERE id=?""",
+                (title, destination, category[:40], description, duration, price, capacity, final_image, official_url, activities, package_id),
+            )
+            g.db.execute(
+                """INSERT INTO package_details (package_id, stay_type, meal_plan, transport, inclusions, itinerary)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(package_id) DO UPDATE SET
+                     stay_type = excluded.stay_type,
+                     meal_plan = excluded.meal_plan,
+                     transport = excluded.transport,
+                     inclusions = excluded.inclusions,
+                     itinerary = excluded.itinerary""",
+                (
+                    package_id,
+                    stay_type or "Comfortable locally operated accommodation",
+                    meal_plan or "Meals confirmed with your travel desk",
+                    transport or "Transport details confirmed before booking",
+                    combined_inclusions,
+                    itinerary or "A day-by-day itinerary will be arranged with your travel desk.",
+                ),
+            )
+            for dep_iso in parsed_dep_isos:
+                g.db.execute(
+                    """INSERT OR IGNORE INTO package_departures(package_id, departure_date, return_date, capacity, status)
+                       VALUES (?, ?, ?, ?, 'open')""",
+                    (package_id, dep_iso, compute_return_date(dep_iso, duration), capacity),
+                )
+            _sync_package_upcoming_dates_summary(g.db, package_id)
+            audit(
+                "Travel package updated",
+                "package",
+                package_id,
+                {"title": pkg["title"], "price_paise": pkg["price_paise"], "capacity": pkg["capacity"]},
+                {"title": title, "price_paise": price, "capacity": capacity, "image_file": final_image},
+            )
+        flash(f"Tour package '{title}' updated successfully.", "success")
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="packages"))
@@ -5866,6 +6030,8 @@ def request_withdrawal() -> Any:
                     (agent["id"], amount, bank_name, bank_acc, bank_ifsc, bank_holder, payout_ref, idempotency_key),
                 )
                 audit("Bank payout requested for Admin approval", "withdrawal", cursor.lastrowid, None, {"amount_paise": amount, "status": "pending", "payout_ref": payout_ref})
+
+                
                 flash(f"Bank transfer request of ₹{(amount/100):,.2f} submitted to Admin Payout Queue for approval. Ref: {payout_ref}", "success")
     except ValueError as error:
         flash(str(error), "error")

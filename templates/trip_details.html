@@ -1310,26 +1310,37 @@
 
           <div id="tab-panel-exclusion" role="tabpanel" aria-labelledby="tab-btn-exclusion" style="display: none;">
             <div class="inc-exc-list">
-              <div class="inc-exc-row">
-                <span class="exc-badge-red" aria-hidden="true">✕</span>
-                <span>Personal expenses such as beverages, mineral water, telephone calls, laundry, porterage, and tips.</span>
-              </div>
-              <div class="inc-exc-row">
-                <span class="exc-badge-red" aria-hidden="true">✕</span>
-                <span>Shopping and other personal purchases.</span>
-              </div>
-              <div class="inc-exc-row">
-                <span class="exc-badge-red" aria-hidden="true">✕</span>
-                <span>Any additional meals or services not specifically mentioned in the itinerary.</span>
-              </div>
-              <div class="inc-exc-row">
-                <span class="exc-badge-red" aria-hidden="true">✕</span>
-                <span>Any sightseeing, activities, or transportation not mentioned under the package inclusions.</span>
-              </div>
-              <div class="inc-exc-row">
-                <span class="exc-badge-red" aria-hidden="true">✕</span>
-                <span>Any other service(s) not specified in the "Package Inclusions" section.</span>
-              </div>
+              {% if package.exclusions %}
+                {% for exc_line in package.exclusions.split('\n') %}
+                  {% if exc_line.strip() %}
+                    <div class="inc-exc-row">
+                      <span class="exc-badge-red" aria-hidden="true">✕</span>
+                      <span>{{ exc_line.strip() }}</span>
+                    </div>
+                  {% endif %}
+                {% endfor %}
+              {% else %}
+                <div class="inc-exc-row">
+                  <span class="exc-badge-red" aria-hidden="true">✕</span>
+                  <span>Personal expenses such as beverages, mineral water, telephone calls, laundry, porterage, and tips.</span>
+                </div>
+                <div class="inc-exc-row">
+                  <span class="exc-badge-red" aria-hidden="true">✕</span>
+                  <span>Shopping and other personal purchases.</span>
+                </div>
+                <div class="inc-exc-row">
+                  <span class="exc-badge-red" aria-hidden="true">✕</span>
+                  <span>Any additional meals or services not specifically mentioned in the itinerary.</span>
+                </div>
+                <div class="inc-exc-row">
+                  <span class="exc-badge-red" aria-hidden="true">✕</span>
+                  <span>Any sightseeing, activities, or transportation not mentioned under the package inclusions.</span>
+                </div>
+                <div class="inc-exc-row">
+                  <span class="exc-badge-red" aria-hidden="true">✕</span>
+                  <span>Any other service(s) not specified in the "Package Inclusions" section.</span>
+                </div>
+              {% endif %}
             </div>
           </div>
         </section>

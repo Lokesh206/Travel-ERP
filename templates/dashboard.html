@@ -1701,19 +1701,24 @@
                       <span class="status-badge {{ pkg.status }}">{{ pkg.status|title }}</span>
                     </td>
                     <td class="action-cell">
-                      <a class="mini-action" href="{{ url_for('trip_details', package_id=pkg.id) }}" target="_blank" rel="noopener noreferrer" title="View public itinerary page">
-                        Public View ↗
-                      </a>
-                      <form method="post" action="{{ url_for('toggle_package_status', package_id=pkg.id) }}" style="display:inline; margin-left: 4px;">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="mini-action {{ 'danger-action' if pkg.status == 'active' }}" title="Toggle Active/Archived status">
-                          {{ 'Archive' if pkg.status == 'active' else 'Activate' }}
+                      <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
+                        <a class="mini-action" href="{{ url_for('trip_details', package_id=pkg.id) }}" target="_blank" rel="noopener noreferrer" title="View public itinerary page">
+                          Public View ↗
+                        </a>
+                        <button type="button" class="mini-action" style="background:#fff7ed; color:#c2410c; border-color:#fdba74;" onclick="loadPackageIntoEditor({{ pkg.id }})" title="Edit package details and cover image">
+                          Edit ✎
                         </button>
-                      </form>
-                      <form method="post" action="{{ url_for('delete_package', package_id=pkg.id) }}" style="display:inline; margin-left: 4px;" onsubmit="return confirm('Permanently delete package {{ pkg.title|replace("'", "") }}? This cannot be undone.');">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="mini-action danger-action" style="background: #fee2e2; color: #b91c1c; border-color: #fca5a5;" title="Permanently delete this plan">Delete ✕</button>
-                      </form>
+                        <form method="post" action="{{ url_for('toggle_package_status', package_id=pkg.id) }}" style="margin: 0;">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <button class="mini-action {{ 'danger-action' if pkg.status == 'active' }}" title="Toggle Active/Archived status">
+                            {{ 'Archive' if pkg.status == 'active' else 'Activate' }}
+                          </button>
+                        </form>
+                        <form method="post" action="{{ url_for('delete_package', package_id=pkg.id) }}" style="margin: 0;" onsubmit="return confirm('Permanently delete package {{ pkg.title|replace("'", "") }}? This cannot be undone.');">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <button class="mini-action danger-action" style="background: #fee2e2; color: #b91c1c; border-color: #fca5a5;" title="Permanently delete this plan">Delete ✕</button>
+                        </form>
+                      </div>
                     </td>
                   </tr>
                 {% else %}
@@ -1724,25 +1729,26 @@
           </div>
         </section>
 
-        <!-- Comprehensive Create Package Form -->
+        <!-- Comprehensive Create / Edit Package Form -->
         <section class="panel" id="create-package-panel" style="margin-bottom: 28px;">
           <div class="panel-heading">
             <div>
-              <span class="eyebrow">CREATE NEW TOUR PACKAGE</span>
-              <h2>Add a Destination to the Collection</h2>
+              <span class="eyebrow" id="pkg-editor-eyebrow">CREATE NEW TOUR PACKAGE</span>
+              <h2 id="pkg-editor-heading">Add a Destination to the Collection</h2>
             </div>
+            <button type="button" id="pkg-editor-cancel-btn" class="mini-action" onclick="resetPackageEditor()" style="display: none;">✕ Cancel Edit (New Package)</button>
           </div>
-          <form class="form-grid" method="post" action="{{ url_for('create_package') }}">
+          <form class="form-grid" id="package-editor-form" method="post" action="{{ url_for('create_package') }}" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
             <label>Trip Title
-              <input name="title" maxlength="100" placeholder="e.g. Somnath Coastal Heritage &amp; Aarti" required>
+              <input id="pkg-title" name="title" maxlength="100" placeholder="e.g. Somnath Coastal Heritage &amp; Aarti" required>
             </label>
             <label>Destination Location
-              <input name="destination" placeholder="e.g. Somnath, Gujarat" required>
+              <input id="pkg-destination" name="destination" placeholder="e.g. Somnath, Gujarat" required>
             </label>
             <label>Category
-              <select name="category" required>
+              <select id="pkg-category" name="category" required>
                 <option value="Heritage &amp; Wonders">Heritage &amp; Wonders</option>
                 <option value="Spiritual &amp; Pilgrimage">Spiritual &amp; Pilgrimage</option>
                 <option value="Modern Wonders &amp; Nature">Modern Wonders &amp; Nature</option>
@@ -1753,16 +1759,16 @@
               </select>
             </label>
             <label>Duration
-              <input name="duration" placeholder="e.g. 3 days · 2 nights" required>
+              <input id="pkg-duration" name="duration" placeholder="e.g. 3 days · 2 nights" required>
             </label>
             <label>Price Per Person (₹)
-              <input name="price" type="number" step="0.01" min="0.01" placeholder="14500.00" required>
+              <input id="pkg-price" name="price" type="number" step="0.01" min="0.01" placeholder="14500.00" required>
             </label>
             <label>Seat Capacity
-              <input name="capacity" type="number" min="1" max="10000" placeholder="30" required>
+              <input id="pkg-capacity" name="capacity" type="number" min="1" max="10000" placeholder="30" required>
             </label>
             <label>Cover Image File
-              <select name="image_file">
+              <select id="pkg-image-file" name="image_file" onchange="previewSelectedPresetImage(this.value)">
                 <option value="place-tajmahal.jpg">place-tajmahal.jpg (Taj Mahal, Agra)</option>
                 <option value="place-goldentemple.jpg">place-goldentemple.jpg (Golden Temple, Amritsar)</option>
                 <option value="place-statueofunity.jpg">place-statueofunity.jpg (Statue of Unity, Gujarat)</option>
@@ -1781,41 +1787,154 @@
                 <option value="gallery-desert.jpg">gallery-desert.jpg (Desert Jaisalmer)</option>
               </select>
             </label>
-            <label>Official Portal URL (Optional)
-              <input name="official_url" type="url" placeholder="https://tajmahal.gov.in/">
+            <label>Upload Custom Image (PNG / JPG / WEBP, Optional)
+              <input id="pkg-image-upload" name="image_upload" type="file" accept=".png,.jpg,.jpeg,.webp" onchange="previewUploadedPkgImage(this)" style="padding: 6px; font-size: 12px;">
+            </label>
+            <label class="form-full" id="pkg-image-preview-wrap" style="display: flex; align-items: center; gap: 12px;">
+              <img id="pkg-image-preview" src="{{ url_for('static', filename='place-tajmahal.jpg') }}" alt="Cover preview" style="width: 72px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1;">
+              <span id="pkg-image-preview-label" style="font-size: 12px; color: #475569;">Selected cover image preview</span>
+            </label>
+            <label class="form-full">Official Portal URL (Optional)
+              <input id="pkg-official-url" name="official_url" type="url" placeholder="https://tajmahal.gov.in/">
             </label>
 
             <label class="form-full">Admin Departure Dates (Optional, comma-separated YYYY-MM-DD)
-              <input name="departure_dates" placeholder="e.g. 2026-12-10, 2026-12-20, 2026-12-30">
+              <input id="pkg-departure-dates" name="departure_dates" placeholder="e.g. 2026-12-10, 2026-12-20, 2026-12-30">
             </label>
             <label class="form-full">Short Description
-              <textarea name="description" rows="2" placeholder="A brief evocative summary of the experience..." required></textarea>
+              <textarea id="pkg-description" name="description" rows="2" placeholder="A brief evocative summary of the experience..." required></textarea>
             </label>
             <label class="form-full">Key Highlights &amp; Activities Preview
-              <input name="activities" placeholder="e.g. Sunrise guided tour, Royal chambers walk, Artisan craft workshop">
+              <input id="pkg-activities" name="activities" placeholder="e.g. Sunrise guided tour, Royal chambers walk, Artisan craft workshop">
             </label>
 
             <label>Accommodation / Stay Type
-              <input name="stay_type" maxlength="160" placeholder="e.g. 5-Star Heritage Hotel">
+              <input id="pkg-stay-type" name="stay_type" maxlength="160" placeholder="e.g. 5-Star Heritage Hotel">
             </label>
             <label>Meal Plan
-              <input name="meal_plan" maxlength="160" placeholder="e.g. Daily breakfast buffet &amp; dinner">
+              <input id="pkg-meal-plan" name="meal_plan" maxlength="160" placeholder="e.g. Daily breakfast buffet &amp; dinner">
             </label>
             <label class="form-full">Transport Details
-              <input name="transport" maxlength="200" placeholder="e.g. Private luxury AC Sedan transfers &amp; local chauffeur">
+              <input id="pkg-transport" name="transport" maxlength="200" placeholder="e.g. Private luxury AC Sedan transfers &amp; local chauffeur">
             </label>
             <label class="form-full">Inclusions (One item per line)
-              <textarea name="inclusions" rows="3" placeholder="Priority monument tickets&#10;Licensed historian guide&#10;Private transfers"></textarea>
+              <textarea id="pkg-inclusions" name="inclusions" rows="3" placeholder="Priority monument tickets&#10;Licensed historian guide&#10;Private transfers"></textarea>
+            </label>
+            <label class="form-full">Exclusions (One item per line)
+              <textarea id="pkg-exclusions" name="exclusions" rows="3" placeholder="Personal expenses such as beverages, laundry, tips&#10;Shopping and personal purchases&#10;Any meals or sightseeing not listed in inclusions"></textarea>
             </label>
             <label class="form-full">Day-by-Day Itinerary Outline
-              <textarea name="itinerary" rows="5" placeholder="Day 1 — Arrival and sunset visit&#10;Day 2 — Morning guided tour&#10;Day 3 — Breakfast and departure"></textarea>
+              <textarea id="pkg-itinerary" name="itinerary" rows="5" placeholder="Day 1 — Arrival and sunset visit&#10;Day 2 — Morning guided tour&#10;Day 3 — Breakfast and departure"></textarea>
             </label>
 
-            <div class="form-full">
-              <button class="button button-dark" type="submit">+ Publish Package to Website ↗</button>
+            <div class="form-full" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+              <button class="button button-dark" id="pkg-editor-submit-btn" type="submit">+ Publish Package to Website ↗</button>
+              <button class="mini-action" id="pkg-editor-reset-btn" type="button" onclick="resetPackageEditor()" style="display: none;">Reset to New Package</button>
             </div>
           </form>
         </section>
+        <script>
+          const PACKAGE_EDIT_DATA = {{ package_edit_map|tojson }};
+          const PACKAGE_CREATE_URL = "{{ url_for('create_package') }}";
+          const STATIC_BASE_URL = "{{ url_for('static', filename='') }}";
+
+          function previewSelectedPresetImage(filename) {
+            const uploadEl = document.getElementById('pkg-image-upload');
+            if (uploadEl && uploadEl.files && uploadEl.files.length > 0) return;
+            const prev = document.getElementById('pkg-image-preview');
+            const lbl = document.getElementById('pkg-image-preview-label');
+            if (prev && filename) prev.src = STATIC_BASE_URL + filename;
+            if (lbl) lbl.textContent = filename || 'Selected cover image preview';
+          }
+
+          function previewUploadedPkgImage(inputEl) {
+            const prev = document.getElementById('pkg-image-preview');
+            const lbl = document.getElementById('pkg-image-preview-label');
+            if (inputEl && inputEl.files && inputEl.files[0]) {
+              const file = inputEl.files[0];
+              if (prev) prev.src = URL.createObjectURL(file);
+              if (lbl) lbl.textContent = 'Custom upload: ' + file.name;
+            } else {
+              const sel = document.getElementById('pkg-image-file');
+              previewSelectedPresetImage(sel ? sel.value : 'place-tajmahal.jpg');
+            }
+          }
+
+          function loadPackageIntoEditor(pkgId) {
+            const data = PACKAGE_EDIT_DATA[String(pkgId)];
+            if (!data) return;
+            const form = document.getElementById('package-editor-form');
+            const eyebrow = document.getElementById('pkg-editor-eyebrow');
+            const heading = document.getElementById('pkg-editor-heading');
+            const submitBtn = document.getElementById('pkg-editor-submit-btn');
+            const cancelBtn = document.getElementById('pkg-editor-cancel-btn');
+            const resetBtn = document.getElementById('pkg-editor-reset-btn');
+
+            form.action = '/packages/' + data.id + '/edit';
+            if (eyebrow) eyebrow.textContent = 'EDIT TOUR PACKAGE #' + data.id;
+            if (heading) heading.textContent = 'Editing: ' + data.title;
+            if (submitBtn) submitBtn.textContent = 'Save Package Changes ✓';
+            if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+            if (resetBtn) resetBtn.style.display = 'inline-flex';
+
+            document.getElementById('pkg-title').value = data.title || '';
+            document.getElementById('pkg-destination').value = data.destination || '';
+            const catSel = document.getElementById('pkg-category');
+            if (catSel) {
+              if (![...catSel.options].some(o => o.value === data.category) && data.category) {
+                catSel.add(new Option(data.category, data.category));
+              }
+              catSel.value = data.category || 'Heritage & Wonders';
+            }
+            document.getElementById('pkg-duration').value = data.duration || '';
+            document.getElementById('pkg-price').value = data.price || '';
+            const capEl = document.getElementById('pkg-capacity');
+            capEl.min = Math.max(1, Number(data.reserved || 0));
+            capEl.value = data.capacity || 1;
+
+            const imgSel = document.getElementById('pkg-image-file');
+            if (imgSel) {
+              if (![...imgSel.options].some(o => o.value === data.image_file) && data.image_file) {
+                imgSel.add(new Option(data.image_file + ' (Current)', data.image_file));
+              }
+              imgSel.value = data.image_file || 'place-tajmahal.jpg';
+            }
+            const uploadEl = document.getElementById('pkg-image-upload');
+            if (uploadEl) uploadEl.value = '';
+            previewSelectedPresetImage(data.image_file || 'place-tajmahal.jpg');
+
+            document.getElementById('pkg-official-url').value = data.official_url || '';
+            document.getElementById('pkg-departure-dates').value = '';
+            document.getElementById('pkg-description').value = data.description || '';
+            document.getElementById('pkg-activities').value = data.activities || '';
+            document.getElementById('pkg-stay-type').value = data.stay_type || '';
+            document.getElementById('pkg-meal-plan').value = data.meal_plan || '';
+            document.getElementById('pkg-transport').value = data.transport || '';
+            document.getElementById('pkg-inclusions').value = data.inclusions || '';
+            document.getElementById('pkg-exclusions').value = data.exclusions || '';
+            document.getElementById('pkg-itinerary').value = data.itinerary || '';
+
+            document.getElementById('create-package-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+
+          function resetPackageEditor() {
+            const form = document.getElementById('package-editor-form');
+            form.reset();
+            form.action = PACKAGE_CREATE_URL;
+            document.getElementById('pkg-capacity').min = 1;
+            const eyebrow = document.getElementById('pkg-editor-eyebrow');
+            const heading = document.getElementById('pkg-editor-heading');
+            const submitBtn = document.getElementById('pkg-editor-submit-btn');
+            const cancelBtn = document.getElementById('pkg-editor-cancel-btn');
+            const resetBtn = document.getElementById('pkg-editor-reset-btn');
+            if (eyebrow) eyebrow.textContent = 'CREATE NEW TOUR PACKAGE';
+            if (heading) heading.textContent = 'Add a Destination to the Collection';
+            if (submitBtn) submitBtn.textContent = '+ Publish Package to Website ↗';
+            if (cancelBtn) cancelBtn.style.display = 'none';
+            if (resetBtn) resetBtn.style.display = 'none';
+            previewSelectedPresetImage('place-tajmahal.jpg');
+          }
+        </script>
       {% endif %}
 
       <!-- Package Grid Cards for Travellers & Agents -->
