@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=17">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=18">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -278,6 +278,66 @@
             </a>
           </div>
         {% endif %}
+      </div>
+    </section>
+
+    <!-- Scrolling Trust Marquee Strip (Directly below Hero Search) -->
+    <section class="te-trust-marquee-bar" aria-label="TravelEasy trust highlights">
+      <div class="te-trust-marquee-track">
+        {% for copy in range(2) %}
+          <div class="te-trust-marquee-group" {% if copy == 1 %}aria-hidden="true"{% endif %}>
+            {% for rep in range(2) %}
+              <div class="te-trust-pill-item">
+                <span class="te-trust-circle-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                    <line x1="7" y1="7" x2="7.01" y2="7"></line>
+                  </svg>
+                </span>
+                <div class="te-trust-copy">
+                  <strong>Best Price Guarantee</strong>
+                  <span>Unbeatable deals</span>
+                </div>
+              </div>
+              <div class="te-trust-pill-item">
+                <span class="te-trust-circle-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="8" r="6"></circle>
+                    <path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"></path>
+                  </svg>
+                </span>
+                <div class="te-trust-copy">
+                  <strong>10,000+ Happy Travellers</strong>
+                  <span>Memories Across The Globe</span>
+                </div>
+              </div>
+              <div class="te-trust-pill-item">
+                <span class="te-trust-circle-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    <path d="M9 12l2 2 4-4"></path>
+                  </svg>
+                </span>
+                <div class="te-trust-copy">
+                  <strong>Trusted Travel Partner</strong>
+                  <span>Safe &amp; Secure Journeys</span>
+                </div>
+              </div>
+              <div class="te-trust-pill-item">
+                <span class="te-trust-circle-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+                    <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+                  </svg>
+                </span>
+                <div class="te-trust-copy">
+                  <strong>24/7 Customer Support</strong>
+                  <span>Always here for you</span>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endfor %}
       </div>
     </section>
 

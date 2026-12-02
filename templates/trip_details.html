@@ -563,36 +563,81 @@
       margin: 0;
     }
 
-    /* Inclusions Grid */
-    .inclusions-checklist {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
+    /* Inclusion / Exclusion Tabs & Checklists */
+    .inc-exc-tabs {
+      display: flex;
+      align-items: center;
       gap: 14px;
-      margin-bottom: 18px;
+      margin-bottom: 22px;
     }
-    .inclusion-item {
+    .inc-exc-tab-btn {
+      position: relative;
+      background: transparent;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 18px;
+      font-family: inherit;
+      font-size: 20px;
+      font-weight: 700;
+      color: #0f172a;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .inc-exc-tab-btn:hover {
+      color: #ea580c;
+    }
+    .inc-exc-tab-btn.active {
+      background: #ffffff;
+      padding-left: 24px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+      border: 1px solid #f1f5f9;
+    }
+    .inc-exc-tab-btn.active::before {
+      content: "";
+      position: absolute;
+      left: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 6px;
+      height: 28px;
+      border-radius: 999px;
+      background: #f04b23;
+    }
+    .inc-exc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .inc-exc-row {
       display: flex;
       align-items: flex-start;
-      gap: 10px;
-      font-size: 13.5px;
+      gap: 12px;
+      font-size: 14px;
       line-height: 1.5;
-      color: #334155;
+      color: #1e293b;
     }
-    .inclusion-check {
-      color: #16a34a;
-      font-size: 16px;
-      font-weight: 800;
+    .inc-badge-green,
+    .exc-badge-red {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       flex-shrink: 0;
-      margin-top: -1px;
+      margin-top: 1px;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1;
     }
-    .inclusions-note {
-      background: #f0fdf4;
-      border: 1px solid #bbf7d0;
-      border-radius: 12px;
-      padding: 12px 16px;
-      font-size: 12.5px;
-      color: #166534;
-      margin: 0;
+    .inc-badge-green {
+      background: #16a34a;
+    }
+    .exc-badge-red {
+      background: #ef4444;
     }
 
     /* Guidelines Cards */
@@ -1213,44 +1258,80 @@
           </div>
         </section>
 
-        <!-- 5. Thoughtful Inclusions & Privileges Board -->
-        <section class="trip-section-card">
-          <div class="section-eyebrow-row">
-            <div class="eyebrow-bar"></div>
-            <span class="eyebrow-heading">WHAT’S INCLUDED</span>
-          </div>
-          <h2>Thoughtful Inclusions &amp; Travel Privileges</h2>
-
-          <div class="inclusions-checklist">
-            <div class="inclusion-item">
-              <span class="inclusion-check">✓</span>
-              <span>All monument entry tickets &amp; priority shrine darshan passes</span>
-            </div>
-            <div class="inclusion-item">
-              <span class="inclusion-check">✓</span>
-              <span>Dedicated 24/7 TravelEasy concierge desk support</span>
-            </div>
-            <div class="inclusion-item">
-              <span class="inclusion-check">✓</span>
-              <span>Sanitized private vehicle with verified chauffeur &amp; all tolls/fuel</span>
-            </div>
-            <div class="inclusion-item">
-              <span class="inclusion-check">✓</span>
-              <span>Curated meal plans as confirmed in your digital travel voucher</span>
-            </div>
-            <div class="inclusion-item">
-              <span class="inclusion-check">✓</span>
-              <span>Digital E-ticket soft copies emailed instantly upon reservation</span>
-            </div>
-            <div class="inclusion-item">
-              <span class="inclusion-check">✓</span>
-              <span>Flexible date rescheduling and vehicle upgrade options</span>
-            </div>
+        <!-- 5. Inclusion & Exclusion Tabs Board -->
+        <section class="trip-section-card" id="inclusion-exclusion-section">
+          <div class="inc-exc-tabs" role="tablist" aria-label="Package Inclusion and Exclusion">
+            <button type="button" class="inc-exc-tab-btn active" id="tab-btn-inclusion" role="tab" aria-selected="true" onclick="switchIncExcTab('inclusion')">Inclusion</button>
+            <button type="button" class="inc-exc-tab-btn" id="tab-btn-exclusion" role="tab" aria-selected="false" onclick="switchIncExcTab('exclusion')">Exclusion</button>
           </div>
 
-          <p class="inclusions-note">
-            💡 <strong>Travel Desk Guarantee:</strong> {{ package.inclusions }} All passes and logistics are pre-arranged so you enjoy a seamless, worry-free vacation.
-          </p>
+          <div id="tab-panel-inclusion" role="tabpanel" aria-labelledby="tab-btn-inclusion">
+            <div class="inc-exc-list">
+              {% for inc_line in (package.inclusions or '').split('\n') %}
+                {% if inc_line.strip() %}
+                  <div class="inc-exc-row">
+                    <span class="inc-badge-green" aria-hidden="true">✓</span>
+                    <span>{{ inc_line.strip() }}</span>
+                  </div>
+                {% endif %}
+              {% endfor %}
+              {% if package.stay_type %}
+                <div class="inc-exc-row">
+                  <span class="inc-badge-green" aria-hidden="true">✓</span>
+                  <span>Accommodation: {{ package.stay_type }}</span>
+                </div>
+              {% endif %}
+              {% if package.meal_plan %}
+                <div class="inc-exc-row">
+                  <span class="inc-badge-green" aria-hidden="true">✓</span>
+                  <span>Meals: {{ package.meal_plan }}</span>
+                </div>
+              {% endif %}
+              {% if package.transport %}
+                <div class="inc-exc-row">
+                  <span class="inc-badge-green" aria-hidden="true">✓</span>
+                  <span>Transfers &amp; Sightseeing: {{ package.transport }}</span>
+                </div>
+              {% endif %}
+              <div class="inc-exc-row">
+                <span class="inc-badge-green" aria-hidden="true">✓</span>
+                <span>Dedicated 24/7 TravelEasy concierge desk support</span>
+              </div>
+              <div class="inc-exc-row">
+                <span class="inc-badge-green" aria-hidden="true">✓</span>
+                <span>All applicable parking, tolls, driver allowances, and fuel charges</span>
+              </div>
+              <div class="inc-exc-row">
+                <span class="inc-badge-green" aria-hidden="true">✓</span>
+                <span>Digital E-ticket soft copies and assistance throughout the tour</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-panel-exclusion" role="tabpanel" aria-labelledby="tab-btn-exclusion" style="display: none;">
+            <div class="inc-exc-list">
+              <div class="inc-exc-row">
+                <span class="exc-badge-red" aria-hidden="true">✕</span>
+                <span>Personal expenses such as beverages, mineral water, telephone calls, laundry, porterage, and tips.</span>
+              </div>
+              <div class="inc-exc-row">
+                <span class="exc-badge-red" aria-hidden="true">✕</span>
+                <span>Shopping and other personal purchases.</span>
+              </div>
+              <div class="inc-exc-row">
+                <span class="exc-badge-red" aria-hidden="true">✕</span>
+                <span>Any additional meals or services not specifically mentioned in the itinerary.</span>
+              </div>
+              <div class="inc-exc-row">
+                <span class="exc-badge-red" aria-hidden="true">✕</span>
+                <span>Any sightseeing, activities, or transportation not mentioned under the package inclusions.</span>
+              </div>
+              <div class="inc-exc-row">
+                <span class="exc-badge-red" aria-hidden="true">✕</span>
+                <span>Any other service(s) not specified in the "Package Inclusions" section.</span>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- 6. Guidelines & Helpful Travel Tips -->
@@ -2022,6 +2103,24 @@
         payBtn.style.background = '#15803d';
         payBtn.textContent = '✓ Verified QR Scan — Confirm Booking Now ↗';
       }
+    }
+
+    function switchIncExcTab(tab) {
+      const incBtn = document.getElementById('tab-btn-inclusion');
+      const excBtn = document.getElementById('tab-btn-exclusion');
+      const incPanel = document.getElementById('tab-panel-inclusion');
+      const excPanel = document.getElementById('tab-panel-exclusion');
+      const showInc = tab === 'inclusion';
+      if (incBtn) {
+        incBtn.classList.toggle('active', showInc);
+        incBtn.setAttribute('aria-selected', String(showInc));
+      }
+      if (excBtn) {
+        excBtn.classList.toggle('active', !showInc);
+        excBtn.setAttribute('aria-selected', String(!showInc));
+      }
+      if (incPanel) incPanel.style.display = showInc ? 'block' : 'none';
+      if (excPanel) excPanel.style.display = showInc ? 'none' : 'block';
     }
   </script>
 </body>
