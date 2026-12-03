@@ -2586,8 +2586,8 @@
 /* 2. Hero Section */
 .traveleasy-hero {
   position: relative !important;
-  min-height: 460px !important;
-  padding: 56px max(calc((100vw - 1220px) / 2), 32px) 72px !important;
+  min-height: 440px !important;
+  padding: 50px max(calc((100vw - 1220px) / 2), 32px) 46px !important;
   background: linear-gradient(135deg, #1c3527 0%, #294836 50%, #173022 100%) !important;
 }
 
@@ -3329,7 +3329,8 @@
 .hero-foreground-content {
   position: relative;
   z-index: 5;
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1180px !important;
 }
 
 .hero-slide-indicator-badge {
@@ -4619,17 +4620,16 @@ body.admin-mode .finance-summary-grid {
   }
 }
 
-/* GoPravasa-Style Navigation Category Strip */
-.te-nav-categories-section {
-  max-width: 1220px;
-  margin: 0 auto 28px;
-  padding: 0 24px;
+/* GoPravasa-Style Navigation Category Strip (Directly under Hero Actions) */
+.te-nav-categories-hero-wrap {
+  margin-top: 28px;
+  width: 100%;
 }
 
 .te-nav-categories-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
 }
 
 .te-nav-cat-card {
@@ -4637,13 +4637,14 @@ body.admin-mode .finance-summary-grid {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 124px;
-  border-radius: 16px;
+  height: 108px;
+  border-radius: 15px;
   overflow: hidden;
   text-decoration: none;
   background: #1a2e21;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
-  transition: transform 0.28s ease, box-shadow 0.28s ease;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  transition: transform 0.26s ease, box-shadow 0.26s ease, border-color 0.26s ease;
 }
 
 .te-nav-cat-card img {
@@ -4658,8 +4659,8 @@ body.admin-mode .finance-summary-grid {
 .te-nav-cat-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.24) 0%, rgba(15, 23, 42, 0.56) 50%, rgba(15, 23, 42, 0.42) 100%);
-  transition: background 0.28s ease;
+  background: linear-gradient(180deg, rgba(10, 18, 28, 0.22) 0%, rgba(10, 18, 28, 0.56) 50%, rgba(10, 18, 28, 0.38) 100%);
+  transition: background 0.26s ease;
 }
 
 .te-nav-cat-label {
@@ -4667,17 +4668,18 @@ body.admin-mode .finance-summary-grid {
   z-index: 2;
   color: #ffffff;
   font-family: 'DM Sans', 'Manrope', sans-serif;
-  font-size: 21px;
+  font-size: 18px;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   text-align: center;
-  padding: 0 12px;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+  padding: 0 10px;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
 }
 
 .te-nav-cat-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.2);
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.38);
 }
 
 .te-nav-cat-card:hover img {
@@ -4685,34 +4687,34 @@ body.admin-mode .finance-summary-grid {
 }
 
 .te-nav-cat-card:hover .te-nav-cat-scrim {
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.18) 0%, rgba(15, 23, 42, 0.44) 50%, rgba(15, 23, 42, 0.34) 100%);
+  background: linear-gradient(180deg, rgba(10, 18, 28, 0.14) 0%, rgba(10, 18, 28, 0.42) 50%, rgba(10, 18, 28, 0.28) 100%);
 }
 
 .te-nav-cat-card.is-active-cat {
-  outline: 3px solid #ea580c;
+  border-color: #f97316;
+  outline: 2.5px solid #f97316;
   outline-offset: 2px;
 }
 
 @media (max-width: 960px) {
   .te-nav-categories-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    gap: 12px;
   }
 }
 
 @media (max-width: 560px) {
-  .te-nav-categories-section {
-    padding: 0 16px;
-    margin-bottom: 22px;
+  .te-nav-categories-hero-wrap {
+    margin-top: 20px;
   }
   .te-nav-categories-grid {
     gap: 10px;
   }
   .te-nav-cat-card {
-    height: 98px;
-    border-radius: 13px;
+    height: 86px;
+    border-radius: 12px;
   }
   .te-nav-cat-label {
-    font-size: 16px;
+    font-size: 14.5px;
   }
 }

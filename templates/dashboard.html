@@ -4830,6 +4830,37 @@
         <p class="muted" style="font-size: 13px; margin: 0;">Total Debits: <strong>{{ (finance_summary.ledger_total_debits_paise / 100)|inr }}</strong> · Total Credits: <strong>{{ (finance_summary.ledger_total_credits_paise / 100)|inr }}</strong> · Variance: <strong>{{ finance_summary.ledger_variance_paise }} paise</strong> · Entries Audited: {{ finance_summary.ledger_entries_count }}</p>
       </section>
 
+      <!-- GST & SAC Code Compliance Schedule for Tour & Travel Services -->
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">GST &amp; SAC CLASSIFICATION SCHEDULE</span>
+            <h2>Tour &amp; Travel Services SAC Codes &amp; GST Rates</h2>
+          </div>
+          <span class="status-badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">Active Tax Reference</span>
+        </div>
+        <p class="muted" style="font-size: 12.5px; margin: 0 0 12px;">SAC codes classify tour and travel services under GST for smooth tax filing and invoicing. Applicable rate depends on service category and ITC claim status.</p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Service Description</th>
+                <th>SAC Code</th>
+                <th>GST Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Tour Packages (with accommodation &amp; transport)</strong></td><td><code>998552</code></td><td><span class="status-badge status-confirmed">5% (without ITC)</span></td></tr>
+              <tr><td><strong>Air Ticket Booking by Agents</strong></td><td><code>998551</code></td><td><span class="status-badge status-pending">18%</span></td></tr>
+              <tr><td><strong>Hotel / Cruise Booking by Agents</strong></td><td><code>998552</code></td><td><span class="status-badge">2%–18% (with ITC) or 5% (without ITC)</span></td></tr>
+              <tr><td><strong>Visa / Passport Services</strong></td><td><code>998555</code></td><td><span class="status-badge status-pending">18%</span></td></tr>
+              <tr><td><strong>Rail Ticket Booking Commission</strong></td><td><code>9967</code></td><td><span class="status-badge status-pending">18%</span></td></tr>
+              <tr><td><strong>Rent-a-Cab Service</strong></td><td><code>9967</code></td><td><span class="status-badge status-confirmed">5%</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="panel form-panel" style="margin-bottom: 20px;">
         <div class="panel-heading"><div><span class="eyebrow">SUPPLIER, GATEWAY &amp; OPERATING EXPENSES</span><h2>Log Finance Transaction</h2></div></div>
         <form method="post" action="{{ url_for('create_finance_entry') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
@@ -5511,9 +5542,20 @@
 
       {% elif crm_tab in ('supplier_quotation', 'package_quotation', 'group_quotation', 'hotel_quotation', 'flight_quotation', 'car_rental_quotation') %}
         {% set qtitle = crm_tab|replace('_', ' ')|title %}
+        {% set sac_map = {
+          'package_quotation': 'SAC 998552 · GST 5% (without ITC)',
+          'group_quotation': 'SAC 998552 · GST 5% (without ITC)',
+          'hotel_quotation': 'SAC 998552 · GST 2%–18% (with ITC) or 5% (without ITC)',
+          'flight_quotation': 'SAC 998551 · GST 18%',
+          'car_rental_quotation': 'SAC 9967 · GST 5% (Rent-a-Cab)',
+          'supplier_quotation': 'SAC 998552 / 998555 / 9967 (Tour / Visa 18% / Rail 18%)'
+        } %}
         {% set cat_quotes = crm_quotations_list|selectattr('quote_category', 'equalto', crm_tab)|list %}
         <section class="panel form-panel" style="margin-bottom: 20px;">
-          <div class="panel-heading"><div><span class="eyebrow">{{ qtitle|upper }} WORKSPACE</span><h2>Create {{ qtitle }}</h2></div></div>
+          <div class="panel-heading" style="flex-wrap: wrap; gap: 8px;">
+            <div><span class="eyebrow">{{ qtitle|upper }} WORKSPACE</span><h2>Create {{ qtitle }}</h2></div>
+            <span class="status-badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">{{ sac_map.get(crm_tab, 'SAC 998552 · GST 5%') }}</span>
+          </div>
           <form method="post" action="{{ url_for('create_standalone_crm_quotation') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="quote_category" value="{{ crm_tab }}">

@@ -562,7 +562,7 @@
             <tr style="border-bottom: 1px dashed #e2ece2;">
               <td style="padding: 14px 18px;">
                 <strong style="color: #193826; display: block; font-size: 13.5px;">1. Base Tour Package: {{ booking.title }}</strong>
-                <span style="font-size: 11.5px; color: #5f7064;">Heritage stay accommodation, breakfast &amp; dinner, monument permits, dedicated tour manager</span>
+                <span style="font-size: 11.5px; color: #5f7064;">Accommodation &amp; transport package, breakfast &amp; dinner, monument permits · <strong>SAC 998552 · GST 5% (without ITC)</strong></span>
               </td>
               <td style="padding: 14px 18px; text-align: center; color: #2e3d33; font-weight: 600;">
                 {% if booking.price_paise %}
@@ -585,11 +585,13 @@
             {% set base_total = (booking.price_paise * booking.travellers) if booking.price_paise else booking.total_paise %}
             {% set transport_total = booking.total_paise - base_total %}
             {% if transport_total < 0 %}{% set transport_total = 0 %}{% endif %}
+            {% set is_flight_transport = 'Flight' in (booking.transport_mode or '') %}
+            {% set is_skip_transport = 'Skip' in (booking.transport_mode or '') or 'Self' in (booking.transport_mode or '') or 'No Transport' in (booking.transport_mode or '') %}
             <tr style="border-bottom: 1px dashed #e2ece2; background: #fafdfa;">
               <td style="padding: 14px 18px;">
                 <strong style="color: #193826; display: block; font-size: 13.5px;">
                   2. Transportation &amp; Vehicle:
-                  {% if 'Skip' in (booking.transport_mode or '') or 'Self' in (booking.transport_mode or '') or 'No Transport' in (booking.transport_mode or '') %}
+                  {% if is_skip_transport %}
                     🚶 Skip Vehicle / Self-Arranged
                   {% elif 'Sedan' in (booking.transport_mode or '') %}
                     🚗 Chauffeur Sedan (Dzire / Etios)
@@ -597,17 +599,19 @@
                     🚙 Premium SUV (Innova Crysta)
                   {% elif 'Tempo' in (booking.transport_mode or '') or 'Traveller' in (booking.transport_mode or '') %}
                     🚐 Executive Tempo Traveller (12-Seater)
-                  {% elif 'Flight' in (booking.transport_mode or '') %}
+                  {% elif is_flight_transport %}
                     ✈️ Flight Transfers (Economy)
                   {% else %}
                     🚗 {{ booking.transport_mode or 'Private AC Transfers' }}
                   {% endif %}
                 </strong>
                 <span style="font-size: 11.5px; color: #5f7064;">
-                  {% if 'Skip' in (booking.transport_mode or '') or 'Self' in (booking.transport_mode or '') or 'No Transport' in (booking.transport_mode or '') %}
+                  {% if is_skip_transport %}
                     Traveler arranged independent transit. No vehicle cost billed.
+                  {% elif is_flight_transport %}
+                    Air Ticket Booking by Agents · <strong>SAC 998551 · GST 18%</strong>
                   {% else %}
-                    Private AC vehicle dedicated to your party with fuel, tolls, parking, and airport/station transfers included
+                    Rent-a-Cab Service (fuel, tolls, parking &amp; transfers included) · <strong>SAC 9967 · GST 5%</strong>
                   {% endif %}
                 </span>
               </td>
@@ -631,11 +635,19 @@
             <!-- Separate Bill 3: Taxes & Levies -->
             <tr style="border-bottom: 2px solid #dce8dd; background: #ffffff;">
               <td style="padding: 12px 18px;" colspan="3">
-                <strong style="color: #2e3d33; font-size: 12.5px;">3. Statutory Tourism Taxes &amp; GST (5%)</strong><br>
-                <span style="font-size: 11px; color: #64746b;">CGST (2.5%) + SGST (2.5%) all-inclusive under TravelEasy transparent pricing</span>
+                <strong style="color: #2e3d33; font-size: 12.5px;">
+                  3. Statutory Tourism Taxes &amp; GST · SAC 998552 (5% without ITC){% if not is_skip_transport and transport_total > 0 %} &amp; {% if is_flight_transport %}SAC 998551 (18% Air Ticket){% else %}SAC 9967 (5% Rent-a-Cab){% endif %}{% endif %}
+                </strong><br>
+                <span style="font-size: 11px; color: #64746b;">
+                  Tour Package: CGST (2.5%) + SGST (2.5%) = 5% (without ITC, SAC 998552){% if is_flight_transport and transport_total > 0 %} · Air Ticket component: 18% GST (CGST 9% + SGST 9%, SAC 998551){% elif not is_skip_transport and transport_total > 0 %} · Rent-a-Cab component: 5% GST (SAC 9967){% endif %}
+                </span>
               </td>
               <td style="padding: 12px 18px; text-align: right; font-weight: 700; color: #059669; font-size: 12px;">
-                Included (5%)
+                {% if is_flight_transport and transport_total > 0 %}
+                  Included (5% / 18%)
+                {% else %}
+                  Included (5% w/o ITC)
+                {% endif %}
               </td>
             </tr>
           </tbody>

@@ -1130,8 +1130,30 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
         base_total_paise = total_paise
         transport_paise = 0
 
-    taxable_paise = round(total_paise / 1.05)
-    gst_paise = total_paise - taxable_paise
+    transport_mode_str = str(booking.get("transport_mode") or "Standard Transfers")
+    is_flight = "flight" in transport_mode_str.lower()
+    is_skip_transport = any(k in transport_mode_str.lower() for k in ("skip", "self", "no transport"))
+
+    pkg_taxable_paise = round(base_total_paise / 1.05)
+    pkg_gst_paise = base_total_paise - pkg_taxable_paise
+    if transport_paise > 0 and is_flight:
+        tr_taxable_paise = round(transport_paise / 1.18)
+        tr_gst_paise = transport_paise - tr_taxable_paise
+        tr_sac_label = "SAC 998551 · GST 18% (Air Ticket Booking)"
+        gst_rate_summary = "Tour Package: 5% w/o ITC (SAC 998552) + Air Ticket: 18% (SAC 998551)"
+    elif transport_paise > 0 and not is_skip_transport:
+        tr_taxable_paise = round(transport_paise / 1.05)
+        tr_gst_paise = transport_paise - tr_taxable_paise
+        tr_sac_label = "SAC 9967 · GST 5% (Rent-a-Cab Service)"
+        gst_rate_summary = "SAC 998552 (Tour Package 5% w/o ITC) &amp; SAC 9967 (Rent-a-Cab 5%)"
+    else:
+        tr_taxable_paise = 0
+        tr_gst_paise = 0
+        tr_sac_label = "Self-Arranged / No separate transport billed"
+        gst_rate_summary = "SAC 998552 · Tour Package 5% (without ITC)"
+
+    taxable_paise = pkg_taxable_paise + tr_taxable_paise
+    gst_paise = pkg_gst_paise + tr_gst_paise
     cgst_paise = gst_paise // 2
     sgst_paise = gst_paise - cgst_paise
 
@@ -1183,19 +1205,19 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
 
     items_rows = [
         [
-            Paragraph("Description", tbl_hdr),
+            Paragraph("Description &amp; SAC Code", tbl_hdr),
             Paragraph("Rate / Guest", tbl_hdr),
             Paragraph("Qty", tbl_hdr),
             Paragraph("Amount (INR)", tbl_hdr),
         ],
         [
-            Paragraph(f"<b>1. Tour Package: {_esc_pdf(booking.get('title'))}</b><br/><font size=7.5 color='#475569'>Accommodation, meals, sightseeing &amp; tour support ({_esc_pdf(booking.get('destination'))})</font>", cell_st),
+            Paragraph(f"<b>1. Tour Package: {_esc_pdf(booking.get('title'))}</b><br/><font size=7.5 color='#475569'>Accommodation, meals &amp; transport ({_esc_pdf(booking.get('destination'))}) &middot; <b>SAC 998552 &middot; GST 5% (without ITC)</b></font>", cell_st),
             Paragraph(format_inr_text(unit_pkg_paise if unit_pkg_paise > 0 else (base_total_paise // travellers)), cell_st),
             Paragraph(str(travellers), cell_st),
             Paragraph(format_inr_text(base_total_paise), cell_bold),
         ],
         [
-            Paragraph(f"<b>2. Transportation: {_esc_pdf(booking.get('transport_mode') or 'Standard Transfers')}</b>", cell_st),
+            Paragraph(f"<b>2. Transportation: {_esc_pdf(transport_mode_str)}</b><br/><font size=7.5 color='#475569'>{tr_sac_label}</font>", cell_st),
             Paragraph(format_inr_text(transport_paise // travellers) if transport_paise else "Rs. 0", cell_st),
             Paragraph(str(travellers), cell_st),
             Paragraph(format_inr_text(transport_paise), cell_bold),
@@ -1207,7 +1229,7 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
             Paragraph(format_inr_text(taxable_paise), muted_st),
         ],
         [
-            Paragraph("Inclusive GST @ 5% (CGST 2.5% + SGST 2.5%)", muted_st),
+            Paragraph(f"Inclusive GST ({gst_rate_summary})", muted_st),
             Paragraph("", cell_st),
             Paragraph("", cell_st),
             Paragraph(f"{format_inr_text(gst_paise)} (CGST {format_inr_text(cgst_paise)} + SGST {format_inr_text(sgst_paise)})", muted_st),

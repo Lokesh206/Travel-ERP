@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=19">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=20">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -148,6 +148,43 @@
         <div class="hero-actions">
           <a class="button button-orange" href="#trips">Browse Packages</a>
           <a class="button button-blue" href="#thought-journey">Our Travel Thought</a>
+        </div>
+
+        <!-- GoPravasa-Style Navigation Category Cards directly under Hero Actions -->
+        <div class="te-nav-categories-hero-wrap" aria-label="Explore tour categories">
+          <div class="te-nav-categories-grid">
+            <a class="te-nav-cat-card {% if selected_tour_type == 'group' %}is-active-cat{% endif %}"
+               href="{{ url_for('public_home', tour_type='group') }}#trips"
+               title="Browse Scheduled Group Tours">
+              <img src="{{ url_for('static', filename='cat-group-tours.jpg') }}" alt="Group Tours" style="object-position: center 35%;" loading="lazy">
+              <span class="te-nav-cat-scrim"></span>
+              <span class="te-nav-cat-label">Group Tours</span>
+            </a>
+
+            <a class="te-nav-cat-card {% if selected_tour_type == 'treks' %}is-active-cat{% endif %}"
+               href="{{ url_for('public_home', tour_type='treks') }}#trips"
+               title="Browse Himalayan Treks &amp; Adventure Trails">
+              <img src="{{ url_for('static', filename='gallery-himalaya.jpg') }}" alt="Treks" loading="lazy">
+              <span class="te-nav-cat-scrim"></span>
+              <span class="te-nav-cat-label">Treks</span>
+            </a>
+
+            <a class="te-nav-cat-card {% if selected_region == 'international' %}is-active-cat{% endif %}"
+               href="{{ url_for('public_home', region='international') }}#trips"
+               title="Browse International Tour Packages">
+              <img src="{{ url_for('static', filename='hero-slide-international-1.jpg') }}" alt="International Tours" loading="lazy">
+              <span class="te-nav-cat-scrim"></span>
+              <span class="te-nav-cat-label">International Tours</span>
+            </a>
+
+            <a class="te-nav-cat-card {% if selected_region == 'domestic' %}is-active-cat{% endif %}"
+               href="{{ url_for('public_home', region='domestic') }}#trips"
+               title="Browse Domestic Indian Tour Packages">
+              <img src="{{ url_for('static', filename='hero-slide-domestic-1.jpg') }}" alt="Domestic Tours" loading="lazy">
+              <span class="te-nav-cat-scrim"></span>
+              <span class="te-nav-cat-label">Domestic Tours</span>
+            </a>
+          </div>
         </div>
       </div>
     </section>
@@ -340,43 +377,6 @@
             {% endfor %}
           </div>
         {% endfor %}
-      </div>
-    </section>
-
-    <!-- Navigation Category Cards (Group Tours, Treks, International Tours, Domestic Tours) -->
-    <section class="te-nav-categories-section" aria-label="Explore tour categories">
-      <div class="te-nav-categories-grid">
-        <a class="te-nav-cat-card {% if selected_tour_type == 'group' %}is-active-cat{% endif %}"
-           href="{{ url_for('public_home', tour_type='group') }}#trips"
-           title="Browse Scheduled Group Tours">
-          <img src="{{ url_for('static', filename='cat-group-tours.jpg') }}" alt="Group Tours" loading="lazy">
-          <span class="te-nav-cat-scrim"></span>
-          <span class="te-nav-cat-label">Group Tours</span>
-        </a>
-
-        <a class="te-nav-cat-card {% if selected_tour_type == 'treks' %}is-active-cat{% endif %}"
-           href="{{ url_for('public_home', tour_type='treks') }}#trips"
-           title="Browse Himalayan Treks &amp; Adventure Trails">
-          <img src="{{ url_for('static', filename='gallery-himalaya.jpg') }}" alt="Treks" loading="lazy">
-          <span class="te-nav-cat-scrim"></span>
-          <span class="te-nav-cat-label">Treks</span>
-        </a>
-
-        <a class="te-nav-cat-card {% if selected_region == 'international' %}is-active-cat{% endif %}"
-           href="{{ url_for('public_home', region='international') }}#trips"
-           title="Browse International Tour Packages">
-          <img src="{{ url_for('static', filename='hero-slide-international-1.jpg') }}" alt="International Tours" loading="lazy">
-          <span class="te-nav-cat-scrim"></span>
-          <span class="te-nav-cat-label">International Tours</span>
-        </a>
-
-        <a class="te-nav-cat-card {% if selected_region == 'domestic' %}is-active-cat{% endif %}"
-           href="{{ url_for('public_home', region='domestic') }}#trips"
-           title="Browse Domestic Indian Tour Packages">
-          <img src="{{ url_for('static', filename='hero-slide-domestic-1.jpg') }}" alt="Domestic Tours" loading="lazy">
-          <span class="te-nav-cat-scrim"></span>
-          <span class="te-nav-cat-label">Domestic Tours</span>
-        </a>
       </div>
     </section>
 
