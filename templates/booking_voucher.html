@@ -278,11 +278,62 @@
       font-family: 'DM Sans', sans-serif;
     }
 
-    /* Itinerary / Inclusions */
+    /* Itinerary / Inclusions / Exclusions */
+    .rooming-notice-banner {
+      background: #eff6ff;
+      border: 1.5px solid #93c5fd;
+      border-radius: 10px;
+      padding: 13px 16px;
+      margin-bottom: 24px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12.5px;
+      color: #1e3a8a;
+      break-inside: avoid;
+    }
+    .rooming-notice-banner strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 2px;
+      color: #172554;
+    }
+    .itinerary-list {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 26px;
+    }
+    .itinerary-day-card {
+      display: grid;
+      grid-template-columns: 88px 1fr;
+      gap: 12px;
+      align-items: start;
+      background: #fbfdfb;
+      border: 1px solid #dce8dd;
+      border-radius: 10px;
+      padding: 11px 14px;
+      break-inside: avoid;
+    }
+    .itinerary-day-badge {
+      background: var(--primary);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      text-align: center;
+    }
+    .itinerary-day-text {
+      font-size: 12.5px;
+      color: #24332a;
+      line-height: 1.55;
+    }
     .inclusions-list {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
+      gap: 10px;
       font-size: 12px;
       color: #37473d;
       margin-bottom: 24px;
@@ -291,10 +342,22 @@
       background: #f4f8f4;
       padding: 10px 14px;
       border-radius: 8px;
-      border: 1px solid #e1ebe1;
+      border: 1px solid #dbe9dc;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
+      break-inside: avoid;
+    }
+    .exc-item {
+      background: #fef2f2;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #fecaca;
+      color: #7f1d1d;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      break-inside: avoid;
     }
 
     /* Footer & Emergency Help */
@@ -329,7 +392,7 @@
         border: 1px solid #999;
         border-radius: 0;
       }
-      .voucher-header, .receipt-box, table, th, td {
+      .voucher-header, .receipt-box, .rooming-notice-banner, .itinerary-day-badge, .inc-item, .exc-item, table, th, td {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
@@ -594,13 +657,45 @@
         </div>
       </div>
 
+      <!-- Important Rooming & Booking Details Notice -->
+      <div class="rooming-notice-banner">
+        <span style="font-size: 18px; line-height: 1;">🏨</span>
+        <div>
+          <strong>Final Rooming &amp; Booking Details Notice</strong>
+          <span>Final rooming list, hotel confirmation, and complete booking details will be shared <strong>4 days prior to departure</strong>.</span>
+        </div>
+      </div>
+
+      <!-- Day-Wise Tour Itinerary -->
+      {% if itinerary_days %}
+        <div class="section-title">
+          <span>Day-Wise Tour Itinerary</span>
+          <span style="font-size: 11px; font-weight: 700; color: var(--muted); text-transform: none; letter-spacing: 0;">{{ itinerary_days|length }} Day Schedule</span>
+        </div>
+        <div class="itinerary-list">
+          {% for day_item in itinerary_days %}
+            <div class="itinerary-day-card">
+              <span class="itinerary-day-badge">{{ day_item.day }}</span>
+              <div class="itinerary-day-text">{{ day_item.detail }}</div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
       <!-- Inclusions & Support -->
       <div class="section-title">Included In Your Package</div>
       <div class="inclusions-list">
-        <div class="inc-item">✓ Private AC Vehicle &amp; Airport/Station Transfers</div>
-        <div class="inc-item">✓ Certified Regional Heritage Guide</div>
-        <div class="inc-item">✓ Daily Breakfast &amp; Selected Dinners</div>
-        <div class="inc-item">✓ All Sightseeing Entry Tickets &amp; Fast-Track Passes</div>
+        {% for inc_item in inclusions_list %}
+          <div class="inc-item"><span style="color: #15803d; font-weight: 800;">✓</span><span>{{ inc_item }}</span></div>
+        {% endfor %}
+      </div>
+
+      <!-- Exclusions -->
+      <div class="section-title" style="color: #991b1b; border-bottom-color: #fecaca;">Excluded From Your Package (Exclusions)</div>
+      <div class="inclusions-list">
+        {% for exc_item in exclusions_list %}
+          <div class="exc-item"><span style="color: #b91c1c; font-weight: 800;">✕</span><span>{{ exc_item }}</span></div>
+        {% endfor %}
       </div>
 
     </div>
@@ -609,7 +704,7 @@
     <footer class="voucher-footer">
       <div>
         <h4>Important Travel Guidelines:</h4>
-        <p>Please present a government-issued photo ID (Aadhaar, Passport, or Voter ID) along with this voucher at check-in. Driver details and vehicle contact are dispatched via SMS 12 hours prior to departure.</p>
+        <p>Please present a government-issued photo ID (Aadhaar, Passport, or Voter ID) along with this voucher at check-in. <strong>Final rooming and booking details will be shared 4 days prior to departure.</strong> Driver details and vehicle contact are dispatched via SMS 12 hours prior to departure.</p>
       </div>
       <div style="text-align: right;">
         <h4>24/7 Travel Desk &amp; Emergency Support</h4>

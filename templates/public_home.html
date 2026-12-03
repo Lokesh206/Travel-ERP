@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=18">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=19">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=12">
 </head>
 <body class="website-page">
@@ -28,7 +28,7 @@
     </a>
 
     <nav class="site-nav traveleasy-nav" id="traveleasy-nav-menu" aria-label="Main navigation">
-      <a class="nav-item {% if not selected_region and not selected_destination and not selected_category and not selected_origin and not query_text %}active-nav-tab{% endif %}" href="{{ url_for('public_home') }}" title="Reset all filters and view all packages">
+      <a class="nav-item {% if not selected_region and not selected_tour_type and not selected_destination and not selected_category and not selected_origin and not query_text %}active-nav-tab{% endif %}" href="{{ url_for('public_home') }}" title="Reset all filters and view all packages">
         <span>Home</span>
         <span class="active-orange-bar"></span>
       </a>
@@ -265,11 +265,13 @@
           </div>
         </form>
 
-        {% if selected_destination or selected_origin or selected_category or selected_region or query_text %}
+        {% if selected_destination or selected_origin or selected_category or selected_region or selected_tour_type or query_text %}
           <div class="hero-search-active-filter">
             <span>Active Filter: <strong>
-              {% if selected_region == 'domestic' %}Domestic (10 Indian States)
-              {% elif selected_region == 'international' %}International (6 World Places)
+              {% if selected_region == 'domestic' %}Domestic Tours (10 Indian States)
+              {% elif selected_region == 'international' %}International Tours (6 World Places)
+              {% elif selected_tour_type == 'group' %}Group Tours (Scheduled Departures)
+              {% elif selected_tour_type == 'treks' %}Treks &amp; Mountain Escapes
               {% endif %}
               {{ selected_origin or '' }} {{ '→ ' ~ selected_destination if selected_destination else (selected_category or '') }}
             </strong></span>
@@ -341,6 +343,43 @@
       </div>
     </section>
 
+    <!-- Navigation Category Cards (Group Tours, Treks, International Tours, Domestic Tours) -->
+    <section class="te-nav-categories-section" aria-label="Explore tour categories">
+      <div class="te-nav-categories-grid">
+        <a class="te-nav-cat-card {% if selected_tour_type == 'group' %}is-active-cat{% endif %}"
+           href="{{ url_for('public_home', tour_type='group') }}#trips"
+           title="Browse Scheduled Group Tours">
+          <img src="{{ url_for('static', filename='cat-group-tours.jpg') }}" alt="Group Tours" loading="lazy">
+          <span class="te-nav-cat-scrim"></span>
+          <span class="te-nav-cat-label">Group Tours</span>
+        </a>
+
+        <a class="te-nav-cat-card {% if selected_tour_type == 'treks' %}is-active-cat{% endif %}"
+           href="{{ url_for('public_home', tour_type='treks') }}#trips"
+           title="Browse Himalayan Treks &amp; Adventure Trails">
+          <img src="{{ url_for('static', filename='gallery-himalaya.jpg') }}" alt="Treks" loading="lazy">
+          <span class="te-nav-cat-scrim"></span>
+          <span class="te-nav-cat-label">Treks</span>
+        </a>
+
+        <a class="te-nav-cat-card {% if selected_region == 'international' %}is-active-cat{% endif %}"
+           href="{{ url_for('public_home', region='international') }}#trips"
+           title="Browse International Tour Packages">
+          <img src="{{ url_for('static', filename='hero-slide-international-1.jpg') }}" alt="International Tours" loading="lazy">
+          <span class="te-nav-cat-scrim"></span>
+          <span class="te-nav-cat-label">International Tours</span>
+        </a>
+
+        <a class="te-nav-cat-card {% if selected_region == 'domestic' %}is-active-cat{% endif %}"
+           href="{{ url_for('public_home', region='domestic') }}#trips"
+           title="Browse Domestic Indian Tour Packages">
+          <img src="{{ url_for('static', filename='hero-slide-domestic-1.jpg') }}" alt="Domestic Tours" loading="lazy">
+          <span class="te-nav-cat-scrim"></span>
+          <span class="te-nav-cat-label">Domestic Tours</span>
+        </a>
+      </div>
+    </section>
+
     <!-- SECTION: A Thought for Every Journey (Image 2 Style) -->
     <section class="thought-journey-section" id="thought-journey">
       <div class="thought-journey-container">
@@ -381,15 +420,19 @@
           <span class="eyebrow">
             {% if selected_region == 'domestic' %}DOMESTIC DESTINATIONS · 10 STATES ACROSS INDIA
             {% elif selected_region == 'international' %}INTERNATIONAL DESTINATIONS · 6 WORLD PLACES
+            {% elif selected_tour_type == 'group' %}GROUP TOURS · SCHEDULED FIXED DEPARTURES
+            {% elif selected_tour_type == 'treks' %}TREKS &amp; MOUNTAIN TRAILS · GUIDED EXPEDITIONS
             {% else %}A FEW PLACES WE LOVE · 5-MONTH UPCOMING CALENDAR{% endif %}
           </span>
           <h2>
             {% if selected_region == 'domestic' %}Domestic Escapes.<br><em>Explore India’s Iconic States.</em>
             {% elif selected_region == 'international' %}World Escapes.<br><em>Explore International Wonders.</em>
+            {% elif selected_tour_type == 'group' %}Group Tours.<br><em>Travel Together With Scheduled Departures.</em>
+            {% elif selected_tour_type == 'treks' %}Mountain Treks.<br><em>Curated Trails &amp; Alpine Adventures.</em>
             {% else %}Pick a place.<br><em>We’ll mind the details.</em>{% endif %}
           </h2>
         </div>
-        {% if selected_destination or selected_category or selected_origin or selected_region or query_text %}
+        {% if selected_destination or selected_category or selected_origin or selected_region or selected_tour_type or query_text %}
           <div style="text-align: right;">
             <p><span class="filter-caption">Showing {{ packages|length }} matching {{ 'trip' if packages|length == 1 else 'trips' }}.</span></p>
             <a href="{{ url_for('public_home') }}#trips" class="reset-all-display-link" onclick="resetAllAndRefresh(event)">
@@ -494,8 +537,8 @@
           <div class="no-public-trips">
             <span>✳</span>
             <h3>{{ 'No trips match those filters yet.' if selected_destination or selected_category or selected_origin or selected_region or query_text else 'New trips are on their way.' }}</h3>
-            <p>{{ 'Try another destination, origin or category, or reset the filters to see all domestic and international packages.' if selected_destination or selected_category or selected_origin or selected_region or query_text else 'Check back soon or get in touch and we’ll help plan something lovely.' }}</p>
-            {% if selected_destination or selected_category or selected_origin or selected_region or query_text %}
+            <p>{{ 'Try another destination, origin or category, or reset the filters to see all domestic and international packages.' if selected_destination or selected_category or selected_origin or selected_region or selected_tour_type or query_text else 'Check back soon or get in touch and we’ll help plan something lovely.' }}</p>
+            {% if selected_destination or selected_category or selected_origin or selected_region or selected_tour_type or query_text %}
               <div style="margin-top: 14px;">
                 <a class="button button-orange reset-action-big-btn" href="{{ url_for('public_home') }}#trips" onclick="resetAllAndRefresh(event)">
                   Reset All Filters &amp; View All 16 Displays

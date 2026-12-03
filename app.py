@@ -3106,6 +3106,7 @@ def public_home() -> Any:
     origin = request.args.get("origin", "").strip()
     query_text = request.args.get("q", "").strip()
     region = request.args.get("region", "").strip().lower()
+    tour_type = request.args.get("tour_type", "").strip().lower()
 
     destinations = g.db.execute(
         "SELECT DISTINCT destination FROM packages WHERE status='active' ORDER BY destination"
@@ -3122,6 +3123,18 @@ def public_home() -> Any:
         package_query += " AND category != 'International'"
     elif region == "international":
         package_query += " AND category = 'International'"
+    if tour_type == "treks":
+        package_query += (
+            " AND (LOWER(category) LIKE '%adventure%' OR LOWER(category) LIKE '%mountain%' "
+            "OR LOWER(title) LIKE '%trek%' OR LOWER(title) LIKE '%himalaya%' "
+            "OR LOWER(COALESCE(description,'')) LIKE '%trek%' OR LOWER(COALESCE(activities,'')) LIKE '%trek%')"
+        )
+    elif tour_type == "group":
+        package_query += (
+            " AND (id IN (SELECT DISTINCT package_id FROM package_departures WHERE status='open') "
+            "OR LOWER(category) LIKE '%heritage%' OR LOWER(category) LIKE '%pilgrimage%' "
+            "OR LOWER(category) LIKE '%international%')"
+        )
     if destination:
         package_query += " AND (destination LIKE ? OR title LIKE ?)"
         package_args.extend([f"%{destination}%", f"%{destination}%"])
@@ -3178,7 +3191,7 @@ def public_home() -> Any:
         "public_home.html", packages=packages, reviews=reviews, review_count=review_count,
         destinations=destinations, origins=origins, categories=categories,
         selected_destination=destination, selected_origin=origin, selected_category=category,
-        selected_region=region, query_text=query_text,
+        selected_region=region, selected_tour_type=tour_type, query_text=query_text,
         marquee_packages=marquee_packages, tourist_landmarks=tourist_landmarks,
         active_banners=active_banners, active_announcements=active_announcements,
         active_coupons=active_coupons,
@@ -3335,6 +3348,53 @@ def _authorize_booking_doc_access(booking: sqlite3.Row) -> bool:
     return False
 
 
+_DEFAULT_BOOKING_EXCLUSIONS = [
+    "Personal expenses such as beverages, mineral water, telephone calls, laundry, porterage, and tips.",
+    "Shopping, optional activities, and other personal purchases.",
+    "Any additional meals or services not specifically mentioned in the itinerary.",
+    "Any sightseeing, activities, or transportation not mentioned under package inclusions.",
+    "Travel insurance, visa fees (if applicable), and any service not specified in inclusions.",
+]
+
+
+def _prepare_booking_doc_context(booking_row: sqlite3.Row) -> dict[str, Any]:
+    booking_dict = dict(booking_row)
+    inc_text, exc_text = _split_inclusions_exclusions(booking_dict.get("inclusions"))
+    booking_dict["inclusions"] = inc_text
+    booking_dict["exclusions"] = exc_text
+
+    inclusions_list = [ln.strip() for ln in inc_text.splitlines() if ln.strip()]
+    if not inclusions_list:
+        inclusions_list = [
+            "Private AC Vehicle & Airport/Station Transfers (as per selected option)",
+            "Certified Regional Heritage Guide",
+            "Daily Breakfast & Selected Dinners",
+            "All Sightseeing Entry Tickets & Fast-Track Passes",
+        ]
+
+    exclusions_list = [ln.strip() for ln in exc_text.splitlines() if ln.strip()]
+    if not exclusions_list:
+        exclusions_list = list(_DEFAULT_BOOKING_EXCLUSIONS)
+
+    itinerary_days: list[dict[str, str]] = []
+    for idx, raw_line in enumerate((booking_dict.get("itinerary") or "").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if "—" in line:
+            day_lbl, day_detail = line.split("—", 1)
+        elif ":" in line and line.lower().startswith("day"):
+            day_lbl, day_detail = line.split(":", 1)
+        else:
+            day_lbl, day_detail = f"Day {idx}", line
+        itinerary_days.append({"day": day_lbl.strip(), "detail": day_detail.strip()})
+
+    booking_dict["inclusions_list"] = inclusions_list
+    booking_dict["exclusions_list"] = exclusions_list
+    booking_dict["itinerary_days"] = itinerary_days
+    return booking_dict
+
+
 @app.get("/bookings/<string:reference>/voucher")
 def booking_voucher(reference: str) -> Any:
     booking = g.db.execute(
@@ -3355,7 +3415,14 @@ def booking_voucher(reference: str) -> Any:
         abort(404)
     if not _authorize_booking_doc_access(booking):
         abort(403)
-    return render_template("booking_voucher.html", booking=booking)
+    booking_ctx = _prepare_booking_doc_context(booking)
+    return render_template(
+        "booking_voucher.html",
+        booking=booking_ctx,
+        inclusions_list=booking_ctx["inclusions_list"],
+        exclusions_list=booking_ctx["exclusions_list"],
+        itinerary_days=booking_ctx["itinerary_days"],
+    )
 
 
 @app.get("/bookings/<string:reference>/invoice")
@@ -4631,7 +4698,7 @@ def dashboard() -> Any:
 
     crm_tab = request.args.get("crm_tab", "enquiry").strip().lower()
     if crm_tab not in (
-        "enquiry", "supplier_quotation", "package_quotation", "group_quotation",
+        "enquiry", "walk_in_queries", "supplier_quotation", "package_quotation", "group_quotation",
         "hotel_quotation", "flight_quotation", "car_rental_quotation",
         "id_proof", "inventory", "online_leads",
     ):
@@ -4646,7 +4713,8 @@ def dashboard() -> Any:
     crm_staff: list[sqlite3.Row] = []
     crm_summary: dict[str, Any] = {
         "total": 0, "open": 0, "quoted": 0, "won": 0, "conversion_pct": 0.0,
-        "pipeline_paise": 0, "id_proofs_pending": 0, "inventory_blocks": 0, "online_leads": 0,
+        "pipeline_paise": 0, "id_proofs_pending": 0, "inventory_blocks": 0,
+        "online_leads": 0, "walk_in_queries": 0,
     }
     if role == "admin" and view == "crm":
         crm_stage = request.args.get("crm_stage", "").strip().lower()
@@ -4658,6 +4726,8 @@ def dashboard() -> Any:
             cp.append(crm_stage)
         if crm_tab == "online_leads":
             cw.append("l.source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry')")
+        elif crm_tab == "walk_in_queries":
+            cw.append("l.source IN ('Walk-In Office', 'Office Counter', 'Phone Call', 'Customer Query')")
         if crm_q:
             cw.append("(l.name LIKE ? OR COALESCE(l.email,'') LIKE ? OR COALESCE(l.phone,'') LIKE ? OR l.source LIKE ?)")
             lp = f"%{crm_q}%"
@@ -4721,7 +4791,8 @@ def dashboard() -> Any:
                       COALESCE(SUM(CASE WHEN stage='quoted' THEN 1 ELSE 0 END), 0) AS quoted_cnt,
                       COALESCE(SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END), 0) AS won_cnt,
                       COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN budget_paise ELSE 0 END), 0) AS pipeline_paise,
-                      COALESCE(SUM(CASE WHEN source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry') THEN 1 ELSE 0 END), 0) AS online_cnt
+                      COALESCE(SUM(CASE WHEN source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry') THEN 1 ELSE 0 END), 0) AS online_cnt,
+                      COALESCE(SUM(CASE WHEN source IN ('Walk-In Office', 'Office Counter', 'Phone Call', 'Customer Query') THEN 1 ELSE 0 END), 0) AS walkin_cnt
                FROM crm_leads"""
         ).fetchone()
         tot_l = int(c_agg["total"])
@@ -4736,6 +4807,7 @@ def dashboard() -> Any:
             "id_proofs_pending": sum(1 for r in crm_id_proofs_list if r["verification_status"] == "pending"),
             "inventory_blocks": len(crm_inventory_list),
             "online_leads": int(c_agg["online_cnt"]),
+            "walk_in_queries": int(c_agg["walkin_cnt"]),
         }
 
     suppliers_list: list[sqlite3.Row] = []
@@ -7312,6 +7384,9 @@ def create_crm_lead() -> Any:
     assigned_to = request.form.get("assigned_to", type=int) or g.user["id"]
     budget_raw = request.form.get("budget", "").strip()
     notes = request.form.get("notes", "").strip()[:500]
+    return_tab = request.form.get("crm_tab", "enquiry").strip().lower() or "enquiry"
+    if return_tab not in ("enquiry", "walk_in_queries", "online_leads"):
+        return_tab = "enquiry"
     try:
         if len(name) < 2:
             raise ValueError("Lead name must be at least 2 characters.")
@@ -7327,14 +7402,14 @@ def create_crm_lead() -> Any:
                 f"New CRM Lead: {name}",
                 f"Source: {source}. Assigned for follow-up.",
                 user_id=assigned_to,
-                link_url="/dashboard?view=crm",
+                link_url=f"/dashboard?view=crm&crm_tab={return_tab}",
                 kind="info",
             )
             audit(f"CRM lead created: {name}", "crm_lead", cur.lastrowid, None, {"source": source, "assigned_to": assigned_to})
-        flash(f"Added CRM lead '{name}' cleanly.", "success")
+        flash(f"Added CRM query/lead '{name}' ({source}) cleanly.", "success")
     except ValueError as err:
         flash(str(err), "error")
-    return redirect(url_for("dashboard", view="crm"))
+    return redirect(url_for("dashboard", view="crm", crm_tab=return_tab))
 
 
 @app.post("/admin/crm/leads/<int:lead_id>/update")
@@ -7343,6 +7418,7 @@ def update_crm_lead(lead_id: int) -> Any:
     stage = request.form.get("stage", "contacted").strip().lower()
     assigned_to = request.form.get("assigned_to", type=int)
     notes = request.form.get("notes", "").strip()[:500]
+    return_tab = request.form.get("crm_tab", "enquiry").strip().lower() or "enquiry"
     if stage not in ("new", "contacted", "qualified", "quoted", "won", "lost"):
         abort(400)
     with immediate_tx(g.db):
@@ -7365,7 +7441,7 @@ def update_crm_lead(lead_id: int) -> Any:
             {"stage": stage, "assigned_to": assigned_to or lead["assigned_to"]},
         )
     flash(f"Updated lead '{lead['name']}' stage to {stage.title()}.", "success")
-    return redirect(url_for("dashboard", view="crm"))
+    return redirect(url_for("dashboard", view="crm", crm_tab=return_tab))
 
 
 @app.post("/admin/crm/leads/<int:lead_id>/followup")
@@ -7374,6 +7450,7 @@ def add_crm_followup(lead_id: int) -> Any:
     followup_type = request.form.get("followup_type", "call").strip()[:30] or "call"
     summary = request.form.get("summary", "").strip()[:400]
     next_date = request.form.get("next_followup_date", "").strip()[:20] or None
+    return_tab = request.form.get("crm_tab", "enquiry").strip().lower() or "enquiry"
     try:
         if len(summary) < 4:
             raise ValueError("Provide a follow-up summary of at least 4 characters.")
@@ -7394,7 +7471,7 @@ def add_crm_followup(lead_id: int) -> Any:
         flash(f"Follow-up logged for {lead['name']}.", "success")
     except ValueError as err:
         flash(str(err), "error")
-    return redirect(url_for("dashboard", view="crm"))
+    return redirect(url_for("dashboard", view="crm", crm_tab=return_tab))
 
 
 @app.post("/admin/crm/leads/<int:lead_id>/quotation")

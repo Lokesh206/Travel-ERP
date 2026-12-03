@@ -1228,6 +1228,63 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
         ("PADDING", (0, 0), (-1, -1), 6),
     ]))
 
+    raw_inc = str(booking.get("inclusions") or "").strip()
+    if "\n---EXCLUSIONS---\n" in raw_inc:
+        inc_part, exc_part = raw_inc.split("\n---EXCLUSIONS---\n", 1)
+    else:
+        inc_part, exc_part = raw_inc, str(booking.get("exclusions") or "").strip()
+
+    inclusions_lines = [ln.strip() for ln in inc_part.splitlines() if ln.strip()]
+    if not inclusions_lines:
+        inclusions_lines = [
+            "Private AC Vehicle & Airport/Station Transfers (as per selected option)",
+            "Certified Regional Heritage Guide & Tour Desk Support",
+            "Daily Breakfast & Selected Meals as per Package Plan",
+            "All Sightseeing Entry Tickets & Monument Permits",
+        ]
+
+    exclusions_lines = [ln.strip() for ln in exc_part.splitlines() if ln.strip()]
+    if not exclusions_lines:
+        exclusions_lines = [
+            "Personal expenses such as beverages, mineral water, telephone calls, laundry, porterage, and tips.",
+            "Shopping, optional activities, and other personal purchases.",
+            "Any additional meals or services not specifically mentioned in the itinerary.",
+            "Any sightseeing, activities, or transportation not mentioned under package inclusions.",
+            "Travel insurance, visa fees (if applicable), and any service not specified in inclusions.",
+        ]
+
+    itinerary_lines = [ln.strip() for ln in str(booking.get("itinerary") or "").splitlines() if ln.strip()]
+
+    rooming_notice = (
+        "<b>Important Rooming &amp; Booking Notice:</b> Final rooming list, hotel confirmation, and booking details "
+        "will be shared 4 days prior to departure."
+    )
+    rooming_tbl = Table([[Paragraph(rooming_notice, ParagraphStyle("InvNotice", parent=cell_st, textColor=colors.HexColor("#1E3A8A")))]], colWidths=[182 * mm])
+    rooming_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EFF6FF")),
+        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#93C5FD")),
+        ("PADDING", (0, 0), (-1, -1), 7),
+    ]))
+
+    inc_exc_rows = [[
+        Paragraph("Included In Your Package", tbl_hdr),
+        Paragraph("Excluded From Your Package (Exclusions)", tbl_hdr),
+    ]]
+    max_ie = max(len(inclusions_lines), len(exclusions_lines))
+    for i in range(max_ie):
+        inc_txt = f"<font color='#15803D'><b>&#10003;</b></font> {_esc_pdf(inclusions_lines[i])}" if i < len(inclusions_lines) else ""
+        exc_txt = f"<font color='#B91C1C'><b>&#10005;</b></font> {_esc_pdf(exclusions_lines[i])}" if i < len(exclusions_lines) else ""
+        inc_exc_rows.append([Paragraph(inc_txt, cell_st), Paragraph(exc_txt, cell_st)])
+
+    inc_exc_tbl = Table(inc_exc_rows, colWidths=[91 * mm, 91 * mm], repeatRows=1)
+    inc_exc_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#166534")),
+        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#991B1B")),
+        ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#CBD5E1")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("PADDING", (0, 0), (-1, -1), 5.5),
+    ]))
+
     policy_note = (
         "<b>Cancellation &amp; Refund Policy:</b> Self-service cancellation is available in the Traveler Portal. "
         "&ge;15 days before departure: 100% refund; 7&ndash;14 days: 75% refund; 2&ndash;6 days: 50% refund; "
@@ -1240,13 +1297,48 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
         banner,
         Spacer(1, 8),
         meta_tbl,
+        Spacer(1, 8),
+        rooming_tbl,
         Spacer(1, 10),
         Paragraph("ITEMIZED FARE &amp; TAX INVOICE BREAKDOWN", sec_hdr),
         items_tbl,
-        Spacer(1, 12),
-        Paragraph(policy_note, muted_st),
-        Spacer(1, 10),
-        Paragraph("TravelEasy Travel ERP &middot; Official Computer-Generated Tax Invoice &middot; Helpline: +91 1800 200 4888 &middot; Email: traveldesk@traveleasy.local", muted_st),
     ]
+
+    if itinerary_lines:
+        itin_rows = [[Paragraph("Day", tbl_hdr), Paragraph("Day-Wise Planned Itinerary", tbl_hdr)]]
+        for idx, line in enumerate(itinerary_lines, start=1):
+            if "—" in line:
+                day_lbl, day_desc = line.split("—", 1)
+            elif ":" in line and line.lower().startswith("day"):
+                day_lbl, day_desc = line.split(":", 1)
+            else:
+                day_lbl, day_desc = f"Day {idx}", line
+            itin_rows.append([
+                Paragraph(f"<b>{_esc_pdf(day_lbl.strip())}</b>", cell_bold),
+                Paragraph(_esc_pdf(day_desc.strip()), cell_st),
+            ])
+        itin_tbl = Table(itin_rows, colWidths=[26 * mm, 156 * mm], repeatRows=1)
+        itin_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#193826")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+            ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#CBD5E1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("PADDING", (0, 0), (-1, -1), 5.5),
+        ]))
+        elements.extend([
+            Spacer(1, 10),
+            Paragraph("DAY-WISE TOUR ITINERARY", sec_hdr),
+            itin_tbl,
+        ])
+
+    elements.extend([
+        Spacer(1, 10),
+        Paragraph("PACKAGE INCLUSIONS &amp; EXCLUSIONS", sec_hdr),
+        inc_exc_tbl,
+        Spacer(1, 10),
+        Paragraph(policy_note, muted_st),
+        Spacer(1, 8),
+        Paragraph("TravelEasy Travel ERP &middot; Official Computer-Generated Tax Invoice &middot; Helpline: +91 1800 200 4888 &middot; Email: traveldesk@traveleasy.local", muted_st),
+    ])
     doc.build(elements)
     return buf.getvalue()
