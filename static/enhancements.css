@@ -2586,8 +2586,8 @@
 /* 2. Hero Section */
 .traveleasy-hero {
   position: relative !important;
-  min-height: 560px !important;
-  padding: 120px max(calc((100vw - 1220px) / 2), 32px) 38px !important;
+  min-height: 490px !important;
+  padding: 135px max(calc((100vw - 1220px) / 2), 32px) 62px !important;
   background: linear-gradient(135deg, #1c3527 0%, #294836 50%, #173022 100%) !important;
 }
 
@@ -3265,7 +3265,7 @@
 
 .traveleasy-hero {
   position: relative !important;
-  min-height: 560px !important;
+  min-height: 490px !important;
   overflow: hidden !important;
   display: flex !important;
   align-items: flex-end !important;
@@ -3330,8 +3330,8 @@
   position: relative;
   z-index: 5;
   width: 100%;
-  max-width: 1180px !important;
-  padding-top: 32px !important;
+  max-width: 1120px !important;
+  padding-top: 24px !important;
 }
 
 .hero-slide-indicator-badge {
@@ -4621,16 +4621,18 @@ body.admin-mode .finance-summary-grid {
   }
 }
 
-/* GoPravasa-Style Navigation Category Strip (Directly under Hero Actions) */
-.te-nav-categories-hero-wrap {
-  margin-top: 32px;
-  width: 100%;
+/* GoPravasa-Style Navigation Category Strip (Clean strip below Hero) */
+.te-nav-categories-section {
+  max-width: 1220px;
+  margin: 24px auto 0;
+  padding: 0 24px;
 }
 
 .te-nav-categories-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
+  align-items: stretch;
 }
 
 .te-nav-cat-card {
@@ -4638,14 +4640,13 @@ body.admin-mode .finance-summary-grid {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 108px;
-  border-radius: 15px;
+  height: 114px;
+  border-radius: 16px;
   overflow: hidden;
   text-decoration: none;
   background: #1a2e21;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
-  transition: transform 0.26s ease, box-shadow 0.26s ease, border-color 0.26s ease;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  transition: box-shadow 0.25s ease;
 }
 
 .te-nav-cat-card img {
@@ -4660,8 +4661,8 @@ body.admin-mode .finance-summary-grid {
 .te-nav-cat-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(10, 18, 28, 0.22) 0%, rgba(10, 18, 28, 0.56) 50%, rgba(10, 18, 28, 0.38) 100%);
-  transition: background 0.26s ease;
+  background: linear-gradient(180deg, rgba(10, 18, 28, 0.24) 0%, rgba(10, 18, 28, 0.54) 50%, rgba(10, 18, 28, 0.36) 100%);
+  transition: background 0.25s ease;
 }
 
 .te-nav-cat-label {
@@ -4669,31 +4670,28 @@ body.admin-mode .finance-summary-grid {
   z-index: 2;
   color: #ffffff;
   font-family: 'DM Sans', 'Manrope', sans-serif;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 800;
   letter-spacing: -0.01em;
   text-align: center;
-  padding: 0 10px;
+  padding: 0 12px;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
 }
 
 .te-nav-cat-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(255, 255, 255, 0.65);
-  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.2);
 }
 
 .te-nav-cat-card:hover img {
-  transform: scale(1.07);
+  transform: scale(1.06);
 }
 
 .te-nav-cat-card:hover .te-nav-cat-scrim {
-  background: linear-gradient(180deg, rgba(10, 18, 28, 0.14) 0%, rgba(10, 18, 28, 0.42) 50%, rgba(10, 18, 28, 0.28) 100%);
+  background: linear-gradient(180deg, rgba(10, 18, 28, 0.14) 0%, rgba(10, 18, 28, 0.42) 50%, rgba(10, 18, 28, 0.26) 100%);
 }
 
 .te-nav-cat-card.is-active-cat {
-  border-color: #f97316;
-  outline: 2.5px solid #f97316;
+  outline: 3px solid #ea580c;
   outline-offset: 2px;
 }
 
@@ -4705,17 +4703,18 @@ body.admin-mode .finance-summary-grid {
 }
 
 @media (max-width: 560px) {
-  .te-nav-categories-hero-wrap {
-    margin-top: 20px;
+  .te-nav-categories-section {
+    margin-top: 18px;
+    padding: 0 16px;
   }
   .te-nav-categories-grid {
     gap: 10px;
   }
   .te-nav-cat-card {
-    height: 86px;
-    border-radius: 12px;
+    height: 92px;
+    border-radius: 13px;
   }
   .te-nav-cat-label {
-    font-size: 14.5px;
+    font-size: 15px;
   }
 }
