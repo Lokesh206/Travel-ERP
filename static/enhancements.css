@@ -2586,8 +2586,8 @@
 /* 2. Hero Section */
 .traveleasy-hero {
   position: relative !important;
-  min-height: 490px !important;
-  padding: 135px max(calc((100vw - 1220px) / 2), 32px) 62px !important;
+  min-height: 500px !important;
+  padding: 155px max(calc((100vw - 1220px) / 2), 32px) 28px !important;
   background: linear-gradient(135deg, #1c3527 0%, #294836 50%, #173022 100%) !important;
 }
 
@@ -3265,7 +3265,7 @@
 
 .traveleasy-hero {
   position: relative !important;
-  min-height: 490px !important;
+  min-height: 500px !important;
   overflow: hidden !important;
   display: flex !important;
   align-items: flex-end !important;
