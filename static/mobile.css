@@ -1796,6 +1796,31 @@
     flex: 0 0 265px !important;
     width: 265px !important;
   }
+
+  .traveller-story-card[style*="span 3"] {
+    grid-column: auto !important;
+  }
+
+  .payment-tabs-row,
+  .upi-apps-row {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  .trip-booking-grid-2 {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+
+  .te-modal-dialog,
+  #custom-tour-modal .te-modal-card,
+  #partner-terms-modal .terms-modal-card {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: 90vh !important;
+    overflow-y: auto !important;
+    padding: 18px 14px !important;
+  }
 }
 
 @media (max-width: 520px) {

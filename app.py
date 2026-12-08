@@ -728,7 +728,7 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
             <p style="text-align: center; font-size: 11px; color: #88998d;">Attached: <strong>{escape(invoice_filename)}</strong> · Present your voucher or PDF invoice at check-in.</p>
           </div>
           <div style="background: #f8faf8; border-top: 1px solid #e1e9e2; padding: 16px 30px; font-size: 11px; color: #6a7c6f; text-align: center;">
-            TravelEasy Travel ERP · 24/7 Helpline: +91 1800 200 4888 · Email: traveldesk@traveleasy.local
+            TravelEasy Travel ERP · 24/7 Helpline: +91 91083 67516 · Email: lokeshmmanith@gmail.com
           </div>
         </div>
         """
@@ -797,7 +797,9 @@ def _check_rate_limit(bucket: str, limit: int = 15, window_sec: int = 60) -> boo
 
 
 def _seed_crm_demo_if_empty(db: sqlite3.Connection) -> None:
-    """Populate realistic CRM demo records ONLY when CRM/Supplier tables are empty (never overwrites user data)."""
+    """Populate CRM demo records ONLY when DEMO_MODE is explicitly enabled and CRM/Supplier tables are empty."""
+    if not DEMO_MODE:
+        return
     try:
         if db.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0] == 0:
             sup_rows = [
@@ -1860,7 +1862,8 @@ def initialize_db() -> None:
 
     with connect_db() as db:
         sync_package_departures(db)
-        _seed_crm_demo_if_empty(db)
+        if DEMO_MODE:
+            _seed_crm_demo_if_empty(db)
         db.commit()
 
     ensure_daily_backup()
@@ -3350,6 +3353,11 @@ def trip_details(package_id: int) -> Any:
             "gallery-heritage.jpg" if "jaisalmer" in destination else
             "gallery-monument.jpg"
         )
+    if g.db.execute(
+        "SELECT 1 FROM bookings WHERE status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at < datetime('now') LIMIT 1"
+    ).fetchone():
+        with immediate_tx(g.db):
+            release_expired_seat_holds(g.db)
     bookable_departures = _get_bookable_departures(g.db, package_id=package_id, include_unavailable=False)
     req_dep_id = request.args.get("departure_id", type=int)
     req_date = request.args.get("travel_date", "").strip()
@@ -3374,6 +3382,16 @@ def trip_details(package_id: int) -> Any:
            ORDER BY id DESC LIMIT 5""",
         (today_iso, today_iso),
     ).fetchall()
+    review_stats = g.db.execute(
+        """SELECT COALESCE(AVG(r.rating), 0) AS avg_rating, COUNT(r.id) AS review_count
+           FROM reviews r JOIN bookings b ON b.id = r.booking_id
+           WHERE b.package_id = ?""",
+        (package_id,),
+    ).fetchone()
+    pkg_traveller_count = g.db.execute(
+        "SELECT COUNT(*) FROM bookings WHERE package_id=? AND status IN ('confirmed','completed')",
+        (package_id,),
+    ).fetchone()[0]
     return render_template(
         "trip_details.html",
         package=trip,
@@ -3384,6 +3402,9 @@ def trip_details(package_id: int) -> Any:
         initial_return_date=initial_return_date,
         selected_travel_date=initial_travel_date,
         active_coupons=active_coupons,
+        pkg_rating=float(review_stats["avg_rating"] or 0),
+        pkg_review_count=int(review_stats["review_count"] or 0),
+        pkg_traveller_count=int(pkg_traveller_count or 0),
     )
 
 
@@ -5140,15 +5161,28 @@ def dashboard() -> Any:
 @app.route("/admin/sync-live-data", methods=["GET", "POST"])
 @roles_required("admin")
 def sync_live_data() -> Any:
-    """Touch and synchronize database operational ledgers in real-time."""
+    """Reconcile expired seat holds and return live database operational counts in real time."""
+    released_expired = 0
+    if g.db.execute(
+        "SELECT 1 FROM bookings WHERE status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at < datetime('now') LIMIT 1"
+    ).fetchone():
+        with immediate_tx(g.db):
+            released_expired = release_expired_seat_holds(g.db)
+    active_bookings = g.db.execute("SELECT COUNT(*) FROM bookings WHERE status IN ('confirmed','completed')").fetchone()[0]
+    pending_holds = g.db.execute("SELECT COUNT(*) FROM bookings WHERE status='pending'").fetchone()[0]
+    open_inquiries = g.db.execute("SELECT COUNT(*) FROM contact_inquiries WHERE status='open'").fetchone()[0]
     now_str = datetime.now().strftime("%I:%M:%S %p")
     if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return jsonify({
             "status": "success",
             "message": "Database synchronized with live operational ledger.",
-            "synced_at": now_str
+            "synced_at": now_str,
+            "released_expired": int(released_expired),
+            "active_bookings": int(active_bookings),
+            "pending_holds": int(pending_holds),
+            "open_inquiries": int(open_inquiries),
         })
-    flash(f"Database synchronized successfully at {now_str}. All operational metrics updated.", "success")
+    flash(f"Database synchronized at {now_str}. Active: {active_bookings}, Pending holds: {pending_holds}, Expired released: {released_expired}.", "success")
     return redirect(url_for("dashboard", view="overview"))
 
 
@@ -5415,14 +5449,15 @@ def create_booking() -> Any:
                 payment_status = "paid"
                 hold_expires_sql = None
             elif payment_method_input == "card":
-                last4 = card_number[-4:] if len(card_number) >= 4 else "8921"
+                digits_only = "".join(c for c in card_number if c.isdigit())
+                last4 = digits_only[-4:] if len(digits_only) >= 4 else "CARD"
                 method_name = f"Card (ending in {last4})"
                 payment_ref = f"PAY-CRD-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
                 payment_status = "paid"
                 hold_expires_sql = None
             elif payment_method_input == "netbanking":
-                method_name = f"Net Banking ({bank_name or 'HDFC Bank'})"
+                method_name = f"Net Banking ({bank_name or 'Selected Bank'})"
                 payment_ref = f"PAY-NB-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
                 payment_status = "paid"

@@ -1360,7 +1360,7 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
         Spacer(1, 10),
         Paragraph(policy_note, muted_st),
         Spacer(1, 8),
-        Paragraph("TravelEasy Travel ERP &middot; Official Computer-Generated Tax Invoice &middot; Helpline: +91 1800 200 4888 &middot; Email: traveldesk@traveleasy.local", muted_st),
+        Paragraph("TravelEasy Travel ERP &middot; Official Computer-Generated Tax Invoice &middot; Helpline: +91 91083 67516 &middot; Email: lokeshmmanith@gmail.com", muted_st),
     ])
     doc.build(elements)
     return buf.getvalue()

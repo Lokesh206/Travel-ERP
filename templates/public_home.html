@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=25">
-  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=16">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=17">
 </head>
 <body class="website-page">
   <!-- TravelEasy Header (Image 4 Style) -->
@@ -731,52 +731,39 @@
       </div>
 
       <div class="traveller-stories-grid">
-        <!-- Review 1: Priya Sharma -->
-        <article class="traveller-story-card">
-          <div>
-            <div class="story-avatar-row">
-              <div class="story-avatar avatar-priya">P</div>
-              <div class="story-stars" aria-label="5 out of 5 stars">★★★★★</div>
+        {% if reviews %}
+          {% for rev in reviews[:3] %}
+            <article class="traveller-story-card">
+              <div>
+                <div class="story-avatar-row">
+                  <div class="story-avatar avatar-priya">{{ (rev.name or 'T')[0]|upper }}</div>
+                  <div class="story-stars" aria-label="{{ rev.rating }} out of 5 stars">{% for _ in range(rev.rating|int) %}★{% endfor %}</div>
+                </div>
+                <p class="story-quote">“{{ rev.body }}”</p>
+              </div>
+              <div class="story-author-meta">
+                <strong class="story-author-name">{{ rev.name }}</strong>
+                <span class="story-author-tag">{{ rev.package_title }} · {{ rev.destination }}</span>
+              </div>
+            </article>
+          {% endfor %}
+        {% else %}
+          <article class="traveller-story-card" style="grid-column: span 3;">
+            <div>
+              <div class="story-avatar-row">
+                <div class="story-avatar avatar-priya">T</div>
+                <div class="story-stars" aria-label="Verified TravelEasy Reviews">★★★★★</div>
+              </div>
+              <p class="story-quote">“Verified TravelEasy traveller reviews appear here automatically as guests complete their journeys and submit feedback from their booking dashboard.”</p>
             </div>
-            <p class="story-quote">“An incredible experience! Everything was so well organized. Kashmir was a dream!”</p>
-          </div>
-          <div class="story-author-meta">
-            <strong class="story-author-name">Priya Sharma</strong>
-            <span class="story-author-tag">Traveled to Kashmir</span>
-          </div>
-        </article>
-
-        <!-- Review 2: Rahul Menon -->
-        <article class="traveller-story-card">
-          <div>
-            <div class="story-avatar-row">
-              <div class="story-avatar avatar-rahul">R</div>
-              <div class="story-stars" aria-label="5 out of 5 stars">★★★★★</div>
+            <div class="story-author-meta">
+              <strong class="story-author-name">Verified Guests Only</strong>
+              <span class="story-author-tag">Real-time feedback synced from completed TravelEasy bookings</span>
             </div>
-            <p class="story-quote">“The Coorg trip was peaceful and beautiful. Loved the stays and local experiences.”</p>
-          </div>
-          <div class="story-author-meta">
-            <strong class="story-author-name">Rahul Menon</strong>
-            <span class="story-author-tag">Traveled to Coorg</span>
-          </div>
-        </article>
+          </article>
+        {% endif %}
 
-        <!-- Review 3: Anita Desai -->
-        <article class="traveller-story-card">
-          <div>
-            <div class="story-avatar-row">
-              <div class="story-avatar avatar-anita">A</div>
-              <div class="story-stars" aria-label="5 out of 5 stars">★★★★★</div>
-            </div>
-            <p class="story-quote">“NammaYatra made our family trip to Rajasthan so special. Great support throughout!”</p>
-          </div>
-          <div class="story-author-meta">
-            <strong class="story-author-name">Anita Desai</strong>
-            <span class="story-author-tag">Traveled to Rajasthan</span>
-          </div>
-        </article>
-
-        <!-- Card 4: Need Help Planning? Talk to our travel experts (Image 2 Dark Callout) -->
+        <!-- Need Help Planning? Talk to our travel experts -->
         <aside class="help-planning-card">
           <div>
             <h3>Need Help Planning?</h3>

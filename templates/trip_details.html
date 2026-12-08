@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=15">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=17">
   <style>
     :root {
       --te-blue-primary: #095ec2;
@@ -1112,8 +1112,14 @@
                 </span>
                 <span class="badge-pill badge-pill-cat">{{ package.category }}</span>
               </div>
-              <div style="display: flex; gap: 8px;">
-                <span class="badge-pill badge-pill-rating">★ 4.95 Rating</span>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <span class="badge-pill badge-pill-rating">
+                  {% if pkg_review_count|default(0) > 0 %}
+                    ★ {{ '%.1f'|format(pkg_rating) }} ({{ pkg_review_count }} Review{{ '' if pkg_review_count == 1 else 's' }})
+                  {% else %}
+                    ✓ Verified Package
+                  {% endif %}
+                </span>
                 <span class="badge-pill badge-pill-urgency">{{ package.available }} Seats Left</span>
               </div>
             </div>
@@ -1149,7 +1155,7 @@
                   <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
                   <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                 </svg>
-                <span>150+ Happy Travellers</span>
+                <span>{% if pkg_traveller_count|default(0) > 0 %}{{ pkg_traveller_count }} Verified Booking{{ '' if pkg_traveller_count == 1 else 's' }}{% else %}Instant Confirmed Departures{% endif %}</span>
               </span>
             </div>
             <p class="te-trip-lead-desc">{{ package.description }}</p>
@@ -1455,7 +1461,7 @@
 
             <label style="margin-bottom: 12px; font-size: 11.5px; font-weight: 700; color: #334155; display: block;">
               Mobile Number (WhatsApp Updates)
-              <input name="guest_phone" type="tel" placeholder="+91 98765 43210" value="+91 98450 12345" style="height: 40px; font-size: 12.5px; border-radius: 8px; border: 1.5px solid #cbd5e1; padding: 6px 10px; width: 100%;">
+              <input name="guest_phone" type="tel" placeholder="+91 91083 67516" value="{% if g.user and g.user.phone %}{{ g.user.phone }}{% endif %}" style="height: 40px; font-size: 12.5px; border-radius: 8px; border: 1.5px solid #cbd5e1; padding: 6px 10px; width: 100%;">
             </label>
 
             <!-- Transportation Mode Selection Grid -->
@@ -1657,34 +1663,31 @@
                     </button>
                   </div>
 
-                  <button type="button" onclick="simulateQrScan()" style="margin-top: 10px; width: 100%; background: #e0f2fe; border: 1px solid #bae6fd; color: #0369a1; font-size: 11px; font-weight: 700; padding: 7px 12px; border-radius: 6px; cursor: pointer;">
-                    ⚡ Tap to Simulate Instant QR Scan &amp; Pay
+                  <button type="button" onclick="confirmUpiPaymentReady()" style="margin-top: 10px; width: 100%; background: #e0f2fe; border: 1px solid #bae6fd; color: #0369a1; font-size: 11px; font-weight: 700; padding: 7px 12px; border-radius: 6px; cursor: pointer;">
+                    ✓ Confirm QR / Desk UPI Transfer Ready
                   </button>
                 </div>
 
                 <!-- UPI ID / VPA Selector Chips -->
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                  <label style="font-size: 11px; font-weight: 700; color: #334155; margin: 0;">Select or Enter UPI ID</label>
+                  <label style="font-size: 11px; font-weight: 700; color: #334155; margin: 0;">Select or Enter Your UPI ID</label>
                   <button type="button" onclick="copyDeskUpi()" id="copy-vpa-btn" style="background: none; border: none; color: var(--te-blue-primary); font-size: 10px; font-weight: 700; cursor: pointer; padding: 0;">📋 Copy Desk VPA</button>
                 </div>
                 <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-                  <button type="button" class="upi-chip" onclick="setUpiId('lokesh@okhdfcbank')" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; cursor: pointer; color: #334155;">🟢 GPay (lokesh@okhdfcbank)</button>
-                  <button type="button" class="upi-chip" onclick="setUpiId('9845012345@ybl')" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; cursor: pointer; color: #334155;">🟣 PhonePe (@ybl)</button>
-                  <button type="button" class="upi-chip" onclick="setUpiId('9845012345@paytm')" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 8px; font-size: 10px; cursor: pointer; color: #334155;">🔵 Paytm (@paytm)</button>
-                  <button type="button" class="upi-chip" onclick="setUpiId('traveleasy.travel@icici')" style="background: #fef3c7; border: 1px solid #fde68a; border-radius: 4px; padding: 4px 8px; font-size: 10px; cursor: pointer; color: #92400e; font-weight: 700;">🏢 Desk (traveleasy.travel@icici)</button>
+                  <button type="button" class="upi-chip" onclick="setUpiId('traveleasy.travel@icici')" style="background: #fef3c7; border: 1px solid #fde68a; border-radius: 4px; padding: 4px 8px; font-size: 10px; cursor: pointer; color: #92400e; font-weight: 700;">🏢 Official Desk VPA (traveleasy.travel@icici)</button>
                 </div>
 
-                <input type="text" id="upi_id_input" name="upi_id" placeholder="e.g. name@okhdfcbank" value="{% if g.user %}{{ g.user.name.split()[0].lower() }}@okaxis{% else %}traveler@okhdfcbank{% endif %}" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px;">
+                <input type="text" id="upi_id_input" name="upi_id" placeholder="Enter your UPI ID (e.g. yourname@okaxis)" value="" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px;">
                 <small style="color: #059669; font-size: 10px; margin-top: 4px; display: block;">🔒 Instant confirmation &amp; digital travel voucher issued upon payment.</small>
               </div>
 
               <!-- Card Input Field -->
               <div class="payment-subfield" id="subfield-card" style="display: none;">
                 <label style="font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">Card Number</label>
-                <input type="text" name="card_number" placeholder="4532 •••• •••• 8921" value="4532 8921 7740 8921" maxlength="19" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; margin-bottom: 6px;">
+                <input type="text" name="card_number" placeholder="XXXX XXXX XXXX XXXX" value="" maxlength="19" autocomplete="cc-number" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; margin-bottom: 6px;">
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                  <input type="text" placeholder="Exp (MM/YY)" value="12/28" style="height: 34px; font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 4px 8px;">
-                  <input type="password" placeholder="CVV" value="892" maxlength="4" style="height: 34px; font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 4px 8px;">
+                  <input type="text" placeholder="Exp (MM/YY)" value="" maxlength="7" autocomplete="cc-exp" style="height: 34px; font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 4px 8px;">
+                  <input type="password" placeholder="CVV" value="" maxlength="4" autocomplete="cc-csc" style="height: 34px; font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 4px 8px;">
                 </div>
               </div>
 
@@ -1814,8 +1817,8 @@
       <div class="footer-col">
         <h4>Contact</h4>
         <ul>
-          <li><a href="tel:+919876543210">☎ +91 98765 43210</a></li>
-          <li><a href="mailto:info@traveleasy.in">✉ info@traveleasy.in</a></li>
+          <li><a href="tel:+919108367516">☎ +91 91083 67516</a></li>
+          <li><a href="mailto:lokeshmmanith@gmail.com">✉ lokeshmmanith@gmail.com</a></li>
           <li><span style="font-size: 13px; color: #94a3b8;">📍 Hassan, Karnataka</span></li>
         </ul>
       </div>
@@ -2054,16 +2057,10 @@
 
       const payBtn = document.getElementById('pay-confirm-btn');
       if (payBtn) {
-        let count = parseInt(travellersInput ? travellersInput.value : 1, 10);
-        if (isNaN(count) || count < 1) count = 1;
-        const basePerPax = (parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : 0, 10) || 0) / 100;
-        const grandTotal = Math.max(500, (basePerPax + currentTransportDelta) * count);
-        const formattedTotal = '₹' + Math.round(grandTotal).toLocaleString('en-IN');
-
         if (method === 'pay_later') {
           payBtn.textContent = 'Hold Reservation (Pay Later) ↗';
         } else {
-          payBtn.textContent = `Pay ${formattedTotal} & Confirm Booking ↗`;
+          recalculatePricing();
         }
       }
     }
@@ -2087,12 +2084,12 @@
       });
     }
 
-    function triggerUpiIntent(appName, handle) {
+    function triggerUpiIntent(appName, _handle) {
       const upiInput = document.getElementById('upi_id_input');
       if (upiInput) {
-        upiInput.value = `traveller@ok${handle}`;
+        upiInput.focus();
       }
-      alert(`Opening ${appName} UPI Intent for instant verified payment to TravelEasy.`);
+      alert(`Scan the TravelEasy Desk QR or pay to traveleasy.travel@icici in ${appName}, then enter your UPI ID to confirm.`);
     }
 
     function toggleNavMenu() {
@@ -2104,15 +2101,15 @@
       if (toggle) toggle.setAttribute('aria-expanded', String(!isOpen));
     }
 
-    function simulateQrScan() {
+    function confirmUpiPaymentReady() {
       const upiInput = document.getElementById('upi_id_input');
-      if (upiInput) {
-        upiInput.value = 'qr.scan.paid@okicici';
+      if (upiInput && !upiInput.value.trim()) {
+        upiInput.value = 'traveleasy.travel@icici';
       }
       const payBtn = document.getElementById('pay-confirm-btn');
       if (payBtn) {
         payBtn.style.background = '#15803d';
-        payBtn.textContent = '✓ Verified QR Scan — Confirm Booking Now ↗';
+        payBtn.textContent = '✓ UPI Ready — Confirm Booking Now ↗';
       }
     }
 
