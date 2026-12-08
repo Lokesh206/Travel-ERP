@@ -32,9 +32,34 @@
     font-size: 16px !important;
   }
 
-  /* Ensure comfortable finger-tap targets (min 42-44px) */
-  button, .button, .nav-link, .demo-chip-btn, .admin-btn-pill {
+  /* Ensure comfortable finger-tap targets without distorting compact pills/icons */
+  .button, .nav-link, .demo-chip-btn, .admin-btn-pill, .auth-submit-btn {
     min-height: 44px;
+  }
+
+  /* Keep native checkboxes & radios crisp, visible, and aligned */
+  input[type="checkbox"]:not(.top-policy-native-input),
+  input[type="radio"]:not(.te-hidden-radio) {
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    flex-shrink: 0 !important;
+    accent-color: #193826;
+    vertical-align: middle;
+    margin: 0 4px 0 0;
+    display: inline-block !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  .transport-card input[type="radio"] {
+    position: absolute !important;
+    opacity: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
   }
 
   /* Smooth momentum scrolling for all touch areas */
@@ -1052,53 +1077,8 @@
 }
 
 @media (max-width: 768px) {
-  .traveleasy-header {
-    height: 68px !important;
-    min-height: 68px !important;
-    padding: 4px 16px !important;
-    background: #ffffff !important;
-  }
-  .traveleasy-logo-img {
-    height: 46px !important;
-    max-height: 48px !important;
-    width: auto !important;
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-  .traveleasy-nav {
-    display: none !important;
-    position: absolute !important;
-    top: 64px !important;
-    left: 0 !important;
-    right: 0 !important;
-    background: #ffffff !important;
-    border-bottom: 2px solid #0073e6 !important;
-    padding: 16px 20px !important;
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 12px !important;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12) !important;
-    z-index: 999 !important;
-  }
-  .traveleasy-nav.nav-open {
-    display: flex !important;
-  }
-  .traveleasy-nav .nav-item {
-    padding: 10px 0 !important;
-    border-bottom: 1px solid #f1f5f9 !important;
-    font-size: 14px !important;
-  }
   .active-orange-bar {
     display: none !important;
-  }
-  .traveleasy-login-pill {
-    padding: 7px 14px !important;
-    font-size: 12px !important;
-    min-height: 38px !important;
-  }
-  .header-search-circle {
-    width: 34px !important;
-    height: 34px !important;
   }
   .traveleasy-hero {
     min-height: auto !important;
@@ -1117,17 +1097,17 @@
     border-radius: 14px !important;
   }
   .hero-search-tabs-row {
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    padding-bottom: 8px !important;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    padding-bottom: 4px !important;
     margin-bottom: 14px !important;
-    gap: 7px !important;
-    -webkit-overflow-scrolling: touch;
+    gap: 6px !important;
   }
   .search-tab-pill {
     flex-shrink: 0 !important;
-    padding: 6px 13px !important;
+    padding: 7px 12px !important;
     font-size: 11.5px !important;
+    min-height: 34px !important;
   }
   .hero-search-form-row {
     grid-template-columns: 1fr !important;
@@ -1230,45 +1210,76 @@
 /* --------------------------------------------------------------------------
    11. Complete Mobile View Across Public, Trip Details, Partner & Referral Pages
    -------------------------------------------------------------------------- */
+/* Desktop: hide mobile-only quick nav bar & hamburger toggle */
+.te-mobile-quick-nav {
+  display: none;
+}
+
+@media (min-width: 993px) {
+  .traveleasy-header .mobile-menu-toggle {
+    display: none !important;
+  }
+}
+
 @media (max-width: 992px) {
   .traveleasy-header {
     position: sticky !important;
     top: 0 !important;
     z-index: 1000 !important;
-    padding: 4px 16px !important;
-    height: 68px !important;
-    min-height: 68px !important;
+    padding: 6px 12px !important;
+    height: 62px !important;
+    min-height: 62px !important;
     background: #ffffff !important;
+    gap: 8px !important;
+  }
+
+  .traveleasy-logo-img {
+    height: 40px !important;
+    max-height: 42px !important;
+    max-width: 140px !important;
+    width: auto !important;
+  }
+
+  .header-right-actions,
+  .header-user-actions {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    flex-shrink: 0 !important;
   }
 
   .traveleasy-header .mobile-menu-toggle {
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 38px !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    flex-shrink: 0 !important;
     border-radius: 8px;
     border: 1px solid #cbd5e1;
     background: #ffffff;
     color: #0f2942;
-    font-size: 18px;
+    font-size: 18px !important;
     cursor: pointer;
   }
 
   .traveleasy-nav {
     display: none !important;
     position: absolute !important;
-    top: 64px !important;
+    top: 62px !important;
     left: 0 !important;
     right: 0 !important;
     background: #ffffff !important;
     border-bottom: 2px solid #095ec2 !important;
-    padding: 14px 20px !important;
+    padding: 12px 18px !important;
     flex-direction: column !important;
     align-items: stretch !important;
-    gap: 6px !important;
-    box-shadow: 0 14px 30px rgba(15, 41, 66, 0.14) !important;
-    z-index: 999 !important;
+    gap: 4px !important;
+    box-shadow: 0 14px 30px rgba(15, 41, 66, 0.16) !important;
+    z-index: 1002 !important;
+    max-height: calc(100vh - 70px) !important;
+    overflow-y: auto !important;
   }
 
   .traveleasy-nav.nav-open {
@@ -1278,11 +1289,66 @@
   .traveleasy-nav .nav-item {
     padding: 10px 4px !important;
     border-bottom: 1px solid #f1f5f9 !important;
-    font-size: 15px !important;
+    font-size: 14.5px !important;
+    color: #1e293b !important;
+    min-height: 40px !important;
+  }
+
+  /* Always-visible Mobile Quick Filter Bar directly under sticky header */
+  .te-mobile-quick-nav {
+    display: flex !important;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 12px;
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    position: sticky;
+    top: 62px;
+    z-index: 950;
+  }
+
+  .te-mqn-pill {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .te-mqn-pill.active {
+    background: #193826;
+    border-color: #193826;
+    color: #ffffff;
   }
 
   .section-heading > div[style*="text-align: right"] {
     text-align: left !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .traveleasy-logo-img {
+    height: 34px !important;
+    max-width: 118px !important;
+  }
+  .traveleasy-login-pill,
+  .btn-header-login,
+  .header-login-btn {
+    padding: 6px 10px !important;
+    font-size: 11px !important;
+    min-height: 34px !important;
+    white-space: nowrap !important;
+  }
+  .header-search-circle {
+    width: 32px !important;
+    height: 32px !important;
   }
 }
 
@@ -1424,5 +1490,317 @@
 
   .partner-apply-form {
     padding: 18px 16px !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   12. Comprehensive Mobile Polish (Zero Horizontal Overflow, Clean Cards & Modals)
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  /* Public Home Hero, Category Strip, Gallery, Stories, Contact & Footer */
+  .traveleasy-hero {
+    min-height: 370px !important;
+    padding: 84px 16px 34px !important;
+    display: flex !important;
+    align-items: flex-end !important;
+  }
+
+  .traveleasy-hero .hero-copy h1.hero-single-line-title {
+    white-space: normal !important;
+    font-size: clamp(26px, 7.2vw, 38px) !important;
+    line-height: 1.15 !important;
+    letter-spacing: -0.5px !important;
+  }
+
+  .traveleasy-hero .hero-actions {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+    margin-top: 18px !important;
+  }
+
+  .traveleasy-hero .hero-actions .button {
+    flex: 1 1 140px !important;
+    width: auto !important;
+    min-height: 44px !important;
+    justify-content: center !important;
+    text-align: center !important;
+  }
+
+  .te-nav-categories-section {
+    margin: 16px auto 0 !important;
+    padding: 0 12px !important;
+  }
+
+  .te-nav-categories-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .te-nav-cat-card {
+    height: 92px !important;
+    border-radius: 13px !important;
+  }
+
+  .te-nav-cat-label {
+    font-size: 15px !important;
+  }
+
+  .te-gallery-section {
+    padding: 36px 0 !important;
+  }
+
+  .te-gallery-shell {
+    padding: 0 14px !important;
+  }
+
+  .te-gallery-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .te-gallery-controls {
+    width: 100% !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+  }
+
+  .te-gallery-filters {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .te-gallery-filter-btn {
+    padding: 6px 12px !important;
+    font-size: 11.5px !important;
+    min-height: 34px !important;
+  }
+
+  .te-gallery-header h2,
+  .te-gallery-attractive-title {
+    white-space: normal !important;
+    font-size: clamp(24px, 6.5vw, 32px) !important;
+    line-height: 1.2 !important;
+  }
+
+  .te-lightbox-dialog {
+    width: 94vw !important;
+    max-height: 90vh !important;
+    overflow-y: auto !important;
+  }
+
+  .stories-section-container {
+    padding: 36px 14px !important;
+  }
+
+  .stories-header-bar {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .traveller-stories-grid {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+
+  .contact-section {
+    grid-template-columns: 1fr !important;
+    gap: 24px !important;
+    padding: 38px 16px !important;
+  }
+
+  .traveleasy-footer {
+    padding: 36px 16px 24px !important;
+    margin-top: 32px !important;
+  }
+
+  .traveleasy-footer .footer-main,
+  .traveleasy-footer .footer-bottom {
+    grid-template-columns: 1fr !important;
+    flex-direction: column !important;
+    text-align: center !important;
+    gap: 12px !important;
+  }
+
+  /* Dashboard: Topbar, Notification Drawer, Tabs, Forms & Grids */
+  .topbar {
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .topbar-right {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+
+  #notif-dropdown {
+    position: fixed !important;
+    top: 58px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    max-width: calc(100vw - 24px) !important;
+    z-index: 1200 !important;
+  }
+
+  .page-heading {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .page-heading > div:last-child:not(:first-child),
+  .page-heading > a.button {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  .date-filter-bar {
+    gap: 6px !important;
+    padding: 10px 12px !important;
+  }
+
+  .date-filter-bar > div {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+
+  .admin-tab-nav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    gap: 8px !important;
+    padding-bottom: 6px !important;
+    max-width: 100% !important;
+  }
+
+  .admin-tab-btn {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    min-height: 38px !important;
+  }
+
+  .finance-summary-grid,
+  .admin-kpi-grid-3 {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  .main-content input,
+  .main-content select,
+  .main-content textarea {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  .app-footer {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+    padding: 14px 4px 10px !important;
+  }
+
+  /* Booking Voucher Mobile Fixes */
+  .voucher-meta-strip {
+    grid-template-columns: repeat(2, 1fr) !important;
+    padding: 14px 16px !important;
+    gap: 12px !important;
+  }
+
+  .dates-banner {
+    grid-template-columns: 1fr !important;
+    text-align: left !important;
+    padding: 14px !important;
+    gap: 10px !important;
+  }
+
+  .date-column.right {
+    text-align: left !important;
+  }
+
+  .date-divider {
+    justify-self: start !important;
+  }
+
+  .itinerary-day-card {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+
+  .itinerary-day-badge {
+    width: fit-content !important;
+  }
+
+  .receipt-box {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .voucher-footer > div:last-child {
+    text-align: left !important;
+  }
+
+  .section-title {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  /* Trip Details Extra Mobile Polish */
+  .trip-top-nav-wrap {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+  }
+
+  .hero-badge-overlay {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .trip-section-card,
+  .te-trip-headline-block,
+  .hero-substrip,
+  .trip-booking-card {
+    padding: 16px 14px !important;
+  }
+
+  .inc-exc-tabs {
+    display: flex !important;
+    gap: 8px !important;
+  }
+
+  .inc-exc-tab-btn {
+    flex: 1 !important;
+    text-align: center !important;
+    min-height: 40px !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .form-panel div[style*="grid-template-columns"],
+  .panel div[style*="grid-template-columns: 1fr 1fr"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  .te-gallery-strip-card {
+    flex: 0 0 265px !important;
+    width: 265px !important;
+  }
+}
+
+@media (max-width: 520px) {
+  #sync-topbar-text,
+  .admin-guide-pill span {
+    display: none !important;
+  }
+
+  .admin-guide-pill::after {
+    content: "📑";
+    font-size: 14px;
   }
 }
