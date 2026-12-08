@@ -345,6 +345,101 @@
       height: 17px;
       accent-color: var(--te-blue-primary);
     }
+    .terms-highlight-link {
+      display: inline-block;
+      color: #095ec2;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      padding: 1px 8px;
+      border-radius: 6px;
+      font-weight: 800;
+      text-decoration: underline;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .terms-highlight-link:hover {
+      background: #dbeafe;
+      color: #003e8a;
+    }
+    .partner-tc-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      z-index: 10050;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .partner-tc-dialog {
+      background: #ffffff;
+      border-radius: 18px;
+      max-width: 640px;
+      width: 100%;
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
+      border: 1px solid #e2e8f0;
+    }
+    .partner-tc-head {
+      background: linear-gradient(135deg, #095ec2 0%, #003e8a 100%);
+      color: #ffffff;
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .partner-tc-head h3 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    .partner-tc-close {
+      background: rgba(255, 255, 255, 0.18);
+      border: none;
+      color: #ffffff;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .partner-tc-body {
+      padding: 20px 22px;
+      overflow-y: auto;
+      font-size: 13px;
+      color: #334155;
+      line-height: 1.6;
+      display: grid;
+      gap: 12px;
+    }
+    .partner-tc-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .partner-tc-item strong {
+      display: block;
+      color: #0f2942;
+      margin-bottom: 4px;
+      font-size: 13.5px;
+    }
+    .partner-tc-foot {
+      padding: 14px 22px;
+      border-top: 1px solid #e2e8f0;
+      background: #f8fafc;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
 
     /* Submit Button */
     .btn-submit-register {
@@ -638,7 +733,11 @@
 
         <div class="checkbox-row">
           <input type="checkbox" id="reg-agree" required>
-          <label for="reg-agree">I agree to the partner terms and understand my application will be reviewed and approved by the Platform Owner.</label>
+          <label for="reg-agree">
+            I confirm that all provided information is true and accurate, and I agree to the
+            <a href="#partner-terms-modal" class="terms-highlight-link" onclick="openPartnerTermsModal(event)">Partner Terms &amp; Conditions</a>,
+            understanding my application will be reviewed and approved by the Platform Owner.
+          </label>
         </div>
 
         <button type="submit" class="btn-submit-register">
@@ -707,7 +806,80 @@
       note.style.display = isHidden ? 'block' : 'none';
       btn.setAttribute('aria-expanded', String(isHidden));
     }
+
+    function openPartnerTermsModal(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      const modal = document.getElementById('partner-terms-modal');
+      if (modal) {
+        modal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+      }
+    }
+
+    function closePartnerTermsModal() {
+      const modal = document.getElementById('partner-terms-modal');
+      if (modal) {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
+    }
+
+    function acceptPartnerTermsModal() {
+      const cb = document.getElementById('reg-agree');
+      if (cb) cb.checked = true;
+      closePartnerTermsModal();
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closePartnerTermsModal();
+    });
   </script>
+
+  <!-- Partner Terms & Conditions Modal (Shown on clicking highlighted Terms & Conditions link) -->
+  <div id="partner-terms-modal" class="partner-tc-backdrop" role="dialog" aria-modal="true" aria-labelledby="partner-tc-title" onclick="if(event.target===this)closePartnerTermsModal()">
+    <div class="partner-tc-dialog">
+      <div class="partner-tc-head">
+        <div>
+          <span style="font-size: 10.5px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85;">TravelEasy Partner Agreement</span>
+          <h3 id="partner-tc-title">Partner &amp; Agent Terms &amp; Conditions</h3>
+        </div>
+        <button type="button" class="partner-tc-close" onclick="closePartnerTermsModal()" aria-label="Close terms">&times;</button>
+      </div>
+      <div class="partner-tc-body">
+        <div class="partner-tc-item" style="background: #fffbeb; border-color: #fcd34d;">
+          <strong>1. Mandatory Package Completion Requirement</strong>
+          Agents must complete the tour packages offered by TravelEasy to qualify for referral rewards, commission payouts, and hierarchy level progression.
+        </div>
+        <div class="partner-tc-item">
+          <strong>2. Accuracy of Information &amp; KYC Verification</strong>
+          You confirm that all personal, contact, identity (KYC: Aadhaar, PAN, Passport, or GST Certificate), and bank account details submitted are true, complete, and accurate. Any false, forged, or misleading information will result in immediate rejection, suspension, or commission forfeiture.
+        </div>
+        <div class="partner-tc-item">
+          <strong>3. Agent Eligibility &amp; Two-Step Owner Approval</strong>
+          Applicants must be at least 18 years of age and legally eligible to act as a travel referral partner in India. Every application—whether Direct Level 1 or under a superior referral code—requires explicit review and approval by the Platform Owner before activation and generation of your Referral ID (<code>TE-L{level}-XXXX</code>).
+        </div>
+        <div class="partner-tc-item">
+          <strong>4. Commission Structure &amp; Booking Reversals</strong>
+          Approved agents earn a flat 10% direct commission on eligible confirmed/completed bookings, with cascading upline overrides up to Level 4 (2% / 3% / 4% by distance; Level 5+ receives 0% overrides). Commissions are calculated in integer paise and are subject to automatic reversal/clawback if a booking is cancelled or refunded.
+        </div>
+        <div class="partner-tc-item">
+          <strong>5. Transparent Customer Representation</strong>
+          Partners must communicate official package itineraries, inclusions, exclusions, GST/SAC taxes (SAC 998552 / 9967 / 998551), and rooming/booking schedules (shared 4 days prior to departure) honestly without unauthorized markups, false promises, or spam solicitation.
+        </div>
+        <div class="partner-tc-item">
+          <strong>6. Wallet Withdrawals &amp; Compliance</strong>
+          Eligible wallet balances can be transferred to your verified bank account anytime subject to KYC verification, payout review, and applicable tax/regulatory compliance. TravelEasy reserves the right to modify program terms or suspend accounts violating these conditions.
+        </div>
+      </div>
+      <div class="partner-tc-foot">
+        <button type="button" onclick="closePartnerTermsModal()" style="background: #e2e8f0; color: #334155; border: none; border-radius: 10px; padding: 10px 18px; font-weight: 700; cursor: pointer;">Close</button>
+        <button type="button" onclick="acceptPartnerTermsModal()" style="background: #095ec2; color: #ffffff; border: none; border-radius: 10px; padding: 10px 18px; font-weight: 800; cursor: pointer;">I Agree &amp; Continue ✓</button>
+      </div>
+    </div>
+  </div>
 
 </body>
 </html>

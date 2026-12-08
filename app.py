@@ -3232,6 +3232,96 @@ def submit_contact() -> Any:
     return redirect(url_for("public_home") + destination)
 
 
+@app.post("/custom-tour-request")
+def submit_custom_tour_request() -> Any:
+    """Public Customized Tour request capturing contact & interest details directly into CRM Leads."""
+    if not _check_rate_limit("custom_tour", limit=10, window_sec=60):
+        return render_template("error.html", code=429, title="Too Many Requests", message="Please wait a minute before sending another request."), 429
+
+    name = request.form.get("name", "").strip()[:80]
+    email = request.form.get("email", "").strip().lower()[:120]
+    phone = request.form.get("phone", "").strip()[:30]
+    alt_phone = request.form.get("alt_phone", "").strip()[:30]
+    package_id = request.form.get("package_id", type=int)
+    interested_in = request.form.get("interested_in", "").strip()[:100]
+    preferred_destination = request.form.get("preferred_destination", "").strip()[:100]
+    travel_dates = request.form.get("travel_dates", "").strip()[:60]
+    travellers = request.form.get("travellers", type=int) or 2
+    budget_raw = request.form.get("budget", "").strip()
+    requirements = request.form.get("requirements", "").strip()[:450]
+
+    local, separator, domain = email.partition("@")
+    valid_email = (
+        bool(separator) and bool(local) and "." in domain and not domain.startswith(".")
+        and not domain.endswith(".") and not any(ch.isspace() for ch in email)
+        and email.count("@") == 1
+    )
+    phone_digits = "".join(ch for ch in phone if ch.isdigit())
+
+    if len(name) < 2 or not valid_email or len(phone_digits) < 7 or len(requirements) < 8:
+        flash(
+            "Please enter your name, valid email, contact number (at least 7 digits), and customized tour requirements (8+ characters).",
+            "error",
+        )
+        return redirect(url_for("public_home") + "#custom-tour")
+
+    try:
+        budget_paise = money_to_paise(budget_raw) if budget_raw else 0
+    except ValueError:
+        budget_paise = 0
+
+    if package_id:
+        pkg_row = g.db.execute("SELECT id, title FROM packages WHERE id=? AND status='active'", (package_id,)).fetchone()
+        if not pkg_row:
+            package_id = None
+
+    note_parts = []
+    if interested_in:
+        note_parts.append(f"Interested In: {interested_in}")
+    if preferred_destination:
+        note_parts.append(f"Destination: {preferred_destination}")
+    if alt_phone:
+        note_parts.append(f"Alt Contact: {alt_phone}")
+    if travel_dates:
+        note_parts.append(f"Dates: {travel_dates}")
+    note_parts.append(f"Travellers: {max(1, min(200, travellers))}")
+    note_parts.append(f"Requirements: {requirements}")
+    combined_notes = " | ".join(note_parts)[:500]
+
+    with immediate_tx(g.db):
+        admin_row = g.db.execute(
+            "SELECT id FROM users WHERE role='admin' AND is_active=1 ORDER BY id ASC LIMIT 1"
+        ).fetchone()
+        assigned_id = admin_row["id"] if admin_row else None
+        cur = g.db.execute(
+            """INSERT INTO crm_leads(name, email, phone, source, interested_package_id, assigned_to, budget_paise, notes)
+               VALUES (?, ?, ?, 'Customized Tour', ?, ?, ?, ?)""",
+            (name, email, phone, package_id, assigned_id, budget_paise, combined_notes),
+        )
+        if assigned_id:
+            create_notification(
+                g.db,
+                f"New Customized Tour Request: {name}",
+                f"Contact: {phone} · {interested_in or preferred_destination or 'Custom Trip'}",
+                user_id=assigned_id,
+                link_url="/dashboard?view=crm&crm_tab=customized_tours",
+                kind="info",
+            )
+        audit(
+            f"Customized Tour CRM request from {name}",
+            "crm_lead",
+            cur.lastrowid,
+            None,
+            {"source": "Customized Tour", "email": email, "phone": phone},
+        )
+
+    flash(
+        "Thank you! Your Customized Tour request has been submitted to our CRM travel specialists. We will reach out shortly.",
+        "success",
+    )
+    return redirect(url_for("public_home") + "#trips")
+
+
 @app.get("/trips/<int:package_id>")
 def trip_details(package_id: int) -> Any:
     package = g.db.execute(
@@ -4698,7 +4788,7 @@ def dashboard() -> Any:
 
     crm_tab = request.args.get("crm_tab", "enquiry").strip().lower()
     if crm_tab not in (
-        "enquiry", "walk_in_queries", "supplier_quotation", "package_quotation", "group_quotation",
+        "enquiry", "walk_in_queries", "customized_tours", "supplier_quotation", "package_quotation", "group_quotation",
         "hotel_quotation", "flight_quotation", "car_rental_quotation",
         "id_proof", "inventory", "online_leads",
     ):
@@ -4714,7 +4804,7 @@ def dashboard() -> Any:
     crm_summary: dict[str, Any] = {
         "total": 0, "open": 0, "quoted": 0, "won": 0, "conversion_pct": 0.0,
         "pipeline_paise": 0, "id_proofs_pending": 0, "inventory_blocks": 0,
-        "online_leads": 0, "walk_in_queries": 0,
+        "online_leads": 0, "walk_in_queries": 0, "customized_tours": 0,
     }
     if role == "admin" and view == "crm":
         crm_stage = request.args.get("crm_stage", "").strip().lower()
@@ -4728,6 +4818,8 @@ def dashboard() -> Any:
             cw.append("l.source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry')")
         elif crm_tab == "walk_in_queries":
             cw.append("l.source IN ('Walk-In Office', 'Office Counter', 'Phone Call', 'Customer Query')")
+        elif crm_tab == "customized_tours":
+            cw.append("l.source = 'Customized Tour'")
         if crm_q:
             cw.append("(l.name LIKE ? OR COALESCE(l.email,'') LIKE ? OR COALESCE(l.phone,'') LIKE ? OR l.source LIKE ?)")
             lp = f"%{crm_q}%"
@@ -4792,7 +4884,8 @@ def dashboard() -> Any:
                       COALESCE(SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END), 0) AS won_cnt,
                       COALESCE(SUM(CASE WHEN stage IN ('new','contacted','qualified','quoted') THEN budget_paise ELSE 0 END), 0) AS pipeline_paise,
                       COALESCE(SUM(CASE WHEN source IN ('Website', 'Online Leads', 'WhatsApp', 'Contact Inquiry') THEN 1 ELSE 0 END), 0) AS online_cnt,
-                      COALESCE(SUM(CASE WHEN source IN ('Walk-In Office', 'Office Counter', 'Phone Call', 'Customer Query') THEN 1 ELSE 0 END), 0) AS walkin_cnt
+                      COALESCE(SUM(CASE WHEN source IN ('Walk-In Office', 'Office Counter', 'Phone Call', 'Customer Query') THEN 1 ELSE 0 END), 0) AS walkin_cnt,
+                      COALESCE(SUM(CASE WHEN source = 'Customized Tour' THEN 1 ELSE 0 END), 0) AS custom_cnt
                FROM crm_leads"""
         ).fetchone()
         tot_l = int(c_agg["total"])
@@ -4808,6 +4901,7 @@ def dashboard() -> Any:
             "inventory_blocks": len(crm_inventory_list),
             "online_leads": int(c_agg["online_cnt"]),
             "walk_in_queries": int(c_agg["walkin_cnt"]),
+            "customized_tours": int(c_agg["custom_cnt"]),
         }
 
     suppliers_list: list[sqlite3.Row] = []
@@ -7385,7 +7479,7 @@ def create_crm_lead() -> Any:
     budget_raw = request.form.get("budget", "").strip()
     notes = request.form.get("notes", "").strip()[:500]
     return_tab = request.form.get("crm_tab", "enquiry").strip().lower() or "enquiry"
-    if return_tab not in ("enquiry", "walk_in_queries", "online_leads"):
+    if return_tab not in ("enquiry", "walk_in_queries", "customized_tours", "online_leads"):
         return_tab = "enquiry"
     try:
         if len(name) < 2:

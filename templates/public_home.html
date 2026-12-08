@@ -17,8 +17,8 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=24">
-  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=15">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=25">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=16">
 </head>
 <body class="website-page">
   <!-- TravelEasy Header (Image 4 Style) -->
@@ -86,6 +86,7 @@
     <a class="te-mqn-pill {% if selected_region == 'international' %}active{% endif %}" href="{{ url_for('public_home', region='international') }}#trips">International</a>
     <a class="te-mqn-pill {% if selected_tour_type == 'group' %}active{% endif %}" href="{{ url_for('public_home', tour_type='group') }}#trips">Group Tours</a>
     <a class="te-mqn-pill {% if selected_tour_type == 'treks' %}active{% endif %}" href="{{ url_for('public_home', tour_type='treks') }}#trips">Treks</a>
+    <button type="button" class="te-mqn-pill" onclick="openCustomTourModal()" style="cursor: pointer;">✨ Customized Tour</button>
     <a class="te-mqn-pill" href="{{ url_for('referral_program') }}">Referral</a>
   </nav>
 
@@ -196,6 +197,14 @@
           <span class="te-nav-cat-scrim"></span>
           <span class="te-nav-cat-label">Domestic Tours</span>
         </a>
+
+        <button type="button" class="te-nav-cat-card te-nav-cat-custom"
+                onclick="openCustomTourModal()"
+                title="Request a Customized Tour &amp; Itinerary">
+          <img src="{{ url_for('static', filename='cat-custom-tour.jpg') }}" alt="Customized Tour" loading="lazy">
+          <span class="te-nav-cat-scrim"></span>
+          <span class="te-nav-cat-label">Customized Tour</span>
+        </button>
       </div>
     </section>
 
@@ -856,6 +865,81 @@
     </div>
   </details>
 
+  <!-- Customized Tour Request Modal (Submits directly into Admin CRM Leads) -->
+  <div id="custom-tour-modal" class="te-custom-tour-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="custom-tour-title" onclick="if(event.target===this)closeCustomTourModal()">
+    <div class="te-custom-tour-dialog">
+      <div class="te-custom-tour-head">
+        <div>
+          <span class="te-custom-eyebrow">BESPOKE TRIP PLANNER · CRM DIRECT</span>
+          <h3 id="custom-tour-title">Plan Your Customized Tour</h3>
+          <p>Share your contact details and travel preferences. Our specialists will prepare a tailored itinerary &amp; quotation.</p>
+        </div>
+        <button type="button" class="te-custom-tour-close" onclick="closeCustomTourModal()" aria-label="Close customized tour form">&times;</button>
+      </div>
+      <form class="te-custom-tour-form" method="post" action="{{ url_for('submit_custom_tour_request') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="te-custom-grid-2">
+          <label>Full Name <span style="color:#dc2626;">*</span>
+            <input type="text" name="name" required maxlength="80" placeholder="Your full name">
+          </label>
+          <label>Email Address <span style="color:#dc2626;">*</span>
+            <input type="email" name="email" required maxlength="120" placeholder="you@example.com">
+          </label>
+        </div>
+        <div class="te-custom-grid-2">
+          <label>Phone / Contact Number <span style="color:#dc2626;">*</span>
+            <input type="tel" name="phone" required maxlength="30" placeholder="+91 98450 12345">
+          </label>
+          <label>Alternate Contact / WhatsApp <span style="color:#64748b; font-weight:500;">(Optional)</span>
+            <input type="tel" name="alt_phone" maxlength="30" placeholder="Alternate number">
+          </label>
+        </div>
+        <div class="te-custom-grid-2">
+          <label>What Are You Interested In? <span style="color:#dc2626;">*</span>
+            <select name="interested_in" required>
+              <option value="Customized Family / Private Tour">Customized Family / Private Tour</option>
+              <option value="Honeymoon / Couple Escape">Honeymoon / Couple Escape</option>
+              <option value="Group Tour Customization">Group Tour Customization</option>
+              <option value="Trek & Adventure Expedition">Trek &amp; Adventure Expedition</option>
+              <option value="International Holiday Package">International Holiday Package</option>
+              <option value="Domestic India Heritage / Pilgrimage">Domestic India Heritage / Pilgrimage</option>
+              <option value="Corporate / College Group Trip">Corporate / College Group Trip</option>
+            </select>
+          </label>
+          <label>Reference Package <span style="color:#64748b; font-weight:500;">(Optional)</span>
+            <select name="package_id">
+              <option value="">Fully Custom / Any Destination…</option>
+              {% for p in marquee_packages %}
+                <option value="{{ p.id }}">{{ p.title }} ({{ p.destination }})</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+        <div class="te-custom-grid-3">
+          <label>Preferred Destination
+            <input type="text" name="preferred_destination" maxlength="100" placeholder="e.g. Ladakh, Bali, Europe">
+          </label>
+          <label>Travel Dates / Month
+            <input type="text" name="travel_dates" maxlength="60" placeholder="e.g. Dec 2026 / 5 Nights">
+          </label>
+          <label>Travellers &amp; Budget ₹
+            <div style="display:grid; grid-template-columns: 76px 1fr; gap: 6px;">
+              <input type="number" name="travellers" min="1" max="200" value="2" title="Travellers">
+              <input type="number" name="budget" min="0" step="500" placeholder="Budget ₹">
+            </div>
+          </label>
+        </div>
+        <label>Your Tour Requirements &amp; Preferences <span style="color:#dc2626;">*</span>
+          <textarea name="requirements" rows="3" required minlength="8" maxlength="450" placeholder="Tell us hotel category, transport (car/flight), sightseeing, meal preferences, or special requests…"></textarea>
+        </label>
+        <div class="te-custom-tour-actions">
+          <button type="button" class="te-custom-btn-cancel" onclick="closeCustomTourModal()">Cancel</button>
+          <button type="submit" class="te-custom-btn-submit">Submit Customized Tour Request ↗</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <footer class="site-footer traveleasy-footer">
     <div class="footer-main">
       <a class="brand brand-light traveleasy-footer-brand" href="{{ url_for('public_home') }}">
@@ -1212,11 +1296,37 @@
     }
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeCustomTourModal();
+      }
       const modal = document.getElementById('te-gallery-lightbox');
       if (!modal || modal.hidden) return;
       if (e.key === 'Escape') closeGalleryLightbox();
       if (e.key === 'ArrowRight') stepGalleryLightbox(1);
       if (e.key === 'ArrowLeft') stepGalleryLightbox(-1);
+    });
+
+    function openCustomTourModal(e) {
+      if (e) e.preventDefault();
+      const modal = document.getElementById('custom-tour-modal');
+      if (modal) {
+        modal.hidden = false;
+        document.body.style.overflow = 'hidden';
+      }
+    }
+
+    function closeCustomTourModal() {
+      const modal = document.getElementById('custom-tour-modal');
+      if (modal) {
+        modal.hidden = true;
+        document.body.style.overflow = '';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.location.hash === '#custom-tour') {
+        openCustomTourModal();
+      }
     });
   </script>
 </body>

@@ -131,6 +131,7 @@
             <div style="padding-left: 16px; display: grid; gap: 2px; margin-top: 2px; margin-bottom: 4px;">
               <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'enquiry' }}" href="{{ url_for('dashboard', view='crm', crm_tab='enquiry') }}" style="font-size: 12px; padding: 6px 10px;">Enquiry</a>
               <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'walk_in_queries' }}" href="{{ url_for('dashboard', view='crm', crm_tab='walk_in_queries') }}" style="font-size: 12px; padding: 6px 10px;">Walk-In &amp; Customer Queries</a>
+              <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'customized_tours' }}" href="{{ url_for('dashboard', view='crm', crm_tab='customized_tours') }}" style="font-size: 12px; padding: 6px 10px;">Customized Tours</a>
               <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'supplier_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='supplier_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Supplier Quotation</a>
               <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'package_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='package_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Package Quotation</a>
               <a class="nav-link {{ 'active' if view == 'crm' and crm_tab == 'group_quotation' }}" href="{{ url_for('dashboard', view='crm', crm_tab='group_quotation') }}" style="font-size: 12px; padding: 6px 10px;">Group Quotation</a>
@@ -5372,6 +5373,7 @@
       {% set crm_tabs_meta = [
         ('enquiry', '📞 Enquiry'),
         ('walk_in_queries', '🏢 Walk-In & Customer Queries'),
+        ('customized_tours', '✨ Customized Tours'),
         ('supplier_quotation', '📅 Supplier Quotation'),
         ('package_quotation', '📄 Package Quotation'),
         ('group_quotation', '📄 Group Quotation'),
@@ -5396,24 +5398,26 @@
       </nav>
 
       <section class="admin-kpi-grid" style="margin-bottom: 20px;">
-        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ENQUIRIES &amp; LEADS</span></div><strong>{{ crm_summary.total }}</strong><div class="admin-kpi-sub"><span>Open: {{ crm_summary.open }} · Online: {{ crm_summary.online_leads }} · Walk-In: {{ crm_summary.walk_in_queries }}</span></div></article>
+        <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ENQUIRIES &amp; LEADS</span></div><strong>{{ crm_summary.total }}</strong><div class="admin-kpi-sub"><span>Open: {{ crm_summary.open }} · Online: {{ crm_summary.online_leads }} · Walk-In: {{ crm_summary.walk_in_queries }} · Custom: {{ crm_summary.customized_tours }}</span></div></article>
         <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ACTIVE QUOTATIONS</span></div><strong>{{ crm_quotations_list|length }}</strong><div class="admin-kpi-sub"><span>Quoted Leads: {{ crm_summary.quoted }}</span></div></article>
         <article class="admin-kpi-card"><div class="admin-kpi-top"><span>WON &amp; PIPELINE</span></div><strong>{{ (crm_summary.pipeline_paise / 100)|inr }}</strong><div class="admin-kpi-sub"><span>{{ crm_summary.won }} Won ({{ crm_summary.conversion_pct }}%)</span></div></article>
         <article class="admin-kpi-card"><div class="admin-kpi-top"><span>ID PROOFS &amp; INVENTORY</span></div><strong>{{ crm_id_proofs_list|length }} Docs</strong><div class="admin-kpi-sub"><span>{{ crm_summary.id_proofs_pending }} Pending · {{ crm_summary.inventory_blocks }} Inventory Blocks</span></div></article>
       </section>
 
-      {% if crm_tab in ('enquiry', 'online_leads', 'walk_in_queries') %}
+      {% if crm_tab in ('enquiry', 'online_leads', 'walk_in_queries', 'customized_tours') %}
         <section class="panel form-panel" style="margin-bottom: 20px;">
           <div class="panel-heading">
             <div>
               <span class="eyebrow">
                 {% if crm_tab == 'online_leads' %}ONLINE LEAD CAPTURE
                 {% elif crm_tab == 'walk_in_queries' %}WALK-IN OFFICE &amp; CUSTOMER QUERIES
+                {% elif crm_tab == 'customized_tours' %}CUSTOMIZED TOUR &amp; INTEREST COLLECTION
                 {% else %}NEW ENQUIRY{% endif %}
               </span>
               <h2>
                 {% if crm_tab == 'online_leads' %}Capture New Online Lead
                 {% elif crm_tab == 'walk_in_queries' %}Log Walk-In Office / Customer Query
+                {% elif crm_tab == 'customized_tours' %}Log Customized Tour &amp; Customer Contact Request
                 {% else %}Capture New Customer / Partner Enquiry{% endif %}
               </h2>
             </div>
@@ -5422,20 +5426,29 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="crm_tab" value="{{ crm_tab }}">
             <input name="name" type="text" required placeholder="Traveller / Visitor Name" style="height: 36px;">
-            <input name="email" type="email" placeholder="Email" style="height: 36px;">
-            <input name="phone" type="tel" placeholder="Phone / WhatsApp" style="height: 36px;">
+            <input name="email" type="email" placeholder="New Email" style="height: 36px;">
+            <input name="phone" type="tel" placeholder="Phone / Contact Number" style="height: 36px;">
             <select name="source" style="height: 36px;">
-              {% if crm_tab == 'walk_in_queries' %}
+              {% if crm_tab == 'customized_tours' %}
+                <option value="Customized Tour" selected>Customized Tour</option>
+                <option value="Website">Website</option>
+                <option value="Walk-In Office">Walk-In Office</option>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="Phone Call">Phone Call</option>
+                <option value="Referral Partner">Referral Partner</option>
+              {% elif crm_tab == 'walk_in_queries' %}
                 <option value="Walk-In Office" selected>Walk-In Office</option>
                 <option value="Office Counter">Office Counter</option>
                 <option value="Customer Query">Customer Query</option>
                 <option value="Phone Call">Phone Call</option>
+                <option value="Customized Tour">Customized Tour</option>
                 <option value="WhatsApp">WhatsApp</option>
                 <option value="Website">Website</option>
                 <option value="Referral Partner">Referral Partner</option>
               {% elif crm_tab == 'online_leads' %}
                 <option value="Online Leads" selected>Online Leads</option>
                 <option value="Website">Website</option>
+                <option value="Customized Tour">Customized Tour</option>
                 <option value="WhatsApp">WhatsApp</option>
                 <option value="Referral Partner">Referral Partner</option>
                 <option value="Phone Call">Phone Call</option>
@@ -5443,6 +5456,7 @@
                 <option value="Customer Query">Customer Query</option>
               {% else %}
                 <option value="Website">Website</option>
+                <option value="Customized Tour">Customized Tour</option>
                 <option value="Walk-In Office">Walk-In Office</option>
                 <option value="Office Counter">Office Counter</option>
                 <option value="Customer Query">Customer Query</option>
@@ -5452,28 +5466,28 @@
               {% endif %}
             </select>
             <select name="package_id" style="height: 36px;">
-              <option value="">Any Package…</option>
+              <option value="">Interested In (Any / Custom)…</option>
               {% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
             </select>
             <select name="assigned_to" style="height: 36px;">
               {% for st in crm_staff %}<option value="{{ st.id }}">{{ st.name }} ({{ st.admin_role }})</option>{% endfor %}
             </select>
             <input name="budget" type="number" step="1" min="0" placeholder="Est. Budget ₹" style="height: 36px;">
-            <input name="notes" type="text" placeholder="{{ 'Office visit query, pax, preferred dates…' if crm_tab == 'walk_in_queries' else 'Requirements / dates' }}" style="height: 36px;">
-            <button type="submit" class="button button-dark" style="min-height: 36px;">{{ '+ Log Walk-In Query' if crm_tab == 'walk_in_queries' else '+ Add to Pipeline' }}</button>
+            <input name="notes" type="text" placeholder="{{ 'Destination, dates, pax & custom tour requirements…' if crm_tab == 'customized_tours' else ('Office visit query, pax, preferred dates…' if crm_tab == 'walk_in_queries' else 'Interested in / requirements / dates') }}" style="height: 36px;">
+            <button type="submit" class="button button-dark" style="min-height: 36px;">{{ '+ Add Custom Request' if crm_tab == 'customized_tours' else ('+ Log Walk-In Query' if crm_tab == 'walk_in_queries' else '+ Add to Pipeline') }}</button>
           </form>
         </section>
 
         <section class="panel table-panel" style="margin-bottom: 20px;">
-          <div class="panel-heading"><div><span class="eyebrow">ACTIVE {{ 'ONLINE LEADS' if crm_tab == 'online_leads' else ('WALK-IN & CUSTOMER QUERIES' if crm_tab == 'walk_in_queries' else 'ENQUIRIES') }}</span><h2>{{ crm_leads_list|length }} Pipeline Records</h2></div></div>
+          <div class="panel-heading"><div><span class="eyebrow">ACTIVE {{ 'ONLINE LEADS' if crm_tab == 'online_leads' else ('WALK-IN & CUSTOMER QUERIES' if crm_tab == 'walk_in_queries' else ('CUSTOMIZED TOUR REQUESTS' if crm_tab == 'customized_tours' else 'ENQUIRIES')) }}</span><h2>{{ crm_leads_list|length }} Pipeline Records</h2></div></div>
           <div class="table-scroll">
             <table>
               <thead><tr><th>LEAD / CLIENT</th><th>SOURCE &amp; PACKAGE</th><th>ASSIGNED</th><th>STAGE</th><th>LOGS &amp; QUOTES</th><th>QUICK FOLLOW-UP / QUOTE</th></tr></thead>
               <tbody>
                 {% for ld in crm_leads_list %}
                   <tr>
-                    <td><strong>{{ ld.name }}</strong><br><small class="muted">{{ ld.email or '—' }} · {{ ld.phone or '' }}</small>{% if ld.notes %}<br><small class="muted">{{ ld.notes[:90] }}</small>{% endif %}</td>
-                    <td><span class="status-badge" style="background:{{ '#eff6ff' if 'Walk-In' in (ld.source or '') or 'Office' in (ld.source or '') or 'Query' in (ld.source or '') else '#f1f5f9' }}; color:{{ '#1d4ed8' if 'Walk-In' in (ld.source or '') or 'Office' in (ld.source or '') or 'Query' in (ld.source or '') else '#334155' }};">{{ ld.source }}</span><br><small class="muted">{{ ld.package_title or 'Custom' }} {% if ld.budget_paise %}· {{ (ld.budget_paise/100)|inr }}{% endif %}</small></td>
+                    <td><strong>{{ ld.name }}</strong><br><small class="muted">{{ ld.email or '—' }} · {{ ld.phone or '' }}</small>{% if ld.notes %}<br><small class="muted" style="white-space: normal; display: inline-block; max-width: 280px;">{{ ld.notes[:220] }}</small>{% endif %}</td>
+                    <td><span class="status-badge" style="background:{{ '#fef3c7' if ld.source == 'Customized Tour' else ('#eff6ff' if 'Walk-In' in (ld.source or '') or 'Office' in (ld.source or '') or 'Query' in (ld.source or '') else '#f1f5f9') }}; color:{{ '#92400e' if ld.source == 'Customized Tour' else ('#1d4ed8' if 'Walk-In' in (ld.source or '') or 'Office' in (ld.source or '') or 'Query' in (ld.source or '') else '#334155') }};">{{ ld.source }}</span><br><small class="muted">{{ ld.package_title or 'Custom' }} {% if ld.budget_paise %}· {{ (ld.budget_paise/100)|inr }}{% endif %}</small></td>
                     <td>{{ ld.assigned_name or 'Unassigned' }}</td>
                     <td>
                       <form method="post" action="{{ url_for('update_crm_lead', lead_id=ld.id) }}" style="display:flex; gap:4px; align-items:center;">

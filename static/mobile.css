@@ -1542,6 +1542,11 @@
     border-radius: 13px !important;
   }
 
+  .te-nav-cat-card.te-nav-cat-custom {
+    grid-column: 1 / -1 !important;
+    height: 86px !important;
+  }
+
   .te-nav-cat-label {
     font-size: 15px !important;
   }
