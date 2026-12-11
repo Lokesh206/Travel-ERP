@@ -3807,6 +3807,80 @@ body.admin-mode .date-filter-bar {
   border: 1px solid #e2e8f0;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.02);
 }
+
+/* Unified Clean Admin Action Center & Wrapping Quick Modules Grid */
+body.admin-mode .admin-action-pills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+body.admin-mode .action-queue-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid #e2e8f0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+body.admin-mode .action-queue-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07);
+}
+body.admin-mode .action-queue-chip.urgent {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #9f1239;
+}
+body.admin-mode .action-queue-chip.warn {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+body.admin-mode .action-queue-chip.info {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+body.admin-mode .admin-shortcuts-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+}
+
+body.admin-mode .form-section-divider {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0f172a;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #ea580c;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-top: 6px;
+}
+
+body.admin-mode .topbar {
+  padding: 12px 24px;
+  gap: 12px;
+}
+body.admin-mode .topbar-right {
+  gap: 8px;
+}
 body.admin-mode .activity-list {
   padding: 12px 20px 18px;
 }

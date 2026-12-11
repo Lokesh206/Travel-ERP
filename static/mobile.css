@@ -1821,6 +1821,15 @@
     overflow-y: auto !important;
     padding: 18px 14px !important;
   }
+
+  .admin-action-pills-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .admin-shortcuts-grid {
+    padding: 10px !important;
+    gap: 6px !important;
+  }
 }
 
 @media (max-width: 520px) {

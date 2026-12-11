@@ -692,9 +692,27 @@
           <span class="field-hint">Enter the referral code of your recruiter. Their tier determines your level (e.g. child of L1 becomes L2).</span>
         </div>
 
-        <!-- 4. Bank Account Details for TravelEasy Wallet Transfers -->
+        <!-- Compulsory Referral Program Tour Completed Dropdown -->
+        <div class="form-section-title" style="margin-top: 22px;">
+          <span>4. Compulsory Referral Program Tour Qualification</span>
+        </div>
+
+        <div class="form-group">
+          <label for="reg-compulsory-trip">Which Compulsory Referral Program Trip Have You Completed? *</label>
+          <select id="reg-compulsory-trip" name="completed_compulsory_trip" required style="width: 100%; padding: 12px 14px; border: 1.5px solid #d5e2d8; border-radius: 10px; font-size: 14px; background: #ffffff; color: #0f2942; font-weight: 600;">
+            <option value="">-- Select your completed compulsory trip --</option>
+            {% for rp in referral_packages|default([]) %}
+              <option value="{{ rp.title }} — {{ rp.destination }} ({{ (rp.price_paise / 100)|inr }})">
+                {{ rp.title }} — {{ rp.destination }} · {{ (rp.price_paise / 100)|inr }} ({{ rp.duration }})
+              </option>
+            {% endfor %}
+          </select>
+          <span class="field-hint">Applicants must have completed one of TravelEasy's compulsory Referral Program tour packages to become an accredited partner agent.</span>
+        </div>
+
+        <!-- 5. Bank Account Details for TravelEasy Wallet Transfers -->
         <div class="form-section-title">
-          <span>4. Bank Account for TravelEasy Wallet Transfers <span class="opt">(Optional - Can be updated in dashboard)</span></span>
+          <span>5. Bank Account for TravelEasy Wallet Transfers <span class="opt">(Optional - Can be updated in dashboard)</span></span>
         </div>
 
         <div class="form-grid-2">
@@ -759,6 +777,16 @@
         </div>
         <div id="more-info-note" style="background: #fffbeb; border: 1.5px solid #fcd34d; border-left: 4px solid #ea580c; border-radius: 10px; padding: 12px 14px; font-size: 13px; color: #78350f; line-height: 1.55;">
           <strong>Note:</strong> Agents must complete the packages offered by TravelEasy to be eligible for referral rewards and level progression.
+          {% if referral_packages %}
+            <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #fbbf24;">
+              <strong style="display: block; margin-bottom: 6px; color: #92400e;">Compulsory Referral Tours ({{ referral_packages|length }}):</strong>
+              <ul style="margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px;">
+                {% for rp in referral_packages %}
+                  <li><strong>{{ rp.title }}</strong> — {{ rp.destination }} (<strong>{{ (rp.price_paise / 100)|inr }}</strong>)</li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
         </div>
       </div>
 

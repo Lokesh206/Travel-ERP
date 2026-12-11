@@ -2898,7 +2898,12 @@ def register() -> Any:
 def partner_register_page() -> Any:
     """Dedicated page for new agents to register under the Referral Program."""
     sponsor_code = request.args.get("ref", "").strip().upper()
-    return render_template("partner_register.html", sponsor_code_val=sponsor_code)
+    referral_packages = get_referral_program_packages(g.db, active_only=True)
+    return render_template(
+        "partner_register.html",
+        sponsor_code_val=sponsor_code,
+        referral_packages=referral_packages,
+    )
 
 
 @app.route("/partner/apply/status/<int:agent_id>", methods=["GET"])
@@ -2930,9 +2935,14 @@ def partner_apply() -> Any:
         return redirect(url_for("partner_register_page", ref=request.args.get("ref", "")))
 
     sponsor_code = request.form.get("sponsor_code", "").strip().upper()
+    referral_packages = get_referral_program_packages(g.db, active_only=True)
     if not _check_rate_limit("partner_apply", limit=10, window_sec=60):
         flash("Too many partner applications submitted recently. Please wait a minute and try again.", "error")
-        return render_template("partner_register.html", sponsor_code_val=sponsor_code), 429
+        return render_template(
+            "partner_register.html",
+            sponsor_code_val=sponsor_code,
+            referral_packages=referral_packages,
+        ), 429
 
     name = request.form.get("name", "").strip()
     email = request.form.get("email", "").strip().lower()
@@ -2941,6 +2951,7 @@ def partner_apply() -> Any:
     password_confirm = request.form.get("password_confirm", "")
     sponsor_choice = request.form.get("sponsor_choice", "").strip().lower()
     sponsor_code = request.form.get("sponsor_code", "").strip().upper()
+    completed_compulsory_trip = request.form.get("completed_compulsory_trip", "").strip()[:160]
     bank_name = request.form.get("bank_name", "").strip()
     bank_account_number = request.form.get("bank_account_number", "").strip()
     bank_ifsc = request.form.get("bank_ifsc", "").strip().upper()
@@ -2971,9 +2982,28 @@ def partner_apply() -> Any:
     elif password != password_confirm:
         flash("Passwords do not match.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
+    elif referral_packages and not completed_compulsory_trip:
+        flash("Please select the compulsory TravelEasy Referral Program tour package you have completed.", "error")
+        return redirect(url_for("partner_register_page", ref=sponsor_code))
     elif g.db.execute("SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) AND role='agent'", (email,)).fetchone():
         flash("A partner/agent account with that email already exists. Sign in or use another email.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
+
+    if completed_compulsory_trip:
+        matched_rp = next(
+            (
+                rp for rp in referral_packages
+                if rp["id"] == completed_compulsory_trip or rp["title"] == completed_compulsory_trip
+            ),
+            None,
+        )
+        if matched_rp:
+            trip_label = f"{matched_rp['title']} — {matched_rp['destination']} (₹{matched_rp['price_paise'] / 100:,.0f})"
+        else:
+            trip_label = completed_compulsory_trip
+        compulsory_note = f"Compulsory Trip Completed: {trip_label}"
+    else:
+        compulsory_note = None
 
     try:
         with g.db:
@@ -2987,13 +3017,19 @@ def partner_apply() -> Any:
             parent_path = parent["path"] if parent else "/"
             cur_a = g.db.execute(
                 """INSERT INTO agents(user_id, code, level, depth, path, parent_id, status, phone, kyc_status,
-                                      bank_name, bank_account_number, bank_ifsc, bank_account_holder)
-                   VALUES (?, ?, ?, ?, ?, ?, 'pending_approval', ?, 'pending', ?, ?, ?, ?)""",
+                                      bank_name, bank_account_number, bank_ifsc, bank_account_holder, notes)
+                   VALUES (?, ?, ?, ?, ?, ?, 'pending_approval', ?, 'pending', ?, ?, ?, ?, ?)""",
                 (user_id, temp_code, depth, depth, parent_path, parent["id"] if parent else None, phone,
-                 bank_name or None, bank_account_number or None, bank_ifsc or None, bank_account_holder or None)
+                 bank_name or None, bank_account_number or None, bank_ifsc or None, bank_account_holder or None, compulsory_note)
             )
             agent_id = cur_a.lastrowid
-            audit("Partner recruit application initiated", "agent", agent_id)
+            audit(
+                "Partner recruit application initiated",
+                "agent",
+                agent_id,
+                None,
+                {"completed_compulsory_trip": completed_compulsory_trip} if completed_compulsory_trip else None,
+            )
 
         # EXIT THE REGISTRATION LOOP CLEANLY:
         # Redirect to login page with clear flash instructions (keeps public website clean)
@@ -3411,7 +3447,8 @@ def trip_details(package_id: int) -> Any:
 @app.route("/partner-program")
 @app.route("/referral-program")
 def referral_program() -> Any:
-    return render_template("referral_program.html")
+    referral_packages = get_referral_program_packages(g.db, active_only=True)
+    return render_template("referral_program.html", referral_packages=referral_packages)
 
 
 @app.post("/reviews/<int:booking_id>")
@@ -4155,7 +4192,7 @@ def dashboard() -> Any:
 
     pending_partners = g.db.execute(
         """SELECT a.id, a.code, a.depth, a.status, COALESCE(a.kyc_status,'pending') AS kyc_status, a.phone, a.created_at,
-                  a.bank_name, a.bank_account_number, a.bank_ifsc, a.bank_account_holder,
+                  a.bank_name, a.bank_account_number, a.bank_ifsc, a.bank_account_holder, a.notes,
                   u.name, u.email,
                   p.code AS sponsor_code, pu.name AS sponsor_name, p.depth AS sponsor_depth
            FROM agents a
@@ -4177,7 +4214,7 @@ def dashboard() -> Any:
 
     hierarchy_agents = g.db.execute(
         """SELECT a.id, a.parent_id, a.code, a.depth, a.level, a.path, a.status,
-                  COALESCE(a.kyc_status, 'verified') AS kyc_status, a.kyc_notes,
+                  COALESCE(a.kyc_status, 'verified') AS kyc_status, a.kyc_notes, a.notes,
                   a.phone, a.created_at, a.approved_at,
                   u.name, u.email, u.is_active,
                   p.code AS parent_code, pu.name AS parent_name,
@@ -5086,11 +5123,19 @@ def dashboard() -> Any:
     for dep_item in _get_bookable_departures(g.db):
         bookable_departures_by_pkg.setdefault(int(dep_item["package_id"]), []).append(dep_item)
 
+    pkg_section = request.args.get("pkg_section", "standard").strip().lower()
+    if pkg_section not in ("standard", "referral"):
+        pkg_section = "standard"
+    referral_packages = get_referral_program_packages(g.db) if role in ("admin", "agent") else []
+    referral_package_edit_map = {str(rp["id"]): rp for rp in referral_packages}
+
     return render_template(
         "dashboard.html", view=view, period=period, period_label=period_label,
         start_date=start_iso or start_date_arg, end_date=end_iso or end_date_arg,
         date_presets=admin_reports.DATE_PRESETS, report_catalog=admin_reports.REPORT_CATALOG,
-        packages=packages, all_packages=all_packages, package_edit_map=package_edit_map, bookings=bookings, stats=stats,
+        packages=packages, all_packages=all_packages, package_edit_map=package_edit_map,
+        pkg_section=pkg_section, referral_packages=referral_packages, referral_package_edit_map=referral_package_edit_map,
+        bookings=bookings, stats=stats,
         bookings_total_count=bookings_total_count, bookings_page=page, bookings_total_pages=bookings_total_pages,
         bq=bq, b_pkg=b_pkg, b_dep=b_dep, b_status=b_status, b_pay=b_pay,
         cutoff_90d_date=cutoff_90d_date, show_archived_90d=show_archived_90d, archived_90d_count=archived_90d_count,
@@ -5842,6 +5887,382 @@ def _save_uploaded_package_image(file_storage: Any) -> str | None:
     stored_name = f"pkg_{secrets.token_hex(6)}{ext}"
     file_storage.save(pkg_img_dir / stored_name)
     return f"uploads/packages/{stored_name}"
+
+
+def _default_referral_program_packages(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Build the default 7 compulsory Referral Program Tour Packages without altering DB schema."""
+    starter = [
+        {
+            "id": "REF-1",
+            "title": "Goa Coastal & Fort Escape (Referral Compulsory)",
+            "destination": "Goa, India",
+            "category": "Referral Compulsory",
+            "duration": "3 Days / 2 Nights",
+            "price_paise": 1199900,
+            "capacity": 30,
+            "status": "active",
+            "image_file": "gallery-coast.jpg",
+            "official_url": "https://goa-tourism.com/",
+            "activities": "North Goa beaches, Aguada Fort walk, Fontainhas Latin Quarter heritage tour, Mandovi sunset cruise",
+            "upcoming_dates": "15th & 30th Every Month",
+            "description": "Compulsory agent orientation & coastal immersion tour across North & South Goa heritage forts and shores.",
+            "stay_type": "3-Star Boutique Beach Resort (Twin Sharing)",
+            "meal_plan": "Daily Buffet Breakfast & 1 Coastal Dinner",
+            "transport": "AC Coach / Sedan Transfers & Local Sightseeing",
+            "inclusions": "2 Nights boutique resort accommodation\nDaily breakfast\nAguada Fort & Old Goa churches guided tour\nSunset river cruise & partner orientation briefing",
+            "exclusions": "Personal expenses & water sports\nLunches and alcoholic beverages\nAir/rail tickets to Goa",
+            "itinerary": "Day 1 — Arrive in Goa, check-in, partner orientation briefing & Baga-Calangute coastal walk.\nDay 2 — Fort Aguada, Old Goa UNESCO heritage churches, Fontainhas walk & sunset cruise.\nDay 3 — Breakfast, Colva shoreline visit, wrap-up assessment & departure.",
+        },
+        {
+            "id": "REF-2",
+            "title": "Gokarna Beach & Temple Trail (Referral Compulsory)",
+            "destination": "Gokarna, Karnataka",
+            "category": "Referral Compulsory",
+            "duration": "3 Days / 2 Nights",
+            "price_paise": 1199900,
+            "capacity": 25,
+            "status": "active",
+            "image_file": "gallery-udupi.jpg",
+            "official_url": "https://www.karnatakatourism.org/",
+            "activities": "Om Beach & Kudle Beach coastal trek, Mahabaleshwar Temple visit, Mirjan Fort exploration",
+            "upcoming_dates": "10th & 25th Every Month",
+            "description": "Compulsory scenic coastal & temple circuit covering Gokarna cliff beaches and historic Konkan trails.",
+            "stay_type": "Boutique Eco Beach Stay / Cottages",
+            "meal_plan": "Daily Breakfast & Coastal Dinner",
+            "transport": "Private AC Coach / Tempo Traveller",
+            "inclusions": "2 Nights coastal stay\nDaily breakfast & 1 traditional dinner\nGuided Om-Kudle-Paradise beach trek\nMirjan Fort & Mahabaleshwar temple heritage walk",
+            "exclusions": "Personal shopping & boat rentals\nLunches not listed\nPersonal travel insurance",
+            "itinerary": "Day 1 — Arrive in Gokarna, check-in, sunset at Kudle Beach & welcome briefing.\nDay 2 — Morning Mahabaleshwar Temple visit, Om Beach cliff trek & Mirjan Fort exploration.\nDay 3 — Sunrise beach walk, breakfast, checkout & onward return.",
+        },
+        {
+            "id": "REF-3",
+            "title": "Maharashtra Sahyadri & Heritage Retreat (Referral Compulsory)",
+            "destination": "Lonavala, Mahabaleshwar & Pune, Maharashtra",
+            "category": "Referral Compulsory",
+            "duration": "3 Days / 2 Nights",
+            "price_paise": 1199900,
+            "capacity": 25,
+            "status": "active",
+            "image_file": "gallery-heritage.jpg",
+            "official_url": "https://www.maharashtratourism.gov.in/",
+            "activities": "Karla Caves, Lohagad Fort viewpoint, Panchgani Table Land & Pratapgad heritage walk",
+            "upcoming_dates": "5th & 20th Every Month",
+            "description": "Compulsory Sahyadri hills and Maratha heritage field tour across Lonavala, Panchgani, and Mahabaleshwar.",
+            "stay_type": "3-Star Hill Retreat Resort",
+            "meal_plan": "Daily Breakfast & Traditional Maharashtrian Dinner",
+            "transport": "AC SUV / Mini Coach Transfers",
+            "inclusions": "2 Nights hill resort accommodation\nDaily breakfast\nKarla Caves & Lohagad sightseeing\nPanchgani Table Land & Mapro Garden excursion",
+            "exclusions": "Monument camera fees & personal expenses\nLunches during transit\nOptional pony/adventure rides",
+            "itinerary": "Day 1 — Pune pickup to Lonavala, Karla Caves & Bhushi valley overlook.\nDay 2 — Drive to Mahabaleshwar & Panchgani Table Land, Arthur's Seat & local strawberry farms.\nDay 3 — Morning hilltop viewpoint, breakfast & drop-off at Pune.",
+        },
+    ]
+
+    # Include 4 existing TravelEasy domestic tour packages from the live packages catalog
+    existing_rows = db.execute(
+        """SELECT p.*, d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary
+           FROM packages p
+           LEFT JOIN package_details d ON d.package_id = p.id
+           WHERE p.status = 'active'
+             AND (p.title LIKE '%Kerala%' OR p.title LIKE '%Taj Mahal%' OR p.title LIKE '%Jaisalmer%' OR p.title LIKE '%Manali%')
+           ORDER BY p.id
+           LIMIT 4"""
+    ).fetchall()
+    if len(existing_rows) < 4:
+        existing_rows = db.execute(
+            """SELECT p.*, d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary
+               FROM packages p
+               LEFT JOIN package_details d ON d.package_id = p.id
+               WHERE p.status = 'active'
+               ORDER BY p.id
+               LIMIT 4"""
+        ).fetchall()
+
+    for idx, r in enumerate(existing_rows, start=4):
+        inc_txt, exc_txt = _split_inclusions_exclusions(r["inclusions"])
+        starter.append({
+            "id": f"REF-{idx}",
+            "source_package_id": int(r["id"]),
+            "title": r["title"],
+            "destination": r["destination"],
+            "category": r["category"] or "Referral Compulsory",
+            "duration": r["duration"],
+            "price_paise": int(r["price_paise"] or 0),
+            "capacity": int(r["capacity"] or 20),
+            "status": "active",
+            "image_file": r["image_file"] or "place-tajmahal.jpg",
+            "official_url": r["official_url"] or "",
+            "activities": r["activities"] or "",
+            "upcoming_dates": r["upcoming_dates"] or "Monthly Scheduled Batches",
+            "description": r["description"] or "",
+            "stay_type": r["stay_type"] or "Comfortable Star Accommodation",
+            "meal_plan": r["meal_plan"] or "Daily Breakfast & Selected Meals",
+            "transport": r["transport"] or "Private AC Transfers",
+            "inclusions": inc_txt,
+            "exclusions": exc_txt or "Personal expenses & tips\nAirfare / Rail tickets unless specified",
+            "itinerary": r["itinerary"] or "",
+        })
+
+    for item in starter:
+        item["price"] = f"{int(item['price_paise']) / 100:.2f}"
+    return starter
+
+
+def get_referral_program_packages(db: sqlite3.Connection, active_only: bool = False) -> list[dict[str, Any]]:
+    """Read Compulsory Referral Program Tour Packages from existing app_settings table."""
+    items: list[dict[str, Any]] = []
+    try:
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='referral_program_packages'"
+        ).fetchone()
+        if row and row["setting_value"]:
+            parsed = json.loads(row["setting_value"])
+            if isinstance(parsed, list):
+                items = parsed
+    except Exception:
+        items = []
+
+    if not items:
+        items = _default_referral_program_packages(db)
+        try:
+            save_referral_program_packages(db, items)
+            db.commit()
+        except Exception:
+            pass
+
+    cleaned: list[dict[str, Any]] = []
+    for rp in items:
+        if not isinstance(rp, dict):
+            continue
+        p_paise = int(rp.get("price_paise") or 0)
+        rp_copy = dict(rp)
+        rp_copy["price_paise"] = p_paise
+        rp_copy["price"] = f"{p_paise / 100:.2f}"
+        rp_copy["status"] = rp_copy.get("status") or "active"
+        rp_copy["capacity"] = int(rp_copy.get("capacity") or 20)
+        if active_only and rp_copy["status"] != "active":
+            continue
+        cleaned.append(rp_copy)
+    return cleaned
+
+
+def save_referral_program_packages(db: sqlite3.Connection, items: list[dict[str, Any]]) -> None:
+    db.execute(
+        """INSERT INTO app_settings(setting_key, setting_value, updated_at)
+           VALUES('referral_program_packages', ?, datetime('now'))
+           ON CONFLICT(setting_key) DO UPDATE SET
+             setting_value = excluded.setting_value,
+             updated_at = datetime('now')""",
+        (json.dumps(items, ensure_ascii=False),),
+    )
+
+
+@app.post("/admin/referral-packages")
+@permission_required("packages")
+def create_referral_package() -> Any:
+    import_pkg_id = request.form.get("import_package_id", type=int)
+    items = get_referral_program_packages(g.db)
+    try:
+        if import_pkg_id:
+            src = g.db.execute(
+                """SELECT p.*, d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary
+                   FROM packages p LEFT JOIN package_details d ON d.package_id = p.id
+                   WHERE p.id=?""",
+                (import_pkg_id,),
+            ).fetchone()
+            if not src:
+                raise ValueError("Selected existing package was not found.")
+            inc_txt, exc_txt = _split_inclusions_exclusions(src["inclusions"])
+            new_id = f"REF-{secrets.token_hex(3).upper()}"
+            price_override = request.form.get("import_price", "").strip()
+            price_paise = money_to_paise(price_override) if price_override else int(src["price_paise"] or 0)
+            new_item = {
+                "id": new_id,
+                "source_package_id": int(src["id"]),
+                "title": src["title"],
+                "destination": src["destination"],
+                "category": src["category"] or "Referral Compulsory",
+                "duration": src["duration"],
+                "price_paise": price_paise,
+                "price": f"{price_paise / 100:.2f}",
+                "capacity": int(src["capacity"] or 25),
+                "status": "active",
+                "image_file": src["image_file"] or "place-tajmahal.jpg",
+                "official_url": src["official_url"] or "",
+                "activities": src["activities"] or "",
+                "upcoming_dates": src["upcoming_dates"] or "Monthly Scheduled Batches",
+                "description": src["description"] or "",
+                "stay_type": src["stay_type"] or "Comfortable Star Stay",
+                "meal_plan": src["meal_plan"] or "Daily Breakfast",
+                "transport": src["transport"] or "Private AC Transfers",
+                "inclusions": inc_txt,
+                "exclusions": exc_txt,
+                "itinerary": src["itinerary"] or "",
+            }
+            items.append(new_item)
+            with immediate_tx(g.db):
+                save_referral_program_packages(g.db, items)
+                audit("Added existing package to Referral Program", "referral_package", new_id, None, {"title": src["title"]})
+            flash(f"Added '{src['title']}' to Compulsory Referral Program Tour Packages.", "success")
+            return redirect(url_for("dashboard", view="packages", pkg_section="referral"))
+
+        title = request.form.get("title", "").strip()
+        destination = request.form.get("destination", "").strip()
+        category = request.form.get("category", "Referral Compulsory").strip()[:40]
+        duration = request.form.get("duration", "").strip()
+        description = request.form.get("description", "").strip()
+        stay_type = request.form.get("stay_type", "").strip()
+        meal_plan = request.form.get("meal_plan", "").strip()
+        transport = request.form.get("transport", "").strip()
+        inclusions = request.form.get("inclusions", "").strip()
+        exclusions = request.form.get("exclusions", "").strip()
+        itinerary = request.form.get("itinerary", "").strip()
+        image_file = request.form.get("image_file", "").strip() or "gallery-coast.jpg"
+        official_url = request.form.get("official_url", "").strip()
+        activities = request.form.get("activities", "").strip()
+        upcoming_dates = request.form.get("departure_dates", "").strip()
+        capacity = request.form.get("capacity", type=int) or 25
+        price = money_to_paise(request.form.get("price", ""))
+
+        if not title or not destination or not duration or not description or len(title) > 120 or not 1 <= capacity <= 10000:
+            raise ValueError("Complete Title, Destination, Duration, Price, Capacity (1-10,000), and Description.")
+        if official_url:
+            parsed = urlsplit(official_url)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+                raise ValueError("Official Tourism URL must begin with http:// or https://.")
+        uploaded_img = _save_uploaded_package_image(request.files.get("image_upload"))
+        if uploaded_img:
+            image_file = uploaded_img
+
+        new_id = f"REF-{secrets.token_hex(3).upper()}"
+        new_item = {
+            "id": new_id,
+            "title": title,
+            "destination": destination,
+            "category": category or "Referral Compulsory",
+            "duration": duration,
+            "price_paise": price,
+            "price": f"{price / 100:.2f}",
+            "capacity": capacity,
+            "status": "active",
+            "image_file": image_file,
+            "official_url": official_url,
+            "activities": activities,
+            "upcoming_dates": upcoming_dates or "Monthly Scheduled Batches",
+            "description": description,
+            "stay_type": stay_type or "Comfortable Star Accommodation",
+            "meal_plan": meal_plan or "Daily Breakfast",
+            "transport": transport or "AC Coach / Sedan Transfers",
+            "inclusions": inclusions or "Partner qualification tour inclusions",
+            "exclusions": exclusions,
+            "itinerary": itinerary or "Day-by-day schedule provided upon booking.",
+        }
+        items.append(new_item)
+        with immediate_tx(g.db):
+            save_referral_program_packages(g.db, items)
+            audit("Referral Program tour package created", "referral_package", new_id, None, {"title": title, "price_paise": price})
+        flash(f"Referral Program package '{title}' added successfully.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="packages", pkg_section="referral"))
+
+
+@app.post("/admin/referral-packages/<string:ref_id>/edit")
+@permission_required("packages")
+def edit_referral_package(ref_id: str) -> Any:
+    items = get_referral_program_packages(g.db)
+    idx = next((i for i, rp in enumerate(items) if str(rp.get("id")) == ref_id), None)
+    if idx is None:
+        abort(404)
+    cur = items[idx]
+    try:
+        title = request.form.get("title", "").strip()
+        destination = request.form.get("destination", "").strip()
+        category = request.form.get("category", "Referral Compulsory").strip()[:40]
+        duration = request.form.get("duration", "").strip()
+        description = request.form.get("description", "").strip()
+        stay_type = request.form.get("stay_type", "").strip()
+        meal_plan = request.form.get("meal_plan", "").strip()
+        transport = request.form.get("transport", "").strip()
+        inclusions = request.form.get("inclusions", "").strip()
+        exclusions = request.form.get("exclusions", "").strip()
+        itinerary = request.form.get("itinerary", "").strip()
+        image_file = request.form.get("image_file", "").strip()
+        official_url = request.form.get("official_url", "").strip()
+        activities = request.form.get("activities", "").strip()
+        upcoming_dates = request.form.get("departure_dates", "").strip()
+        capacity = request.form.get("capacity", type=int) or 25
+        price = money_to_paise(request.form.get("price", ""))
+
+        if not title or not destination or not duration or not description or len(title) > 120 or not 1 <= capacity <= 10000:
+            raise ValueError("Complete Title, Destination, Duration, Price, Capacity (1-10,000), and Description.")
+        if official_url:
+            parsed = urlsplit(official_url)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+                raise ValueError("Official Tourism URL must begin with http:// or https://.")
+        uploaded_img = _save_uploaded_package_image(request.files.get("image_upload"))
+        final_img = uploaded_img or image_file or cur.get("image_file") or "gallery-coast.jpg"
+
+        updated = dict(cur)
+        updated.update({
+            "title": title,
+            "destination": destination,
+            "category": category or "Referral Compulsory",
+            "duration": duration,
+            "price_paise": price,
+            "price": f"{price / 100:.2f}",
+            "capacity": capacity,
+            "image_file": final_img,
+            "official_url": official_url,
+            "activities": activities,
+            "upcoming_dates": upcoming_dates or cur.get("upcoming_dates") or "Monthly Scheduled Batches",
+            "description": description,
+            "stay_type": stay_type or "Comfortable Star Accommodation",
+            "meal_plan": meal_plan or "Daily Breakfast",
+            "transport": transport or "AC Coach / Sedan Transfers",
+            "inclusions": inclusions,
+            "exclusions": exclusions,
+            "itinerary": itinerary,
+        })
+        items[idx] = updated
+        with immediate_tx(g.db):
+            save_referral_program_packages(g.db, items)
+            audit("Referral Program tour package updated", "referral_package", ref_id, {"title": cur.get("title")}, {"title": title, "price_paise": price})
+        flash(f"Referral Program package '{title}' updated.", "success")
+    except ValueError as err:
+        flash(str(err), "error")
+    return redirect(url_for("dashboard", view="packages", pkg_section="referral"))
+
+
+@app.post("/admin/referral-packages/<string:ref_id>/toggle")
+@permission_required("packages")
+def toggle_referral_package(ref_id: str) -> Any:
+    items = get_referral_program_packages(g.db)
+    idx = next((i for i, rp in enumerate(items) if str(rp.get("id")) == ref_id), None)
+    if idx is None:
+        abort(404)
+    old_status = items[idx].get("status", "active")
+    new_status = "archived" if old_status == "active" else "active"
+    items[idx]["status"] = new_status
+    with immediate_tx(g.db):
+        save_referral_program_packages(g.db, items)
+        audit(f"Referral package toggled to {new_status}", "referral_package", ref_id)
+    flash(f"Referral package '{items[idx]['title']}' is now {new_status}.", "success")
+    return redirect(url_for("dashboard", view="packages", pkg_section="referral"))
+
+
+@app.post("/admin/referral-packages/<string:ref_id>/delete")
+@permission_required("packages")
+def delete_referral_package(ref_id: str) -> Any:
+    items = get_referral_program_packages(g.db)
+    target = next((rp for rp in items if str(rp.get("id")) == ref_id), None)
+    if target is None:
+        abort(404)
+    remaining = [rp for rp in items if str(rp.get("id")) != ref_id]
+    with immediate_tx(g.db):
+        save_referral_program_packages(g.db, remaining)
+        audit("Referral package deleted", "referral_package", ref_id, {"title": target.get("title")}, None)
+    flash(f"Removed '{target.get('title')}' from Referral Program Tour Packages.", "success")
+    return redirect(url_for("dashboard", view="packages", pkg_section="referral"))
 
 
 @app.post("/packages")

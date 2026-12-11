@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
   <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}?v=11">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=26">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=17">
   <style>
     /* TravelEasy Phase 2 Admin Black & Orange Polish & Collapsible Sidebar */
@@ -83,7 +83,10 @@
     <div class="workspace-label">WORKSPACE</div>
     <nav class="nav-menu">
       <a class="nav-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}">Overview</a>
-      <a class="nav-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}">{% if g.user.role == 'admin' %}Tour Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %} <span class="nav-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span></a>
+      <a class="nav-link {{ 'active' if view == 'packages' and pkg_section != 'referral' }}" href="{{ url_for('dashboard', view='packages') }}">{% if g.user.role == 'admin' %}Tour Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %} <span class="nav-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span></a>
+      {% if g.user.role == 'admin' %}
+        <a class="nav-link {{ 'active' if view == 'packages' and pkg_section == 'referral' }}" href="{{ url_for('dashboard', view='packages', pkg_section='referral') }}">Referral Tour Packages <span class="nav-count" style="background: #fff7ed; color: #c2410c;">{{ referral_packages|length }}</span></a>
+      {% endif %}
       <a class="nav-link {{ 'active' if view == 'bookings' }}" href="{{ url_for('dashboard', view='bookings') }}">{% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %} {% if g.user.role == 'admin' and stats.pending_bookings %}<span class="nav-count" style="background: #fbf1de; color: #9c7940;">{{ stats.pending_bookings }}</span>{% endif %}</a>
       {% if g.user.role == 'agent' %}
         <a class="nav-link {{ 'active' if view == 'book_client' }}" href="{{ url_for('dashboard', view='book_client') }}" style="background: #eef7ee; color: #1c4b27; font-weight: 700;">Book for Client</a>
@@ -91,21 +94,29 @@
         <a class="nav-link {{ 'active' if view == 'team' }}" href="{{ url_for('dashboard', view='team') }}">My Travel Circle</a>
       {% endif %}
       {% if g.user.role == 'admin' %}
-        <div class="workspace-label nav-spacer">ADMINISTRATION</div>
+        <div class="workspace-label nav-spacer">OPERATIONS &amp; INVENTORY</div>
         {% if has_permission('overview') %}
           <a class="nav-link {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}">Visual Analytics <span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">Live</span></a>
         {% endif %}
         {% if has_permission('departures') %}
           <a class="nav-link {{ 'active' if view == 'departures' }}" href="{{ url_for('dashboard', view='departures') }}">Departures &amp; Holds <span class="nav-count">{{ departures|length if departures is defined else 0 }}</span></a>
         {% endif %}
+        {% if has_permission('customers') %}
+          <a class="nav-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}">Customers <span class="nav-count">{{ stats.customers }}</span></a>
+        {% endif %}
+        {% if has_permission('inquiries') %}
+          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}">Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
+        {% endif %}
+        {% if has_permission('reviews') %}
+          <a class="nav-link {{ 'active' if view == 'reviews' }}" href="{{ url_for('dashboard', view='reviews') }}">Traveler Reviews</a>
+        {% endif %}
+
+        <div class="workspace-label nav-spacer">PARTNERS &amp; FINANCE</div>
         {% if has_permission('agent_manage') %}
           <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}">Agent Applications {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('agents') %}
           <a class="nav-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}">Partner Hierarchy <span class="nav-count">{{ hierarchy_agents|length }}</span></a>
-        {% endif %}
-        {% if has_permission('customers') %}
-          <a class="nav-link {{ 'active' if view in ('customers','customer_detail') }}" href="{{ url_for('dashboard', view='customers') }}">Customers <span class="nav-count">{{ stats.customers }}</span></a>
         {% endif %}
         {% if has_permission('commissions') %}
           <a class="nav-link {{ 'active' if view == 'commissions' }}" href="{{ url_for('dashboard', view='commissions') }}">Commission &amp; Ledger</a>
@@ -119,9 +130,8 @@
         {% if has_permission('reports') %}
           <a class="nav-link {{ 'active' if view == 'reports' }}" href="{{ url_for('dashboard', view='reports') }}">Reports &amp; Exports</a>
         {% endif %}
-        {% if has_permission('inquiries') %}
-          <a class="nav-link {{ 'active' if view == 'inquiries' }}" href="{{ url_for('dashboard', view='inquiries') }}">Contact Inbox {% if stats.new_inquiries %}<span class="nav-count" style="background: #eef7eb; color: #2d6b3c;">{{ stats.new_inquiries }}</span>{% endif %}</a>
-        {% endif %}
+
+        <div class="workspace-label nav-spacer">CRM &amp; GROWTH</div>
         {% if has_permission('crm') %}
           <details {{ 'open' if view == 'crm' }} style="margin: 2px 0;">
             <summary class="nav-link {{ 'active' if view == 'crm' }}" style="cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center;">
@@ -217,10 +227,16 @@
         <a class="mobile-drawer-link {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}">
           Overview
         </a>
-        <a class="mobile-drawer-link {{ 'active' if view == 'packages' }}" href="{{ url_for('dashboard', view='packages') }}">
+        <a class="mobile-drawer-link {{ 'active' if view == 'packages' and pkg_section != 'referral' }}" href="{{ url_for('dashboard', view='packages') }}">
           {% if g.user.role == 'admin' %}Manage Packages{% elif g.user.role == 'agent' %}Tour Packages{% else %}Explore Trips{% endif %}
           <span class="link-count">{{ stats.active_packages if stats.active_packages is defined else packages|length }}</span>
         </a>
+        {% if g.user.role == 'admin' %}
+          <a class="mobile-drawer-link {{ 'active' if view == 'packages' and pkg_section == 'referral' }}" href="{{ url_for('dashboard', view='packages', pkg_section='referral') }}">
+            Referral Program Tour Packages
+            <span class="link-count">{{ referral_packages|length }}</span>
+          </a>
+        {% endif %}
         <a class="mobile-drawer-link {{ 'active' if view == 'bookings' }}" href="{{ url_for('dashboard', view='bookings') }}">
           {% if g.user.role == 'agent' %}Referred Bookings{% else %}Bookings Ledger{% endif %}
           {% if g.user.role == 'admin' and stats.pending_bookings %}<span class="link-count">{{ stats.pending_bookings }}</span>{% endif %}
@@ -398,9 +414,8 @@
             {% endfor %}
           </div>
         </div>
-        <a href="{{ url_for('dashboard', view='guide') }}" class="admin-guide-pill" title="View Architecture, Commission Engine & Live Credentials"><span>📑 Guide &amp; Credentials</span></a>
-        <span class="today-label" id="today-label"></span>
-        <span class="status-pill"><span class="live-dot"></span> All systems live</span>
+        <a href="{{ url_for('dashboard', view='guide') }}" class="admin-guide-pill" title="View Architecture, Commission Engine &amp; Live Credentials"><span>📑 Guide</span></a>
+        <span class="status-pill"><span class="live-dot"></span> Live</span>
         <form method="post" action="{{ url_for('logout') }}" style="display:inline; margin:0;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button type="submit" class="topbar-logout-btn" title="Sign out of your account">
@@ -485,51 +500,65 @@
           </div>
         </form>
 
-        <!-- ADMIN LIVE ACTION ALERTS BANNER -->
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
-          <a href="{{ url_for('dashboard', view='bookings') }}" class="mini-action" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; text-decoration:none;">🆕 New Bookings (24h): <strong>{{ stats.new_bookings_24h }}</strong></a>
-          <a href="{{ url_for('dashboard', view='departures') }}" class="mini-action" style="background:#f0fdf4; color:#15803d; border-color:#bbf7d0; text-decoration:none;">🗓️ Upcoming Departures (7d): <strong>{{ stats.upcoming_departures_7d }}</strong></a>
-          <a href="{{ url_for('dashboard', view='finance') }}" class="mini-action" style="background:{{ '#fff1f2' if stats.pending_refunds else '#f8fafc' }}; color:{{ '#be123c' if stats.pending_refunds else '#475569' }}; border-color:{{ '#fecdd3' if stats.pending_refunds else '#e2e8f0' }}; text-decoration:none;">↩ Pending Refunds: <strong>{{ stats.pending_refunds }}</strong></a>
-        </div>
-        {% if stats.pending_withdrawals > 0 or stats.new_inquiries > 0 or stats.pending_bookings > 0 or stats.pending_kyc > 0 or stats.low_seat_departures > 0 or stats.pending_refunds > 0 %}
-          <div style="display: grid; gap: 8px; margin-bottom: 20px;">
-            {% if stats.pending_refunds > 0 %}
-              <div class="admin-alerts-banner" style="background: #fff1f2; border-color: #fecdd3; color: #9f1239;">
-                <span>↩ <strong>Pending Refunds Queue:</strong> {{ stats.pending_refunds }} customer refund request(s) awaiting finance settlement.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='finance') }}">Open Finance Desk ➔</a>
+        <!-- ADMIN LIVE ACTION CENTER (CLEAN CONSOLIDATED QUEUE) -->
+        {% if stats.pending_partners or stats.pending_withdrawals > 0 or stats.new_inquiries > 0 or stats.pending_bookings > 0 or stats.pending_kyc > 0 or stats.low_seat_departures > 0 or stats.pending_refunds > 0 %}
+          <section class="admin-action-center panel" style="padding: 14px 18px; margin-bottom: 20px; border-left: 4px solid {{ '#e11d48' if (stats.pending_partners or stats.pending_refunds) else '#ea580c' }};">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 14px;">⚡</span>
+                <strong style="font-size: 13px; color: #0f172a; letter-spacing: 0.01em;">Action Center</strong>
+                <span style="font-size: 11.5px; color: #64748b;">Real-time queues requiring attention</span>
               </div>
-            {% endif %}
-            {% if stats.pending_withdrawals > 0 %}
-              <div class="admin-alerts-banner">
-                <span>⚠️ <strong>Payout Requests Pending:</strong> {{ stats.pending_withdrawals }} partner withdrawal(s) ({{ (stats.pending_settlements_paise / 100)|inr }}) awaiting review &amp; settlement.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='wallet') }}">Review Payouts ➔</a>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <a href="{{ url_for('dashboard', view='bookings') }}" class="mini-action" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;">24h Bookings: <strong>{{ stats.new_bookings_24h }}</strong></a>
+                <a href="{{ url_for('dashboard', view='departures') }}" class="mini-action" style="background:#f0fdf4; color:#15803d; border-color:#bbf7d0;">7d Departures: <strong>{{ stats.upcoming_departures_7d }}</strong></a>
               </div>
-            {% endif %}
-            {% if stats.pending_kyc > 0 %}
-              <div class="admin-alerts-banner" style="background: #fff7ed; border-color: #fed7aa; color: #9a3412;">
-                <span>🪪 <strong>Pending Partner KYC Verification:</strong> {{ stats.pending_kyc }} partner profile(s) waiting for KYC review.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='agents', ag_kyc='pending') }}">Verify KYC ➔</a>
-              </div>
-            {% endif %}
-            {% if stats.low_seat_departures > 0 %}
-              <div class="admin-alerts-banner" style="background: #fef2f2; border-color: #fecaca; color: #991b1b;">
-                <span>🗓️ <strong>Low Seat Alert:</strong> {{ stats.low_seat_departures }} upcoming departure(s) have &le; 3 seats remaining.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='departures') }}">Check Departures ➔</a>
-              </div>
-            {% endif %}
-            {% if stats.new_inquiries > 0 %}
-              <div class="admin-alerts-banner info">
-                <span>✉️ <strong>New Guest Messages:</strong> {{ stats.new_inquiries }} unread website inquiry awaiting response.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='inquiries') }}">Open Inbox ➔</a>
-              </div>
-            {% endif %}
-            {% if stats.pending_bookings > 0 %}
-              <div class="admin-alerts-banner" style="background: #f7faef; border-color: #dce7ce; color: #446830;">
-                <span>💳 <strong>Outstanding Customer Payments:</strong> {{ stats.pending_bookings }} unpaid booking hold(s) totalling {{ (stats.outstanding_payments / 100)|inr }}.</span>
-                <a class="admin-alert-link" href="{{ url_for('dashboard', view='bookings', pay_status='pay_later') }}">View Unpaid Bookings ➔</a>
-              </div>
-            {% endif %}
-          </div>
+            </div>
+            <div class="admin-action-pills-grid">
+              {% if stats.pending_partners %}
+                <a href="{{ url_for('dashboard', view='applications') }}" class="action-queue-chip urgent">
+                  <span>🔔 <strong>{{ stats.pending_partners }}</strong> Partner Application{{ 's' if stats.pending_partners > 1 else '' }} Awaiting Approval</span>
+                  <span>Review &rarr;</span>
+                </a>
+              {% endif %}
+              {% if stats.pending_refunds > 0 %}
+                <a href="{{ url_for('dashboard', view='finance') }}" class="action-queue-chip urgent">
+                  <span>↩ <strong>{{ stats.pending_refunds }}</strong> Pending Refund{{ 's' if stats.pending_refunds > 1 else '' }}</span>
+                  <span>Settle &rarr;</span>
+                </a>
+              {% endif %}
+              {% if stats.pending_withdrawals > 0 %}
+                <a href="{{ url_for('dashboard', view='wallet') }}" class="action-queue-chip warn">
+                  <span>💰 <strong>{{ stats.pending_withdrawals }}</strong> Payout Request{{ 's' if stats.pending_withdrawals > 1 else '' }} ({{ (stats.pending_settlements_paise / 100)|inr }})</span>
+                  <span>Review &rarr;</span>
+                </a>
+              {% endif %}
+              {% if stats.pending_kyc > 0 %}
+                <a href="{{ url_for('dashboard', view='agents', ag_kyc='pending') }}" class="action-queue-chip warn">
+                  <span>🪪 <strong>{{ stats.pending_kyc }}</strong> Partner KYC Verification{{ 's' if stats.pending_kyc > 1 else '' }}</span>
+                  <span>Verify &rarr;</span>
+                </a>
+              {% endif %}
+              {% if stats.pending_bookings > 0 %}
+                <a href="{{ url_for('dashboard', view='bookings', pay_status='pay_later') }}" class="action-queue-chip info">
+                  <span>💳 <strong>{{ stats.pending_bookings }}</strong> Unpaid Hold{{ 's' if stats.pending_bookings > 1 else '' }} ({{ (stats.outstanding_payments / 100)|inr }})</span>
+                  <span>View &rarr;</span>
+                </a>
+              {% endif %}
+              {% if stats.low_seat_departures > 0 %}
+                <a href="{{ url_for('dashboard', view='departures') }}" class="action-queue-chip warn">
+                  <span>🗓️ <strong>{{ stats.low_seat_departures }}</strong> Low Seat Departure{{ 's' if stats.low_seat_departures > 1 else '' }} (&le;3 seats)</span>
+                  <span>Check &rarr;</span>
+                </a>
+              {% endif %}
+              {% if stats.new_inquiries > 0 %}
+                <a href="{{ url_for('dashboard', view='inquiries') }}" class="action-queue-chip info">
+                  <span>✉️ <strong>{{ stats.new_inquiries }}</strong> Unread Contact Inquir{{ 'y' if stats.new_inquiries == 1 else 'ies' }}</span>
+                  <span>Inbox &rarr;</span>
+                </a>
+              {% endif %}
+            </div>
+          </section>
         {% endif %}
 
         <!-- EXECUTIVE KPI STATS GRID (BALANCED 3x2 GRID) -->
@@ -601,42 +630,21 @@
           </article>
         </section>
 
-        {% if stats.pending_partners %}
-          <div style="background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%); border: 1.5px solid #fecdd3; border-radius: 14px; padding: 16px 20px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; box-shadow: 0 4px 12px rgba(225, 29, 72, 0.1);">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <span style="font-size: 24px;">🔔</span>
-              <div>
-                <strong style="color: #9f1239; font-size: 14.5px; display: block;">{{ stats.pending_partners }} New Partner Application{{ 's' if stats.pending_partners > 1 else '' }} Awaiting Owner Approval!</strong>
-                <span style="color: #881337; font-size: 12.5px;">Applicants are waiting for your explicit approval to auto-generate their Level Referral Code and activate their TravelEasy partner wallet.</span>
-              </div>
-            </div>
-            <a href="{{ url_for('dashboard', view='applications') }}" class="button" style="background: #e11d48; color: #ffffff; font-weight: 800; border-radius: 9999px; padding: 8px 18px; font-size: 13px; text-decoration: none;">
-              Review Applications Desk &rarr;
-            </a>
-          </div>
-        {% endif %}
-
-        <!-- ADMIN QUICK TAB BAR -->
-        <nav class="admin-tab-nav" aria-label="Admin quick tabs">
-          <a class="admin-tab-btn {{ 'active' if view == 'overview' }}" href="{{ url_for('dashboard', view='overview') }}"><span>◫ Command Overview</span></a>
-          <a class="admin-tab-btn {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #ffe4e6; color: #be123c; font-weight: 800; border: 1px solid #fecdd3;{% endif %}">
+        <!-- CLEAN WRAPPING QUICK WORKSPACE SHORTCUTS -->
+        <nav class="admin-shortcuts-grid" aria-label="Admin quick modules">
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='packages') }}"><span>🧳 Tour Packages</span> <span class="tab-badge">{{ stats.active_packages }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='packages', pkg_section='referral') }}"><span>🎯 Referral Packages</span> <span class="tab-badge">{{ referral_packages|length }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #ffe4e6; color: #be123c; font-weight: 800; border: 1px solid #fecdd3;{% endif %}">
             <span>📝 Agent Applications</span>
             {% if stats.pending_partners %}<span class="tab-badge" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
           </a>
-          <a class="admin-tab-btn {{ 'active' if view == 'analytics' }}" href="{{ url_for('dashboard', view='analytics') }}"><span>📊 Visual Analytics</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='bookings') }}"><span>▤ Bookings</span> <span class="tab-badge">{{ stats.bookings }}</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='departures') }}"><span>🗓️ Departures</span> <span class="tab-badge">{{ departures|length }}</span></a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='bookings') }}"><span>▤ Bookings Ledger</span> <span class="tab-badge">{{ stats.bookings }}</span></a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='customers') }}"><span>👥 Customers</span> <span class="tab-badge">{{ stats.customers }}</span></a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='agents') }}"><span>♧ Partner Hierarchy</span> <span class="tab-badge">{{ hierarchy_agents|length }}</span></a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='finance') }}"><span>🏦 Finance &amp; Accounts</span></a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='reports') }}"><span>📑 Reports (Excel/PDF)</span></a>
-          {% if has_permission('crm') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='crm') }}"><span>🤝 CRM</span></a>{% endif %}
-          {% if has_permission('suppliers') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='suppliers') }}"><span>🏨 Suppliers</span></a>{% endif %}
-          {% if has_permission('marketing') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='marketing') }}"><span>📣 Marketing</span></a>{% endif %}
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='wallet') }}"><span>💰 Payout Queue</span> {% if stats.pending_withdrawals %}<span class="tab-badge" style="background: #ea580c; color: #fff;">{{ stats.pending_withdrawals }}</span>{% endif %}</a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='commissions') }}"><span>◈ Commission Matrix</span></a>
-          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='audit') }}"><span>◷ Audit Trail</span></a>
-          <a class="admin-tab-btn {{ 'active' if view == 'monthly_archive' }}" href="{{ url_for('dashboard', view='monthly_archive') }}"><span>🗓️ Monthly History ({{ cycle_default_start[5:] }}–{{ cycle_default_end[5:] }})</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='agents') }}"><span>♧ Partners</span> <span class="tab-badge">{{ hierarchy_agents|length }}</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='finance') }}"><span>🏦 Finance</span></a>
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='reports') }}"><span>📑 Reports</span></a>
+          {% if has_permission('crm') %}<a class="admin-tab-btn" href="{{ url_for('dashboard', view='crm') }}"><span>🤝 CRM Hub</span></a>{% endif %}
+          <a class="admin-tab-btn" href="{{ url_for('dashboard', view='commissions') }}"><span>◈ Commissions</span></a>
         </nav>
 
         <!-- GRAPHICAL EXECUTIVE INTELLIGENCE & ANALYTICS SECTION -->
@@ -1649,15 +1657,342 @@
     {% elif view == 'packages' %}
       <section class="page-heading">
         <div>
-          <span class="eyebrow">{% if g.user.role == 'admin' %}ADMIN TOUR PACKAGE CONTROLS{% else %}THOUGHTFULLY PUT TOGETHER{% endif %}</span>
-          <h1>{% if g.user.role == 'admin' %}Tour Packages <em>&amp; Escapes.</em>{% else %}A change of <em>scenery.</em>{% endif %}</h1>
+          <span class="eyebrow">
+            {% if g.user.role == 'admin' and pkg_section == 'referral' %}
+              PARTNER QUALIFICATION · COMPULSORY AGENT TOURS
+            {% elif g.user.role == 'admin' %}
+              ADMIN TOUR PACKAGE CONTROLS
+            {% else %}
+              THOUGHTFULLY PUT TOGETHER
+            {% endif %}
+          </span>
+          <h1>
+            {% if g.user.role == 'admin' and pkg_section == 'referral' %}
+              Referral Program <em>Tour Packages.</em>
+            {% elif g.user.role == 'admin' %}
+              Tour Packages <em>&amp; Escapes.</em>
+            {% else %}
+              A change of <em>scenery.</em>
+            {% endif %}
+          </h1>
         </div>
         {% if g.user.role == 'admin' %}
-          <a class="button button-green" href="#create-package-panel">+ Add New Tour Package ↗</a>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            {% if pkg_section == 'referral' %}
+              <a class="button button-secondary" href="{{ url_for('dashboard', view='packages') }}">← All Tour Packages ({{ all_packages|length }})</a>
+              <a class="button button-green" href="#create-package-panel">+ Add Referral Tour Package ↗</a>
+            {% else %}
+              <a class="button button-green" href="#create-package-panel">+ Add New Tour Package ↗</a>
+              <a class="button button-dark" style="background: linear-gradient(135deg, #c2410c, #ea580c); border-color: #c2410c;" href="{{ url_for('dashboard', view='packages', pkg_section='referral') }}">
+                🎯 Referral Program Tour Packages ({{ referral_packages|length }})
+              </a>
+            {% endif %}
+          </div>
         {% endif %}
       </section>
 
-      {% if g.user.role == 'admin' %}
+      {% if g.user.role == 'admin' and pkg_section == 'referral' %}
+        <!-- COMPULSORY REFERRAL PROGRAM TOUR PACKAGES MANAGER -->
+        <div class="admin-action-center panel" style="padding: 16px 20px; margin-bottom: 20px; border-left: 4px solid #ea580c; background: #fffaf5;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div>
+              <strong style="font-size: 14px; color: #9a3412; display: block;">Compulsory Qualification Tours for Aspiring Agents</strong>
+              <span style="font-size: 12.5px; color: #7c2d12;">New applicants selecting the Referral Program must complete one of these {{ referral_packages|length }} compulsory tours and choose it on their Partner Application form. Every option below can be edited, archived, added, or removed cleanly without altering the database schema.</span>
+            </div>
+            <a href="{{ url_for('referral_program') }}#compulsory-packages" target="_blank" rel="noopener noreferrer" class="mini-action" style="background: #ffffff; border-color: #fdba74; color: #c2410c;">View on Public Referral Page ↗</a>
+          </div>
+
+          <!-- Quick Import Existing Standard Tour Package into Referral List -->
+          <form method="post" action="{{ url_for('create_referral_package') }}" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed #fed7aa; display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label style="font-size: 11.5px; font-weight: 700; color: #7c2d12; flex: 1 1 260px;">
+              Import Existing Tour Package Into Referral Program
+              <select name="import_package_id" required style="width: 100%; height: 38px; margin-top: 4px; border: 1px solid #fdba74; border-radius: 8px; padding: 0 10px; background: #fff;">
+                <option value="">-- Choose an existing package --</option>
+                {% for ap in all_packages %}
+                  <option value="{{ ap.id }}">{{ ap.title }} — {{ ap.destination }} ({{ (ap.price_paise / 100)|inr }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700; color: #7c2d12; width: 170px;">
+              Custom Price ₹ (Optional)
+              <input name="import_price" type="number" step="0.01" min="1" placeholder="e.g. 11999" style="width: 100%; height: 38px; margin-top: 4px; border: 1px solid #fdba74; border-radius: 8px; padding: 0 10px; background: #fff;">
+            </label>
+            <button type="submit" class="button button-dark" style="min-height: 38px; height: 38px; padding: 0 16px; border-radius: 8px; background: #c2410c;">+ Import Package</button>
+          </form>
+        </div>
+
+        <section class="panel table-panel" style="margin-bottom: 28px;">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow" style="color: #c2410c;">REFERRAL QUALIFICATION INVENTORY</span>
+              <h2>{{ referral_packages|length }} Compulsory Referral Tour Packages</h2>
+            </div>
+            <input class="table-search" type="search" placeholder="Search referral packages…" data-table-search>
+          </div>
+          <div class="table-scroll">
+            <table class="admin-packages-table">
+              <thead>
+                <tr>
+                  <th>PACKAGE</th>
+                  <th>DESTINATION</th>
+                  <th>CATEGORY</th>
+                  <th>DURATION</th>
+                  <th>PRICE / CAPACITY</th>
+                  <th>STATUS</th>
+                  <th>ADMIN ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for rp in referral_packages %}
+                  <tr>
+                    <td>
+                      <div class="admin-pkg-cell">
+                        <img class="admin-pkg-thumb" src="{{ url_for('static', filename=rp.image_file or 'gallery-coast.jpg') }}" alt="{{ rp.title }}">
+                        <div>
+                          <strong>{{ rp.title }}</strong>
+                          <span class="cell-sub">ID {{ rp.id }}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>{{ rp.destination }}</td>
+                    <td><span class="status-badge" style="background:#fff7ed; color:#c2410c; border:1px solid #fed7aa;">{{ rp.category or 'Referral Compulsory' }}</span></td>
+                    <td>{{ rp.duration }}</td>
+                    <td>
+                      <strong>{{ (rp.price_paise / 100)|inr }}</strong>
+                      <span class="cell-sub">{{ rp.capacity }} seats · {{ rp.upcoming_dates or 'Monthly Batches' }}</span>
+                    </td>
+                    <td>
+                      <span class="status-badge {{ rp.status }}">{{ rp.status|title }}</span>
+                    </td>
+                    <td class="action-cell">
+                      <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
+                        <button type="button" class="mini-action" style="background:#fff7ed; color:#c2410c; border-color:#fdba74;" onclick="loadReferralPackageIntoEditor('{{ rp.id }}')" title="Edit every option for this referral package">
+                          Edit ✎
+                        </button>
+                        <form method="post" action="{{ url_for('toggle_referral_package', ref_id=rp.id) }}" style="margin: 0;">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <button class="mini-action {{ 'danger-action' if rp.status == 'active' }}">
+                            {{ 'Archive' if rp.status == 'active' else 'Activate' }}
+                          </button>
+                        </form>
+                        <form method="post" action="{{ url_for('delete_referral_package', ref_id=rp.id) }}" style="margin: 0;" onsubmit="return confirm('Remove {{ rp.title|replace("'", "") }} from Compulsory Referral Program Tour Packages?');">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <button class="mini-action danger-action" style="background: #fee2e2; color: #b91c1c; border-color: #fca5a5;">Remove ✕</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="7" class="empty-cell">No referral program packages configured yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Comprehensive Create / Edit Referral Program Package Form (Every Option Editable) -->
+        <section class="panel" id="create-package-panel" style="margin-bottom: 28px; border-top: 4px solid #ea580c;">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow" id="pkg-editor-eyebrow" style="color: #c2410c;">CREATE REFERRAL PROGRAM PACKAGE</span>
+              <h2 id="pkg-editor-heading">Add Compulsory Referral Tour Package</h2>
+            </div>
+            <button type="button" id="pkg-editor-cancel-btn" class="mini-action" onclick="resetPackageEditor()" style="display: none;">✕ Cancel Edit (New Referral Package)</button>
+          </div>
+          <form class="form-grid" id="package-editor-form" method="post" action="{{ url_for('create_referral_package') }}" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+            <div class="form-section-divider">1. Core Package &amp; Pricing</div>
+            <label>Trip Title
+              <input id="pkg-title" name="title" maxlength="120" placeholder="e.g. Goa Coastal &amp; Fort Escape (Referral Compulsory)" required>
+            </label>
+            <label>Destination Location
+              <input id="pkg-destination" name="destination" placeholder="e.g. Goa, India" required>
+            </label>
+            <label>Category
+              <select id="pkg-category" name="category" required>
+                <option value="Referral Compulsory">Referral Compulsory</option>
+                <option value="Heritage &amp; Wonders">Heritage &amp; Wonders</option>
+                <option value="Spiritual &amp; Pilgrimage">Spiritual &amp; Pilgrimage</option>
+                <option value="Modern Wonders &amp; Nature">Modern Wonders &amp; Nature</option>
+                <option value="Beach &amp; Coastal">Beach &amp; Coastal</option>
+                <option value="Himalayan Mountain">Himalayan Mountain</option>
+                <option value="Culture &amp; Backwaters">Culture &amp; Backwaters</option>
+              </select>
+            </label>
+            <label>Duration
+              <input id="pkg-duration" name="duration" placeholder="e.g. 3 Days / 2 Nights" required>
+            </label>
+            <label>Price Per Person (₹)
+              <input id="pkg-price" name="price" type="number" step="0.01" min="0.01" placeholder="11999.00" required>
+            </label>
+            <label>Seat Capacity
+              <input id="pkg-capacity" name="capacity" type="number" min="1" max="10000" value="25" required>
+            </label>
+
+            <div class="form-section-divider">2. Cover Media &amp; Schedule</div>
+            <label>Cover Image File
+              <select id="pkg-image-file" name="image_file" onchange="previewSelectedPresetImage(this.value)">
+                <option value="gallery-coast.jpg">gallery-coast.jpg (Coastal Goa)</option>
+                <option value="gallery-udupi.jpg">gallery-udupi.jpg (Gokarna &amp; Konkan Coast)</option>
+                <option value="gallery-heritage.jpg">gallery-heritage.jpg (Maharashtra &amp; Heritage)</option>
+                <option value="gallery-backwaters.jpg">gallery-backwaters.jpg (Backwaters Kerala)</option>
+                <option value="place-tajmahal.jpg">place-tajmahal.jpg (Taj Mahal, Agra)</option>
+                <option value="gallery-desert.jpg">gallery-desert.jpg (Desert Jaisalmer)</option>
+                <option value="gallery-himalaya.jpg">gallery-himalaya.jpg (Into the Himalayas)</option>
+                <option value="place-statueofunity.jpg">place-statueofunity.jpg (Statue of Unity)</option>
+                <option value="place-goldentemple.jpg">place-goldentemple.jpg (Golden Temple)</option>
+                <option value="place-hampi.jpg">place-hampi.jpg (Hampi Heritage)</option>
+              </select>
+            </label>
+            <label>Upload Custom Image (PNG / JPG / WEBP, Optional)
+              <input id="pkg-image-upload" name="image_upload" type="file" accept=".png,.jpg,.jpeg,.webp" onchange="previewUploadedPkgImage(this)" style="padding: 6px; font-size: 12px;">
+            </label>
+            <label class="form-full" id="pkg-image-preview-wrap" style="display: flex; align-items: center; gap: 12px;">
+              <img id="pkg-image-preview" src="{{ url_for('static', filename='gallery-coast.jpg') }}" alt="Cover preview" style="width: 72px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1;">
+              <span id="pkg-image-preview-label" style="font-size: 12px; color: #475569;">Selected cover image preview</span>
+            </label>
+            <label>Official Portal URL (Optional)
+              <input id="pkg-official-url" name="official_url" type="url" placeholder="https://goa-tourism.com/">
+            </label>
+            <label>Departure Schedule Label
+              <input id="pkg-departure-dates" name="departure_dates" placeholder="e.g. 15th &amp; 30th Every Month">
+            </label>
+            <label class="form-full">Short Description
+              <textarea id="pkg-description" name="description" rows="2" placeholder="Describe this compulsory referral qualification tour..." required></textarea>
+            </label>
+            <label class="form-full">Key Highlights &amp; Activities Preview
+              <input id="pkg-activities" name="activities" placeholder="e.g. Coastal heritage tour, partner orientation briefing">
+            </label>
+
+            <div class="form-section-divider">3. Hospitality, Inclusions &amp; Day-Wise Itinerary</div>
+            <label>Accommodation / Stay Type
+              <input id="pkg-stay-type" name="stay_type" maxlength="160" placeholder="e.g. 3-Star Boutique Resort">
+            </label>
+            <label>Meal Plan
+              <input id="pkg-meal-plan" name="meal_plan" maxlength="160" placeholder="e.g. Daily Breakfast &amp; 1 Dinner">
+            </label>
+            <label class="form-full">Transport Details
+              <input id="pkg-transport" name="transport" maxlength="200" placeholder="e.g. Private AC Coach / Sedan Transfers">
+            </label>
+            <label class="form-full">Inclusions (One item per line)
+              <textarea id="pkg-inclusions" name="inclusions" rows="3" placeholder="2 Nights accommodation&#10;Daily breakfast&#10;Sightseeing tours"></textarea>
+            </label>
+            <label class="form-full">Exclusions (One item per line)
+              <textarea id="pkg-exclusions" name="exclusions" rows="3" placeholder="Personal expenses&#10;Air/Rail travel unless noted"></textarea>
+            </label>
+            <label class="form-full">Day-by-Day Itinerary Outline
+              <textarea id="pkg-itinerary" name="itinerary" rows="5" placeholder="Day 1 — Arrival and orientation&#10;Day 2 — Guided sightseeing&#10;Day 3 — Breakfast and departure"></textarea>
+            </label>
+
+            <div class="form-full" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+              <button class="button button-dark" id="pkg-editor-submit-btn" type="submit" style="background: #c2410c;">+ Save Referral Program Package ↗</button>
+              <button class="mini-action" id="pkg-editor-reset-btn" type="button" onclick="resetPackageEditor()" style="display: none;">Reset to New Referral Package</button>
+            </div>
+          </form>
+        </section>
+        <script>
+          const REFERRAL_EDIT_DATA = {{ referral_package_edit_map|tojson }};
+          const REFERRAL_CREATE_URL = "{{ url_for('create_referral_package') }}";
+          const STATIC_BASE_URL = "{{ url_for('static', filename='') }}";
+
+          function previewSelectedPresetImage(filename) {
+            const uploadEl = document.getElementById('pkg-image-upload');
+            if (uploadEl && uploadEl.files && uploadEl.files.length > 0) return;
+            const prev = document.getElementById('pkg-image-preview');
+            const lbl = document.getElementById('pkg-image-preview-label');
+            if (prev && filename) prev.src = STATIC_BASE_URL + filename;
+            if (lbl) lbl.textContent = filename || 'Selected cover image preview';
+          }
+
+          function previewUploadedPkgImage(inputEl) {
+            const prev = document.getElementById('pkg-image-preview');
+            const lbl = document.getElementById('pkg-image-preview-label');
+            if (inputEl && inputEl.files && inputEl.files[0]) {
+              const file = inputEl.files[0];
+              if (prev) prev.src = URL.createObjectURL(file);
+              if (lbl) lbl.textContent = 'Custom upload: ' + file.name;
+            } else {
+              const sel = document.getElementById('pkg-image-file');
+              previewSelectedPresetImage(sel ? sel.value : 'gallery-coast.jpg');
+            }
+          }
+
+          function loadReferralPackageIntoEditor(refId) {
+            const data = REFERRAL_EDIT_DATA[String(refId)];
+            if (!data) return;
+            const form = document.getElementById('package-editor-form');
+            const eyebrow = document.getElementById('pkg-editor-eyebrow');
+            const heading = document.getElementById('pkg-editor-heading');
+            const submitBtn = document.getElementById('pkg-editor-submit-btn');
+            const cancelBtn = document.getElementById('pkg-editor-cancel-btn');
+            const resetBtn = document.getElementById('pkg-editor-reset-btn');
+
+            form.action = '/admin/referral-packages/' + encodeURIComponent(data.id) + '/edit';
+            if (eyebrow) eyebrow.textContent = 'EDIT REFERRAL PACKAGE ' + data.id;
+            if (heading) heading.textContent = 'Editing: ' + data.title;
+            if (submitBtn) submitBtn.textContent = 'Save Referral Package Changes ✓';
+            if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+            if (resetBtn) resetBtn.style.display = 'inline-flex';
+
+            document.getElementById('pkg-title').value = data.title || '';
+            document.getElementById('pkg-destination').value = data.destination || '';
+            const catSel = document.getElementById('pkg-category');
+            if (catSel) {
+              if (![...catSel.options].some(o => o.value === data.category) && data.category) {
+                catSel.add(new Option(data.category, data.category));
+              }
+              catSel.value = data.category || 'Referral Compulsory';
+            }
+            document.getElementById('pkg-duration').value = data.duration || '';
+            document.getElementById('pkg-price').value = data.price || '';
+            document.getElementById('pkg-capacity').value = data.capacity || 25;
+
+            const imgSel = document.getElementById('pkg-image-file');
+            if (imgSel) {
+              if (![...imgSel.options].some(o => o.value === data.image_file) && data.image_file) {
+                imgSel.add(new Option(data.image_file + ' (Current)', data.image_file));
+              }
+              imgSel.value = data.image_file || 'gallery-coast.jpg';
+            }
+            const uploadEl = document.getElementById('pkg-image-upload');
+            if (uploadEl) uploadEl.value = '';
+            previewSelectedPresetImage(data.image_file || 'gallery-coast.jpg');
+
+            document.getElementById('pkg-official-url').value = data.official_url || '';
+            document.getElementById('pkg-departure-dates').value = data.upcoming_dates || '';
+            document.getElementById('pkg-description').value = data.description || '';
+            document.getElementById('pkg-activities').value = data.activities || '';
+            document.getElementById('pkg-stay-type').value = data.stay_type || '';
+            document.getElementById('pkg-meal-plan').value = data.meal_plan || '';
+            document.getElementById('pkg-transport').value = data.transport || '';
+            document.getElementById('pkg-inclusions').value = data.inclusions || '';
+            document.getElementById('pkg-exclusions').value = data.exclusions || '';
+            document.getElementById('pkg-itinerary').value = data.itinerary || '';
+
+            document.getElementById('create-package-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+
+          function resetPackageEditor() {
+            const form = document.getElementById('package-editor-form');
+            form.reset();
+            form.action = REFERRAL_CREATE_URL;
+            const eyebrow = document.getElementById('pkg-editor-eyebrow');
+            const heading = document.getElementById('pkg-editor-heading');
+            const submitBtn = document.getElementById('pkg-editor-submit-btn');
+            const cancelBtn = document.getElementById('pkg-editor-cancel-btn');
+            const resetBtn = document.getElementById('pkg-editor-reset-btn');
+            if (eyebrow) eyebrow.textContent = 'CREATE REFERRAL PROGRAM PACKAGE';
+            if (heading) heading.textContent = 'Add Compulsory Referral Tour Package';
+            if (submitBtn) submitBtn.textContent = '+ Save Referral Program Package ↗';
+            if (cancelBtn) cancelBtn.style.display = 'none';
+            if (resetBtn) resetBtn.style.display = 'none';
+            previewSelectedPresetImage('gallery-coast.jpg');
+          }
+        </script>
+
+      {% elif g.user.role == 'admin' %}
         <!-- Complete Tour Packages Management Table for Admin -->
         <section class="panel table-panel" style="margin-bottom: 28px;">
           <div class="panel-heading">
@@ -1743,6 +2078,7 @@
           <form class="form-grid" id="package-editor-form" method="post" action="{{ url_for('create_package') }}" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
+            <div class="form-section-divider">1. Core Package &amp; Pricing</div>
             <label>Trip Title
               <input id="pkg-title" name="title" maxlength="100" placeholder="e.g. Somnath Coastal Heritage &amp; Aarti" required>
             </label>
@@ -1769,6 +2105,7 @@
             <label>Seat Capacity
               <input id="pkg-capacity" name="capacity" type="number" min="1" max="10000" placeholder="30" required>
             </label>
+            <div class="form-section-divider">2. Cover Media &amp; Scheduled Departures</div>
             <label>Cover Image File
               <select id="pkg-image-file" name="image_file" onchange="previewSelectedPresetImage(this.value)">
                 <option value="place-tajmahal.jpg">place-tajmahal.jpg (Taj Mahal, Agra)</option>
@@ -1810,6 +2147,7 @@
               <input id="pkg-activities" name="activities" placeholder="e.g. Sunrise guided tour, Royal chambers walk, Artisan craft workshop">
             </label>
 
+            <div class="form-section-divider">3. Hospitality, Inclusions &amp; Day-Wise Itinerary</div>
             <label>Accommodation / Stay Type
               <input id="pkg-stay-type" name="stay_type" maxlength="160" placeholder="e.g. 5-Star Heritage Hotel">
             </label>
@@ -1939,6 +2277,7 @@
         </script>
       {% endif %}
 
+      {% if g.user.role != 'admin' %}
       <!-- Package Grid Cards for Travellers & Agents -->
       <section class="trip-grid">
         {% for package in packages %}
@@ -1998,6 +2337,7 @@
           </div>
         {% endfor %}
       </section>
+      {% endif %}
 
     <!-- =================================================================== -->
     <!-- VIEW: AGENT BOOK FOR CLIENT -->
@@ -2691,6 +3031,11 @@
                     <strong style="font-size: 14px; color: #0f2942;">{{ p.name }}</strong><br>
                     <small style="color: #095ec2; font-weight: 600;">{{ p.email }}</small><br>
                     <small style="color: #64748b;">📞 {{ p.phone or 'Not provided' }}</small>
+                    {% if p.notes %}
+                      <div style="margin-top: 6px;">
+                        <span style="display: inline-block; background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">🎓 {{ p.notes }}</span>
+                      </div>
+                    {% endif %}
                   </td>
                   <td>
                     <span style="background: {{ info.badge_bg }}; color: {{ info.badge_color }}; border: 1px solid {{ info.badge_border }}; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; display: inline-block; margin-bottom: 4px;">
@@ -2878,6 +3223,9 @@
                   <td>
                     <strong>{{ p.name }}</strong><br>
                     <small style="color: #64748b;">{{ p.email }}</small>
+                    {% if p.notes %}
+                      <div style="margin-top: 4px;"><span style="display: inline-block; background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700;">🎓 {{ p.notes }}</span></div>
+                    {% endif %}
                   </td>
                   <td>{{ p.phone or '—' }}</td>
                   <td>
