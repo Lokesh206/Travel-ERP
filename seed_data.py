@@ -163,7 +163,7 @@ def run_seed():
             "category": "Culture & Nature",
             "description": "Private luxury houseboats drifting through palm-fringed lagoons, spice-scented air, and misty green tea estates.",
             "duration": "5 Days / 4 Nights",
-            "price_paise": 1850000,  # ₹18,500
+            "price_paise": 1199900,  # ₹11,999
             "original_price_paise": 2200000,  # ₹22,000
             "capacity": 15,
             "reserved": 5,  # 10 Seats Left
@@ -188,7 +188,7 @@ def run_seed():
             "category": "Heritage & Wonders",
             "description": "Marvel at the world wonder of love at sunrise, explore royal palaces of Agra Fort, and wander ancient Mughal gardens.",
             "duration": "3 Days / 2 Nights",
-            "price_paise": 1450000,  # ₹14,500
+            "price_paise": 1199900,  # ₹11,999
             "original_price_paise": 1800000,  # ₹18,000
             "capacity": 30,
             "reserved": 15,  # 15 Seats Left
@@ -288,7 +288,7 @@ def run_seed():
             "category": "Royal Heritage",
             "description": "Golden fort ramparts, camel safaris over Sam sand dunes, folk music under starlit skies, and royal havelis.",
             "duration": "4 Days / 3 Nights",
-            "price_paise": 1780000,  # ₹17,800
+            "price_paise": 1199900,  # ₹11,999
             "original_price_paise": 2100000,  # ₹21,000
             "capacity": 18,
             "reserved": 9,  # 9 Seats Left
@@ -313,7 +313,7 @@ def run_seed():
             "category": "Adventure & Mountains",
             "description": "Crisp mountain air, pine forest trails, Apple orchards, Rohtang Pass snow vistas, and cozy alpine lodge stays.",
             "duration": "5 Days / 4 Nights",
-            "price_paise": 1950000,  # ₹19,500
+            "price_paise": 1199900,  # ₹11,999
             "original_price_paise": 2400000,  # ₹24,000
             "capacity": 20,
             "reserved": 7,  # 13 Seats Left
@@ -479,6 +479,18 @@ def run_seed():
                     pkg_id,
                 ),
             )
+            if p["title"] in (
+                "Backwaters & Beyond, Kerala",
+                "Taj Mahal & Mughal Splendour",
+                "Desert After Dark, Jaisalmer",
+                "Into the Himalayas, Manali",
+            ):
+                db.execute(
+                    """UPDATE packages
+                       SET price_paise = 1199900
+                       WHERE id=? AND price_paise IN (1850000, 1450000, 1780000, 1950000)""",
+                    (pkg_id,),
+                )
             has_details = db.execute("SELECT 1 FROM package_details WHERE package_id=?", (pkg_id,)).fetchone()
             if not has_details:
                 db.execute(
