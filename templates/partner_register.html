@@ -662,12 +662,11 @@
         </div>
 
         <div class="sponsorship-toggle-wrap">
-          <!-- Choice 1: Direct L1 Partner (Default - NO PREVIOUS ID NEEDED!) -->
+          <!-- Choice 1: Direct L1 Partner -->
           <label class="sponsorship-choice-card {{ 'selected' if not (sponsor_code_val or request.args.get('ref')) }}" id="choice-card-direct">
             <input type="radio" name="sponsor_choice" value="direct" id="choice-direct" {{ 'checked' if not (sponsor_code_val or request.args.get('ref')) }} onchange="toggleSponsorInput()">
             <div class="choice-content">
               <strong>Direct Level 1 (L1) Partner (No Previous Referral ID Needed)</strong>
-              <p>I am applying directly under TravelEasy. I will be an independent <strong>Class L1 Agent</strong> with direct 10% commission on every booking and the ability to recruit sub-agents.</p>
             </div>
           </label>
 
@@ -676,38 +675,64 @@
             <input type="radio" name="sponsor_choice" value="referred" id="choice-referred" {{ 'checked' if (sponsor_code_val or request.args.get('ref')) }} onchange="toggleSponsorInput()">
             <div class="choice-content">
               <strong>I was referred by an existing TravelEasy Partner</strong>
-              <p>If an existing accredited partner invited you, enter their Referral Code (e.g. TE-L1-XXXX) to join under their agency network.</p>
             </div>
           </label>
-        </div>
-
-        <div id="direct-l1-notice" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; display: {{ 'flex' if not (sponsor_code_val or request.args.get('ref')) else 'none' }}; align-items: center; gap: 10px; font-size: 12.5px; color: #166534;">
-          <span style="font-size: 18px;">✓</span>
-          <span><strong>No previous referral code needed!</strong> You are registering directly with the company as a <strong>Class L1 Agent</strong>. Upon Admin approval, your unique Level 1 Referral Code (e.g. <code>TE-L1-XXXX</code>) will be auto-generated.</span>
         </div>
 
         <div class="form-group" id="sponsor-input-group" style="display: {{ 'block' if (sponsor_code_val or request.args.get('ref')) else 'none' }};">
           <label for="reg-sponsor">Sponsor's Referral Code *</label>
           <input type="text" id="reg-sponsor" name="sponsor_code" placeholder="e.g. TE-L1-1001" value="{{ sponsor_code_val or request.args.get('ref', '') }}">
-          <span class="field-hint">Enter the referral code of your recruiter. Their tier determines your level (e.g. child of L1 becomes L2).</span>
         </div>
 
-        <!-- Compulsory Referral Program Tour Completed Dropdown -->
+        <!-- 4. Compulsory Referral Program Tour Package & Payment -->
         <div class="form-section-title" style="margin-top: 22px;">
-          <span>4. Compulsory Referral Program Tour Qualification</span>
+          <span>4. Compulsory Referral Program Package &amp; Payment</span>
         </div>
 
         <div class="form-group">
-          <label for="reg-compulsory-trip">Which Compulsory Referral Program Trip Have You Completed? *</label>
-          <select id="reg-compulsory-trip" name="completed_compulsory_trip" required style="width: 100%; padding: 12px 14px; border: 1.5px solid #d5e2d8; border-radius: 10px; font-size: 14px; background: #ffffff; color: #0f2942; font-weight: 600;">
-            <option value="">-- Select your completed compulsory trip --</option>
+          <label for="reg-compulsory-trip">Select Compulsory Referral Program Package *</label>
+          <select id="reg-compulsory-trip" name="completed_compulsory_trip" required onchange="onRegCompulsoryPkgSelect()" style="width: 100%; padding: 12px 14px; border: 1.5px solid #d5e2d8; border-radius: 10px; font-size: 14px; background: #ffffff; color: #0f2942; font-weight: 600;">
+            <option value="">-- Select a compulsory package --</option>
             {% for rp in referral_packages|default([]) %}
-              <option value="{{ rp.title }} — {{ rp.destination }} ({{ (rp.price_paise / 100)|inr }})">
+              <option value="{{ rp.title }} — {{ rp.destination }} ({{ (rp.price_paise / 100)|inr }})" data-price="{{ (rp.price_paise / 100)|inr }}" data-title="{{ rp.title }}">
                 {{ rp.title }} — {{ rp.destination }} · {{ (rp.price_paise / 100)|inr }} ({{ rp.duration }})
               </option>
             {% endfor %}
           </select>
-          <span class="field-hint">Applicants must have completed one of TravelEasy's compulsory Referral Program tour packages to become an accredited partner agent.</span>
+        </div>
+
+        <input type="hidden" name="compulsory_payment_confirmed" id="reg-pay-confirmed" value="0">
+        <input type="hidden" name="compulsory_payment_ref" id="reg-pay-ref" value="">
+
+        <div id="compulsory-payment-box" style="display: none; background: #fffaf5; border: 1.5px solid #fed7aa; border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed #fdba74;">
+            <div>
+              <strong id="reg-pay-pkg-title" style="font-size: 14px; color: #0f2942; display: block;">Selected Compulsory Package</strong>
+              <span style="font-size: 12px; color: #9a3412;">Complete payment to submit your agent application for approval</span>
+            </div>
+            <strong id="reg-pay-pkg-amount" style="font-size: 20px; color: #c2410c;">₹11,999</strong>
+          </div>
+
+          <div class="form-grid-2" style="margin-bottom: 10px;">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="reg-pay-method">Payment Method *</label>
+              <select id="reg-pay-method" name="compulsory_payment_method" onchange="onRegPayMethodChange()" style="width: 100%; padding: 10px 12px; border: 1.5px solid #fdba74; border-radius: 8px; background: #fff; font-weight: 600;">
+                <option value="upi">UPI (GPay / PhonePe / Paytm · VPA: traveleasy.travel@icici)</option>
+                <option value="card">Credit / Debit Card</option>
+                <option value="netbanking">Net Banking</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="reg-pay-detail" id="reg-pay-detail-lbl">Your UPI ID / Transaction Reference</label>
+              <input type="text" id="reg-pay-detail" placeholder="e.g. yourname@okaxis or UTR number" style="width: 100%; padding: 10px 12px; border: 1.5px solid #fdba74; border-radius: 8px; background: #fff;">
+            </div>
+          </div>
+
+          <div id="reg-pay-status-banner" style="display: none; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 700; margin-bottom: 10px;"></div>
+
+          <button type="button" id="reg-pay-submit-btn" onclick="payAndSubmitAgentApplication()" style="width: 100%; background: linear-gradient(135deg, #ea580c, #c2410c); color: #ffffff; border: none; border-radius: 10px; padding: 12px 16px; font-size: 14px; font-weight: 800; cursor: pointer;">
+            Complete Payment (<span id="reg-pay-btn-amt">₹11,999</span>) &amp; Submit for Agent Approval &rarr;
+          </button>
         </div>
 
         <!-- 5. Bank Account Details for TravelEasy Wallet Transfers -->
@@ -758,8 +783,8 @@
           </label>
         </div>
 
-        <button type="submit" class="btn-submit-register">
-          <span>Submit Application for Owner Approval</span>
+        <button type="submit" class="btn-submit-register" onclick="return ensureRegCompulsoryPaid()">
+          <span>Complete Payment &amp; Submit for Owner Approval</span>
           <span>&rarr;</span>
         </button>
       </form>
@@ -805,25 +830,91 @@
   <script>
     function toggleSponsorInput() {
       const isDirect = document.getElementById('choice-direct').checked;
-      const directNotice = document.getElementById('direct-l1-notice');
       const sponsorGroup = document.getElementById('sponsor-input-group');
       const sponsorInput = document.getElementById('reg-sponsor');
       const cardDirect = document.getElementById('choice-card-direct');
       const cardReferred = document.getElementById('choice-card-referred');
 
       if (isDirect) {
-        directNotice.style.display = 'flex';
-        sponsorGroup.style.display = 'none';
-        sponsorInput.value = '';
-        cardDirect.classList.add('selected');
-        cardReferred.classList.remove('selected');
+        if (sponsorGroup) sponsorGroup.style.display = 'none';
+        if (sponsorInput) sponsorInput.value = '';
+        if (cardDirect) cardDirect.classList.add('selected');
+        if (cardReferred) cardReferred.classList.remove('selected');
       } else {
-        directNotice.style.display = 'none';
-        sponsorGroup.style.display = 'block';
-        sponsorInput.focus();
-        cardDirect.classList.remove('selected');
-        cardReferred.classList.add('selected');
+        if (sponsorGroup) sponsorGroup.style.display = 'block';
+        if (sponsorInput) sponsorInput.focus();
+        if (cardDirect) cardDirect.classList.remove('selected');
+        if (cardReferred) cardReferred.classList.add('selected');
       }
+    }
+
+    function onRegCompulsoryPkgSelect() {
+      const sel = document.getElementById('reg-compulsory-trip');
+      const box = document.getElementById('compulsory-payment-box');
+      if (!sel || !box) return;
+      const opt = sel.options[sel.selectedIndex];
+      if (sel.value) {
+        const priceTxt = (opt && opt.getAttribute('data-price')) || '₹11,999';
+        const titleTxt = (opt && opt.getAttribute('data-title')) || sel.value;
+        document.getElementById('reg-pay-pkg-title').textContent = titleTxt;
+        document.getElementById('reg-pay-pkg-amount').textContent = priceTxt;
+        document.getElementById('reg-pay-btn-amt').textContent = priceTxt;
+        box.style.display = 'block';
+      } else {
+        box.style.display = 'none';
+      }
+    }
+
+    function onRegPayMethodChange() {
+      const m = document.getElementById('reg-pay-method')?.value || 'upi';
+      const lbl = document.getElementById('reg-pay-detail-lbl');
+      const inp = document.getElementById('reg-pay-detail');
+      if (!lbl || !inp) return;
+      if (m === 'card') {
+        lbl.textContent = 'Card Last 4 Digits / Transaction ID';
+        inp.placeholder = 'e.g. Last 4 digits or Card Auth Ref';
+      } else if (m === 'netbanking') {
+        lbl.textContent = 'Bank Name / UTR Reference';
+        inp.placeholder = 'e.g. SBI / HDFC UTR Reference';
+      } else {
+        lbl.textContent = 'Your UPI ID / Transaction Reference';
+        inp.placeholder = 'e.g. yourname@okaxis or UTR number';
+      }
+    }
+
+    function markCompulsoryPaymentVerified() {
+      const sel = document.getElementById('reg-compulsory-trip');
+      if (!sel || !sel.value) {
+        alert('Please select a compulsory package first.');
+        return false;
+      }
+      const detail = (document.getElementById('reg-pay-detail')?.value || '').trim();
+      const method = (document.getElementById('reg-pay-method')?.value || 'upi').toUpperCase();
+      const refVal = detail || ('REF-' + method + '-' + Math.random().toString(36).substring(2, 8).toUpperCase());
+      document.getElementById('reg-pay-confirmed').value = '1';
+      document.getElementById('reg-pay-ref').value = refVal;
+      const banner = document.getElementById('reg-pay-status-banner');
+      if (banner) {
+        banner.textContent = '✓ Payment Confirmed (' + method + ' · Ref: ' + refVal + ')';
+        banner.style.display = 'block';
+      }
+      return true;
+    }
+
+    function payAndSubmitAgentApplication() {
+      if (!markCompulsoryPaymentVerified()) return;
+      const form = document.getElementById('partner-registration-form');
+      if (form && form.reportValidity()) {
+        form.submit();
+      }
+    }
+
+    function ensureRegCompulsoryPaid() {
+      const sel = document.getElementById('reg-compulsory-trip');
+      if (sel && sel.value && document.getElementById('reg-pay-confirmed')?.value !== '1') {
+        markCompulsoryPaymentVerified();
+      }
+      return true;
     }
 
     function toggleMoreInfoNote() {

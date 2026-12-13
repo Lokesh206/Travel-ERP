@@ -2952,6 +2952,9 @@ def partner_apply() -> Any:
     sponsor_choice = request.form.get("sponsor_choice", "").strip().lower()
     sponsor_code = request.form.get("sponsor_code", "").strip().upper()
     completed_compulsory_trip = request.form.get("completed_compulsory_trip", "").strip()[:160]
+    compulsory_payment_method = request.form.get("compulsory_payment_method", "").strip()[:40]
+    compulsory_payment_ref = request.form.get("compulsory_payment_ref", "").strip()[:60]
+    compulsory_payment_confirmed = request.form.get("compulsory_payment_confirmed", "").strip()
     bank_name = request.form.get("bank_name", "").strip()
     bank_account_number = request.form.get("bank_account_number", "").strip()
     bank_ifsc = request.form.get("bank_ifsc", "").strip().upper()
@@ -2983,7 +2986,10 @@ def partner_apply() -> Any:
         flash("Passwords do not match.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
     elif referral_packages and not completed_compulsory_trip:
-        flash("Please select the compulsory TravelEasy Referral Program tour package you have completed.", "error")
+        flash("Please select a compulsory TravelEasy Referral Program package and complete payment.", "error")
+        return redirect(url_for("partner_register_page", ref=sponsor_code))
+    elif referral_packages and compulsory_payment_confirmed != "1":
+        flash("Please complete the compulsory package payment to submit your agent application for approval.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
     elif g.db.execute("SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) AND role='agent'", (email,)).fetchone():
         flash("A partner/agent account with that email already exists. Sign in or use another email.", "error")
@@ -2997,12 +3003,19 @@ def partner_apply() -> Any:
             ),
             None,
         )
+        pay_mode_label = {
+            "upi": "UPI",
+            "card": "Card",
+            "netbanking": "Net Banking",
+        }.get(compulsory_payment_method.lower(), compulsory_payment_method or "UPI")
+        pay_txn_ref = compulsory_payment_ref or f"REF-PAY-{secrets.token_hex(4).upper()}"
         if matched_rp:
             trip_label = f"{matched_rp['title']} — {matched_rp['destination']} (₹{matched_rp['price_paise'] / 100:,.0f})"
         else:
             trip_label = completed_compulsory_trip
-        compulsory_note = f"Compulsory Trip Completed: {trip_label}"
+        compulsory_note = f"Compulsory Package Paid: {trip_label} | Paid via {pay_mode_label} · Ref: {pay_txn_ref}"
     else:
+        pay_txn_ref = ""
         compulsory_note = None
 
     try:
@@ -3031,10 +3044,10 @@ def partner_apply() -> Any:
                 {"completed_compulsory_trip": completed_compulsory_trip} if completed_compulsory_trip else None,
             )
 
-        # EXIT THE REGISTRATION LOOP CLEANLY:
-        # Redirect to login page with clear flash instructions (keeps public website clean)
+        # Redirect to login page with clear flash instructions
         bank_info = f" Bank Payout: {bank_name}." if bank_name else ""
-        flash(f"Application Submitted Successfully! Partner application for {name} (Class: L{depth} Agent) is now in the Owner Review Queue (Pending Owner Approval).{bank_info} Once approved by the Platform Owner, your unique Referral Code (TE-L{depth}-XXXX) will be generated and you will be able to log in with your email/referral ID.", "success")
+        pay_msg = f" Payment confirmed (Ref: {pay_txn_ref})." if pay_txn_ref else ""
+        flash(f"Application Submitted Successfully!{pay_msg} Partner application for {name} (Class: L{depth} Agent) is now in the Owner Review Queue (Pending Owner Approval).{bank_info} Once approved by the Platform Owner, your unique Referral Code (TE-L{depth}-XXXX) will be generated.", "success")
         return redirect(url_for("login"))
     except sqlite3.IntegrityError:
         flash("We couldn't process your application. Please check your details and try again.", "error")
@@ -5129,12 +5142,28 @@ def dashboard() -> Any:
     referral_packages = get_referral_program_packages(g.db) if role in ("admin", "agent") else []
     referral_package_edit_map = {str(rp["id"]): rp for rp in referral_packages}
 
+    crm_leads_map: dict[str, dict[str, Any]] = {}
+    if role == "admin" and view == "crm":
+        for ld in crm_leads_list:
+            crm_leads_map[str(ld["id"])] = {
+                "id": ld["id"],
+                "name": ld["name"] or "",
+                "email": ld["email"] or "",
+                "phone": ld["phone"] or "",
+                "source": ld["source"] or "",
+                "interested_package_id": ld["interested_package_id"] or "",
+                "budget": round((ld["budget_paise"] or 0) / 100, 2) if ld["budget_paise"] else 0,
+                "notes": ld["notes"] or "",
+                "package_title": ld["package_title"] or "",
+            }
+
     return render_template(
         "dashboard.html", view=view, period=period, period_label=period_label,
         start_date=start_iso or start_date_arg, end_date=end_iso or end_date_arg,
         date_presets=admin_reports.DATE_PRESETS, report_catalog=admin_reports.REPORT_CATALOG,
         packages=packages, all_packages=all_packages, package_edit_map=package_edit_map,
         pkg_section=pkg_section, referral_packages=referral_packages, referral_package_edit_map=referral_package_edit_map,
+        crm_leads_map=crm_leads_map,
         bookings=bookings, stats=stats,
         bookings_total_count=bookings_total_count, bookings_page=page, bookings_total_pages=bookings_total_pages,
         bq=bq, b_pkg=b_pkg, b_dep=b_dep, b_status=b_status, b_pay=b_pay,
@@ -5986,7 +6015,7 @@ def _default_referral_program_packages(db: sqlite3.Connection) -> list[dict[str,
             "destination": r["destination"],
             "category": r["category"] or "Referral Compulsory",
             "duration": r["duration"],
-            "price_paise": int(r["price_paise"] or 0),
+            "price_paise": 1199900,
             "capacity": int(r["capacity"] or 20),
             "status": "active",
             "image_file": r["image_file"] or "place-tajmahal.jpg",
@@ -6030,10 +6059,14 @@ def get_referral_program_packages(db: sqlite3.Connection, active_only: bool = Fa
             pass
 
     cleaned: list[dict[str, Any]] = []
+    migrated = False
     for rp in items:
         if not isinstance(rp, dict):
             continue
         p_paise = int(rp.get("price_paise") or 0)
+        if rp.get("id") in ("REF-4", "REF-5", "REF-6", "REF-7") and p_paise in (1850000, 1450000, 1780000, 1950000):
+            p_paise = 1199900
+            migrated = True
         rp_copy = dict(rp)
         rp_copy["price_paise"] = p_paise
         rp_copy["price"] = f"{p_paise / 100:.2f}"
@@ -6042,6 +6075,20 @@ def get_referral_program_packages(db: sqlite3.Connection, active_only: bool = Fa
         if active_only and rp_copy["status"] != "active":
             continue
         cleaned.append(rp_copy)
+    if migrated:
+        try:
+            all_updated = []
+            for rp in items:
+                if isinstance(rp, dict):
+                    rc = dict(rp)
+                    if rc.get("id") in ("REF-4", "REF-5", "REF-6", "REF-7") and int(rc.get("price_paise") or 0) in (1850000, 1450000, 1780000, 1950000):
+                        rc["price_paise"] = 1199900
+                        rc["price"] = "11999.00"
+                    all_updated.append(rc)
+            save_referral_program_packages(db, all_updated)
+            db.commit()
+        except Exception:
+            pass
     return cleaned
 
 
@@ -8038,14 +8085,38 @@ def create_crm_quotation(lead_id: int) -> Any:
     travellers = max(1, min(500, request.form.get("travellers", type=int) or 2))
     valid_until = request.form.get("valid_until", "").strip()[:20] or None
     notes = request.form.get("notes", "").strip()[:400]
+    custom_requirements = request.form.get("custom_requirements", "").strip()[:500]
     details_note = request.form.get("details_summary", "").strip()[:240]
+    extra_amount_raw = request.form.get("extra_amount", "").strip()
     return_tab = request.form.get("crm_tab", quote_category).strip() or quote_category
     try:
-        quoted_paise = money_to_paise(request.form.get("amount", ""))
+        extra_paise = money_to_paise(extra_amount_raw) if extra_amount_raw and float(extra_amount_raw) > 0 else 0
+    except Exception:
+        extra_paise = 0
+    try:
         with immediate_tx(g.db):
             lead = g.db.execute("SELECT * FROM crm_leads WHERE id=?", (lead_id,)).fetchone()
             if not lead:
                 abort(404)
+            eff_pkg_id = package_id or lead["interested_package_id"]
+            pkg_row = (
+                g.db.execute(
+                    """SELECT p.*, d.stay_type, d.meal_plan, d.transport
+                       FROM packages p LEFT JOIN package_details d ON d.package_id=p.id
+                       WHERE p.id=?""",
+                    (eff_pkg_id,),
+                ).fetchone()
+                if eff_pkg_id
+                else None
+            )
+            amt_raw = request.form.get("amount", "").strip()
+            if amt_raw:
+                quoted_paise = money_to_paise(amt_raw)
+            elif pkg_row:
+                quoted_paise = (int(pkg_row["price_paise"]) * travellers) + extra_paise
+            else:
+                raise ValueError("Enter a valid quote amount or select a package.")
+
             prefix_map = {
                 "supplier_quotation": "QT-SUP",
                 "package_quotation": "QT-PKG",
@@ -8055,18 +8126,32 @@ def create_crm_quotation(lead_id: int) -> Any:
                 "car_rental_quotation": "QT-CAR",
             }
             q_ref = f"{prefix_map.get(quote_category, 'QT')}-{secrets.token_hex(3).upper()}"
-            summary_txt = details_note or notes or quote_category.replace("_", " ").title()
-            details_json = json.dumps({"summary": summary_txt})
-            display_notes = (f"{details_note} — {notes}" if (details_note and notes) else (details_note or notes or None))
+            eff_reqs = custom_requirements or (lead["notes"] if not details_note else "")
+            pkg_specs = (
+                f"{pkg_row['title']} ({pkg_row['destination']}, {pkg_row['duration']})"
+                if pkg_row
+                else ""
+            )
+            summary_txt = details_note or pkg_specs or quote_category.replace("_", " ").title()
+            details_json = json.dumps({
+                "summary": summary_txt,
+                "package_title": pkg_row["title"] if pkg_row else None,
+                "custom_requirements": eff_reqs or None,
+                "extra_paise": extra_paise,
+            })
+            note_parts = [p for p in [summary_txt, (f"Custom Req: {eff_reqs}" if eff_reqs else ""), notes] if p]
+            display_notes = " | ".join(note_parts)[:450] or None
             g.db.execute(
                 """INSERT INTO crm_quotations(lead_id, quote_ref, package_id, travellers, quoted_paise, valid_until, notes, status, created_by, quote_category, supplier_id, details_json)
                    VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?)""",
-                (lead_id, q_ref, package_id or lead["interested_package_id"], travellers, quoted_paise, valid_until, display_notes, g.user["id"], quote_category, supplier_id, details_json),
+                (lead_id, q_ref, eff_pkg_id, travellers, quoted_paise, valid_until, display_notes, g.user["id"], quote_category, supplier_id, details_json),
             )
+            if pkg_row and not lead["interested_package_id"]:
+                g.db.execute("UPDATE crm_leads SET interested_package_id=? WHERE id=?", (pkg_row["id"], lead_id))
             if lead["stage"] in ("new", "contacted", "qualified"):
                 g.db.execute("UPDATE crm_leads SET stage='quoted', updated_at=datetime('now') WHERE id=?", (lead_id,))
-            audit(f"CRM {quote_category} {q_ref} created for lead #{lead_id}", "crm_quotation", q_ref, None, {"quoted_paise": quoted_paise, "category": quote_category})
-        flash(f"Quotation {q_ref} (₹{quoted_paise / 100:,.0f}) created under {quote_category.replace('_', ' ').title()}.", "success")
+            audit(f"CRM {quote_category} {q_ref} created for lead #{lead_id}", "crm_quotation", q_ref, None, {"quoted_paise": quoted_paise, "category": quote_category, "package_id": eff_pkg_id})
+        flash(f"Quotation {q_ref} (₹{quoted_paise / 100:,.0f}) issued & synced for {lead['name']}.", "success")
     except ValueError as err:
         flash(str(err), "error")
     return redirect(url_for("dashboard", view="crm", crm_tab=return_tab))

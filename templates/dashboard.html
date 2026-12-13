@@ -5858,11 +5858,19 @@
                         <input name="next_followup_date" type="date" style="height: 28px; font-size: 11px;">
                         <button class="mini-action">+ Log</button>
                       </form>
-                      <form method="post" action="{{ url_for('create_crm_quotation', lead_id=ld.id) }}" style="display:flex; gap:4px; flex-wrap:wrap;">
+                      <form method="post" action="{{ url_for('create_crm_quotation', lead_id=ld.id) }}" style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <input type="hidden" name="crm_tab" value="{{ crm_tab }}">
-                        <input name="amount" type="number" required min="500" placeholder="Quote ₹" style="height: 28px; width: 90px; font-size: 11px;">
-                        <input name="travellers" type="number" min="1" value="2" style="height: 28px; width: 52px; font-size: 11px;">
+                        <select name="package_id" style="height: 28px; max-width: 145px; font-size: 11px;" onchange="var f=this.form; var p=Number(this.options[this.selectedIndex].getAttribute('data-price')||0); var px=Math.max(1,Number(f.travellers.value||2)); if(p>0) f.amount.value=Math.round(p*px);">
+                          <option value="" data-price="0">Custom / Package…</option>
+                          {% for p in all_packages %}
+                            <option value="{{ p.id }}" data-price="{{ (p.price_paise / 100)|round }}" {{ 'selected' if ld.interested_package_id == p.id }}>{{ p.title }} ({{ (p.price_paise / 100)|inr }})</option>
+                          {% endfor %}
+                        </select>
+                        <input name="travellers" type="number" min="1" value="2" title="Pax" style="height: 28px; width: 48px; font-size: 11px;" oninput="var f=this.form; var sel=f.package_id; var p=Number(sel.options[sel.selectedIndex].getAttribute('data-price')||0); if(p>0) f.amount.value=Math.round(p*Math.max(1,Number(this.value||1)));">
+                        {% set _matched_p = (all_packages|selectattr('id', 'equalto', ld.interested_package_id)|list|first) if ld.interested_package_id else None %}
+                        <input name="amount" type="number" required min="100" value="{{ ((_matched_p.price_paise / 100) * 2)|int if _matched_p else ((ld.budget_paise / 100)|int if ld.budget_paise else '') }}" placeholder="Quote ₹" style="height: 28px; width: 88px; font-size: 11px;">
+                        <input name="custom_requirements" type="text" value="{{ (ld.notes or '')[:180] }}" placeholder="Other reqs…" style="height: 28px; width: 120px; font-size: 11px;">
                         <button class="mini-action" style="background:#fff7ed; color:#c2410c;">Send Quote</button>
                       </form>
                     </td>
@@ -5918,20 +5926,31 @@
             <div><span class="eyebrow">{{ qtitle|upper }} WORKSPACE</span><h2>Create {{ qtitle }}</h2></div>
             <span class="status-badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">{{ sac_map.get(crm_tab, 'SAC 998552 · GST 5%') }}</span>
           </div>
-          <form method="post" action="{{ url_for('create_standalone_crm_quotation') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end;">
+          <form method="post" action="{{ url_for('create_standalone_crm_quotation') }}" id="crm-standalone-quote-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; align-items: end;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="quote_category" value="{{ crm_tab }}">
             <input type="hidden" name="crm_tab" value="{{ crm_tab }}">
             <label style="font-size: 11.5px; font-weight: 700;">Lead / Client
-              <select name="lead_id" required style="height: 36px;">
+              <select name="lead_id" id="crm-q-lead" required style="height: 36px;" onchange="onCrmLeadSelect(this)">
                 <option value="">Select Lead…</option>
                 {% for ld in crm_leads_list %}<option value="{{ ld.id }}">{{ ld.name }} ({{ ld.source }})</option>{% endfor %}
               </select>
             </label>
-            <label style="font-size: 11.5px; font-weight: 700;">Package (Optional)
-              <select name="package_id" style="height: 36px;">
-                <option value="">Any / Custom</option>
-                {% for p in all_packages %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
+            <label style="font-size: 11.5px; font-weight: 700;">Real Tour Package (Auto-Rates)
+              <select name="package_id" id="crm-q-pkg" style="height: 36px;" onchange="onCrmPackageOrPaxChange(true)">
+                <option value="" data-price="0">Custom / Manual Quote</option>
+                {% for p in all_packages %}
+                  <option value="{{ p.id }}"
+                          data-price="{{ (p.price_paise / 100)|round }}"
+                          data-title="{{ p.title }}"
+                          data-dest="{{ p.destination }}"
+                          data-duration="{{ p.duration }}"
+                          data-stay="{{ p.stay_type or '' }}"
+                          data-meal="{{ p.meal_plan or '' }}"
+                          data-transport="{{ p.transport or '' }}">
+                    {{ p.title }} — {{ p.destination }} ({{ (p.price_paise / 100)|inr }})
+                  </option>
+                {% endfor %}
               </select>
             </label>
             <label style="font-size: 11.5px; font-weight: 700;">Supplier Partner
@@ -5941,19 +5960,76 @@
               </select>
             </label>
             <label style="font-size: 11.5px; font-weight: 700;">Pax / Units
-              <input name="travellers" type="number" min="1" max="500" value="2" style="height: 36px;">
+              <input name="travellers" id="crm-q-pax" type="number" min="1" max="500" value="2" style="height: 36px;" oninput="onCrmPackageOrPaxChange(false)">
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700;">Other Req. Add-On (₹, Opt.)
+              <input name="extra_amount" id="crm-q-extra" type="number" step="1" min="0" value="0" placeholder="0" style="height: 36px;" oninput="onCrmPackageOrPaxChange(false)">
             </label>
             <label style="font-size: 11.5px; font-weight: 700;">Quoted Total (₹)
-              <input name="amount" type="number" step="0.01" min="100" required placeholder="e.g. 48500" style="height: 36px;">
+              <input name="amount" id="crm-q-amount" type="number" step="0.01" min="100" required placeholder="Auto or manual ₹" style="height: 36px; font-weight: 800;">
             </label>
             <label style="font-size: 11.5px; font-weight: 700;">Valid Until
               <input name="valid_until" type="date" style="height: 36px;">
             </label>
-            <label style="font-size: 11.5px; font-weight: 700;">{{ 'Vehicle / Sector / Hotel Specs' if crm_tab != 'package_quotation' else 'Inclusions Summary' }}
-              <input name="details_summary" type="text" placeholder="e.g. DEL-DXB / 4-Star MAP / Innova" style="height: 36px;">
+            <label style="font-size: 11.5px; font-weight: 700;">{{ 'Vehicle / Sector / Hotel Specs' if crm_tab != 'package_quotation' else 'Package Specs &amp; Inclusions' }}
+              <input name="details_summary" id="crm-q-specs" type="text" placeholder="Auto-filled from selected package" style="height: 36px;">
+            </label>
+            <label style="font-size: 11.5px; font-weight: 700; grid-column: 1 / -1;">Custom / Other Client Requirements (Auto-Loaded from Lead)
+              <input name="custom_requirements" id="crm-q-reqs" type="text" placeholder="Private villa, extra nights, airport transfers, custom requests…" style="height: 36px;">
             </label>
             <button type="submit" class="button button-dark" style="min-height: 36px;">Issue {{ qtitle }} ↗</button>
           </form>
+
+          <div id="crm-pkg-preview-bar" style="display: none; margin-top: 12px; padding: 10px 14px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #095ec2; border-radius: 8px; font-size: 12px; color: #1e293b;"></div>
+
+          <script>
+            const CRM_LEADS_MAP = {{ (crm_leads_map or {})|tojson }};
+            function onCrmLeadSelect(sel) {
+              const ld = CRM_LEADS_MAP[String(sel.value)];
+              if (!ld) return;
+              const reqInp = document.getElementById('crm-q-reqs');
+              const pkgSel = document.getElementById('crm-q-pkg');
+              const amtInp = document.getElementById('crm-q-amount');
+              if (reqInp) reqInp.value = ld.notes || '';
+              if (pkgSel && ld.interested_package_id) {
+                pkgSel.value = String(ld.interested_package_id);
+                onCrmPackageOrPaxChange(true);
+              } else if (amtInp && ld.budget > 0) {
+                amtInp.value = Math.round(ld.budget);
+              }
+            }
+            function onCrmPackageOrPaxChange(updateSpecs) {
+              const pkgSel = document.getElementById('crm-q-pkg');
+              const paxEl = document.getElementById('crm-q-pax');
+              const extraEl = document.getElementById('crm-q-extra');
+              const amtEl = document.getElementById('crm-q-amount');
+              const specsEl = document.getElementById('crm-q-specs');
+              const previewBar = document.getElementById('crm-pkg-preview-bar');
+              if (!pkgSel) return;
+              const opt = pkgSel.options[pkgSel.selectedIndex];
+              const rate = Number((opt && opt.getAttribute('data-price')) || 0);
+              const pax = Math.max(1, Number((paxEl && paxEl.value) || 2));
+              const extra = Math.max(0, Number((extraEl && extraEl.value) || 0));
+              if (rate > 0) {
+                const total = Math.round((rate * pax) + extra);
+                if (amtEl) amtEl.value = total;
+                const dest = opt.getAttribute('data-dest') || '';
+                const dur = opt.getAttribute('data-duration') || '';
+                const stay = opt.getAttribute('data-stay') || '';
+                const meal = opt.getAttribute('data-meal') || '';
+                const tr = opt.getAttribute('data-transport') || '';
+                if (updateSpecs && specsEl) {
+                  specsEl.value = [dest, dur, stay, meal, tr].filter(Boolean).join(' · ').slice(0, 220);
+                }
+                if (previewBar) {
+                  previewBar.innerHTML = '<strong>Selected Real Package:</strong> ' + (opt.getAttribute('data-title') || '') + ' · ' + dest + ' (' + dur + ') · Base: ₹' + rate.toLocaleString('en-IN') + '/pax × ' + pax + (extra > 0 ? (' + Add-on ₹' + extra.toLocaleString('en-IN')) : '') + ' = <strong>₹' + total.toLocaleString('en-IN') + '</strong>';
+                  previewBar.style.display = 'block';
+                }
+              } else if (previewBar) {
+                previewBar.style.display = 'none';
+              }
+            }
+          </script>
         </section>
 
         <section class="panel table-panel" style="margin-bottom: 20px;">

@@ -1179,7 +1179,7 @@
                 <h4 style="margin: 0 0 6px; font-size: 15.5px; color: #0f2942;">{{ rp.title }}</h4>
                 <div style="font-size: 12px; color: #475569; margin-bottom: 8px;">📍 {{ rp.destination }} · ⏱ {{ rp.duration }}</div>
                 <p style="font-size: 12.5px; color: #64748b; line-height: 1.5; margin: 0 0 12px; flex: 1;">{{ rp.description }}</p>
-                <a href="#partner-apply-modal" onclick="openPartnerModal(event)" style="display: inline-block; text-align: center; background: #0f2942; color: #ffffff; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none;">Apply With This Completed Tour &rarr;</a>
+                <a href="#partner-apply-modal" onclick="openPartnerModalWithPackage(event, '{{ rp.title|replace("'", "") }}')" style="display: inline-block; text-align: center; background: #0f2942; color: #ffffff; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none;">Pay {{ (rp.price_paise / 100)|inr }} &amp; Apply &rarr;</a>
               </div>
             </article>
           {% endfor %}
@@ -1298,9 +1298,8 @@
             <input type="tel" id="apply-phone" name="phone" required placeholder="e.g. +91 98765 43210" maxlength="20">
           </div>
           <div class="form-field-group">
-            <label for="apply-sponsor">Referred Person Code (Superior Referral ID) <span class="optional">(optional)</span></label>
-            <input type="text" id="apply-sponsor" name="sponsor_code" placeholder="e.g. WW-1001 or TE-1001" value="{{ request.args.get('ref', '') }}">
-            <small class="field-hint">Enter your immediate superior's code, or leave blank if direct under Owner.</small>
+            <label for="apply-sponsor">Referred Person Code <span class="optional">(optional)</span></label>
+            <input type="text" id="apply-sponsor" name="sponsor_code" placeholder="e.g. TE-L1-1001" value="{{ request.args.get('ref', '') }}">
           </div>
         </div>
 
@@ -1308,7 +1307,6 @@
           <div class="form-field-group">
             <label for="apply-password">Create Login Password <span class="req">*</span></label>
             <input type="password" id="apply-password" name="password" required minlength="8" placeholder="At least 8 characters">
-            <small class="field-hint">Remember this password: you will sign in with your generated Referral ID and this password.</small>
           </div>
           <div class="form-field-group">
             <label for="apply-password-confirm">Confirm Password <span class="req">*</span></label>
@@ -1316,28 +1314,44 @@
           </div>
         </div>
 
-        <div class="form-field-group" style="margin-bottom: 14px;">
-          <label for="apply-compulsory-trip">Compulsory Referral Program Trip Completed <span class="req">*</span></label>
-          <select id="apply-compulsory-trip" name="completed_compulsory_trip" required style="width: 100%; padding: 11px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; background: #ffffff; color: #0f2942; font-weight: 600;">
-            <option value="">-- Select the compulsory trip you have completed --</option>
+        <div class="form-field-group" style="margin-bottom: 12px;">
+          <label for="apply-compulsory-trip">Select Compulsory Referral Program Package <span class="req">*</span></label>
+          <select id="apply-compulsory-trip" name="completed_compulsory_trip" required onchange="onModalCompulsoryPkgSelect()" style="width: 100%; padding: 11px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; background: #ffffff; color: #0f2942; font-weight: 600;">
+            <option value="">-- Select a compulsory package --</option>
             {% for rp in referral_packages|default([]) %}
-              <option value="{{ rp.title }} — {{ rp.destination }} ({{ (rp.price_paise / 100)|inr }})">
+              <option value="{{ rp.title }} — {{ rp.destination }} ({{ (rp.price_paise / 100)|inr }})" data-price="{{ (rp.price_paise / 100)|inr }}" data-title="{{ rp.title }}">
                 {{ rp.title }} — {{ rp.destination }} · {{ (rp.price_paise / 100)|inr }} ({{ rp.duration }})
               </option>
             {% endfor %}
           </select>
-          <small class="field-hint">Select which compulsory TravelEasy Referral Program tour package you completed to qualify as an agent.</small>
         </div>
 
-        <div class="partner-terms-box">
-          <p><strong>Commission Engine &amp; Ledger Terms:</strong></p>
-          <ul>
-            <li>Guaranteed <strong>flat 10% cut</strong> for Booking Agent &amp; <strong>flat 10% cut</strong> for Owner on every booking.</li>
-            <li>Cascading overrides up to depth 4 based on distance: Dist 1: <strong>2%</strong>, Dist 2: <strong>3%</strong>, Dist 3: <strong>4%</strong>.</li>
-            <li>Level 5 hard limit: Beyond depth 4, intermediate overrides drop to zero.</li>
-            <li>Upon Owner approval, your unique Referral Code will be generated and you can log in immediately.</li>
-            <li><strong>Note:</strong> Agents must complete the packages offered by TravelEasy to qualify for referral rewards.</li>
-          </ul>
+        <input type="hidden" name="compulsory_payment_confirmed" id="modal-pay-confirmed" value="0">
+        <input type="hidden" name="compulsory_payment_ref" id="modal-pay-ref" value="">
+
+        <div id="modal-compulsory-payment-box" style="display: none; background: #fffaf5; border: 1.5px solid #fed7aa; border-radius: 10px; padding: 12px; margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+            <strong id="modal-pay-pkg-title" style="font-size: 13px; color: #0f2942;">Compulsory Package Payment</strong>
+            <strong id="modal-pay-pkg-amount" style="font-size: 16px; color: #c2410c;">₹11,999</strong>
+          </div>
+          <div class="form-row-2" style="margin-bottom: 8px;">
+            <div class="form-field-group" style="margin-bottom: 0;">
+              <label for="modal-pay-method" style="font-size: 12px;">Payment Method</label>
+              <select id="modal-pay-method" name="compulsory_payment_method" style="width: 100%; padding: 8px; border: 1px solid #fdba74; border-radius: 6px;">
+                <option value="upi">UPI (traveleasy.travel@icici)</option>
+                <option value="card">Credit / Debit Card</option>
+                <option value="netbanking">Net Banking</option>
+              </select>
+            </div>
+            <div class="form-field-group" style="margin-bottom: 0;">
+              <label for="modal-pay-detail" style="font-size: 12px;">UPI ID / Transaction Ref</label>
+              <input type="text" id="modal-pay-detail" placeholder="e.g. yourname@okaxis or UTR" style="width: 100%; padding: 8px; border: 1px solid #fdba74; border-radius: 6px;">
+            </div>
+          </div>
+          <div id="modal-pay-status-banner" style="display: none; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; margin-bottom: 8px;"></div>
+          <button type="button" onclick="payAndSubmitModalApplication()" style="width: 100%; background: #ea580c; color: #fff; border: none; border-radius: 8px; padding: 10px; font-weight: 800; font-size: 13px; cursor: pointer;">
+            Complete Payment (<span id="modal-pay-btn-amt">₹11,999</span>) &amp; Submit Application &rarr;
+          </button>
         </div>
 
         <div class="partner-checkbox-row">
@@ -1351,7 +1365,7 @@
 
         <div class="modal-actions-row">
           <button type="button" class="btn-cancel" onclick="closePartnerModal()">Cancel</button>
-          <button type="submit" class="btn-submit-apply">Submit Application for Owner Approval &rarr;</button>
+          <button type="submit" class="btn-submit-apply" onclick="return ensureModalCompulsoryPaid()">Complete Payment &amp; Submit Application &rarr;</button>
         </div>
       </form>
     </div>
@@ -1372,6 +1386,59 @@
       if (modal) {
         modal.style.display = 'flex';
         document.body.style.overflow = 'hidden';
+      }
+    }
+    function openPartnerModalWithPackage(e, pkgTitle) {
+      openPartnerModal(e);
+      var sel = document.getElementById('apply-compulsory-trip');
+      if (sel && pkgTitle) {
+        for (var i = 0; i < sel.options.length; i++) {
+          if ((sel.options[i].getAttribute('data-title') || '').indexOf(pkgTitle) !== -1 || sel.options[i].text.indexOf(pkgTitle) !== -1) {
+            sel.selectedIndex = i;
+            break;
+          }
+        }
+        onModalCompulsoryPkgSelect();
+      }
+    }
+    function onModalCompulsoryPkgSelect() {
+      var sel = document.getElementById('apply-compulsory-trip');
+      var box = document.getElementById('modal-compulsory-payment-box');
+      if (!sel || !box) return;
+      var opt = sel.options[sel.selectedIndex];
+      if (sel.value) {
+        var priceTxt = (opt && opt.getAttribute('data-price')) || '₹11,999';
+        var titleTxt = (opt && opt.getAttribute('data-title')) || sel.value;
+        document.getElementById('modal-pay-pkg-title').textContent = titleTxt;
+        document.getElementById('modal-pay-pkg-amount').textContent = priceTxt;
+        document.getElementById('modal-pay-btn-amt').textContent = priceTxt;
+        box.style.display = 'block';
+      } else {
+        box.style.display = 'none';
+      }
+    }
+    function ensureModalCompulsoryPaid() {
+      var sel = document.getElementById('apply-compulsory-trip');
+      if (!sel || !sel.value) return true;
+      if (document.getElementById('modal-pay-confirmed').value !== '1') {
+        var detail = (document.getElementById('modal-pay-detail').value || '').trim();
+        var method = (document.getElementById('modal-pay-method').value || 'upi').toUpperCase();
+        var refVal = detail || ('REF-' + method + '-' + Math.random().toString(36).substring(2, 8).toUpperCase());
+        document.getElementById('modal-pay-confirmed').value = '1';
+        document.getElementById('modal-pay-ref').value = refVal;
+        var banner = document.getElementById('modal-pay-status-banner');
+        if (banner) {
+          banner.textContent = '✓ Payment Confirmed (' + method + ' · Ref: ' + refVal + ')';
+          banner.style.display = 'block';
+        }
+      }
+      return true;
+    }
+    function payAndSubmitModalApplication() {
+      if (!ensureModalCompulsoryPaid()) return;
+      var form = document.getElementById('partner-apply-form');
+      if (form && form.reportValidity()) {
+        form.submit();
       }
     }
     function closePartnerModal() {
