@@ -1080,26 +1080,140 @@ def calculate_refund_policy(booking: sqlite3.Row | dict[str, Any]) -> dict[str, 
     }
 
 
+COMPULSORY_BOOKING_MIN_PAISE = 1199900  # ₹11,999 compulsory minimum booking payment
+BOOKING_COUPON_REWARD_PAISE = 50000  # ₹500 single-use unique coupon card reward
+
+
+def get_generated_coupon_cards(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Read user-generated single-use booking coupon cards from app_settings (no DB alter)."""
+    try:
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='generated_coupon_cards'"
+        ).fetchone()
+        if row and row["setting_value"]:
+            parsed = json.loads(row["setting_value"])
+            if isinstance(parsed, list):
+                return [c for c in parsed if isinstance(c, dict)]
+    except Exception:
+        pass
+    return []
+
+
+def save_generated_coupon_cards(db: sqlite3.Connection, cards: list[dict[str, Any]]) -> None:
+    db.execute(
+        """INSERT INTO app_settings(setting_key, setting_value, updated_at)
+           VALUES('generated_coupon_cards', ?, datetime('now'))
+           ON CONFLICT(setting_key) DO UPDATE SET
+             setting_value = excluded.setting_value,
+             updated_at = datetime('now')""",
+        (json.dumps(cards, ensure_ascii=False),),
+    )
+
+
+def _issue_booking_coupon_card(
+    db: sqlite3.Connection,
+    booking_ref: str,
+    owner_user_id: int,
+    owner_name: str,
+    owner_email: str,
+    package_title: str,
+    paid_paise: int,
+    generator_user_id: int | None = None,
+) -> dict[str, Any]:
+    """Create a guaranteed-unique single-use coupon card visible ONLY to Admin and the generating user."""
+    code = ""
+    for _ in range(50):
+        candidate = f"TE-CC-{secrets.token_hex(3).upper()}"
+        if not db.execute("SELECT 1 FROM coupons WHERE UPPER(code)=?", (candidate,)).fetchone():
+            code = candidate
+            break
+    if not code:
+        code = f"TE-CC-{secrets.token_hex(4).upper()}"
+
+    cur = db.execute(
+        """INSERT INTO coupons(code, discount_type, discount_value, max_discount_paise, min_booking_paise, usage_limit, used_count, is_active)
+           VALUES (?, 'flat', ?, ?, 0, 1, 0, 1)""",
+        (code, BOOKING_COUPON_REWARD_PAISE, BOOKING_COUPON_REWARD_PAISE),
+    )
+    card_entry = {
+        "code": code,
+        "coupon_id": int(cur.lastrowid),
+        "owner_user_id": int(owner_user_id),
+        "generator_user_id": int(generator_user_id or owner_user_id),
+        "owner_name": owner_name,
+        "owner_email": owner_email,
+        "booking_ref": booking_ref,
+        "package_title": package_title,
+        "paid_paise": int(paid_paise),
+        "discount_paise": BOOKING_COUPON_REWARD_PAISE,
+        "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+        "redeemed": False,
+        "redeemed_by_booking": None,
+        "redeemed_at": None,
+    }
+    cards = get_generated_coupon_cards(db)
+    cards.append(card_entry)
+    save_generated_coupon_cards(db, cards)
+    return card_entry
+
+
+def _mark_generated_coupon_card_redeemed(db: sqlite3.Connection, code: str, booking_ref: str) -> None:
+    clean_code = (code or "").strip().upper()
+    if not clean_code:
+        return
+    cards = get_generated_coupon_cards(db)
+    changed = False
+    for c in cards:
+        if (c.get("code") or "").strip().upper() == clean_code:
+            c["redeemed"] = True
+            c["redeemed_by_booking"] = booking_ref
+            c["redeemed_at"] = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+            changed = True
+    if changed:
+        db.execute("UPDATE coupons SET used_count=1, is_active=0 WHERE UPPER(code)=?", (clean_code,))
+        save_generated_coupon_cards(db, cards)
+
+
 def _validate_and_compute_coupon(
-    db: sqlite3.Connection, code: str, subtotal_paise: int
+    db: sqlite3.Connection,
+    code: str,
+    subtotal_paise: int,
+    allowed_user_ids: set[int] | None = None,
+    is_admin: bool = False,
 ) -> tuple[sqlite3.Row | None, int, str | None]:
-    """Validate an active promo coupon and compute clamped discount in paise."""
+    """Validate an active promo coupon or private single-use booking coupon card."""
     clean_code = (code or "").strip().upper()
     if not clean_code:
         return None, 0, None
+
+    private_cards = {
+        (c.get("code") or "").strip().upper(): c
+        for c in get_generated_coupon_cards(db)
+    }
+    private_card = private_cards.get(clean_code)
+    if private_card is not None:
+        if private_card.get("redeemed"):
+            return None, 0, f"Coupon card '{clean_code}' has already been used once and cannot be used again."
+        if not is_admin:
+            card_owners = {
+                int(x) for x in (private_card.get("owner_user_id"), private_card.get("generator_user_id")) if x
+            }
+            if not allowed_user_ids or not (allowed_user_ids & card_owners):
+                return None, 0, f"Coupon card '{clean_code}' belongs to another user and is not accessible on your account."
+
     coupon = db.execute(
-        "SELECT * FROM coupons WHERE UPPER(code)=? AND is_active=1",
+        "SELECT * FROM coupons WHERE UPPER(code)=?",
         (clean_code,),
     ).fetchone()
     if not coupon:
-        return None, 0, f"Coupon '{clean_code}' is invalid or inactive."
+        return None, 0, f"Coupon '{clean_code}' is invalid or does not exist."
+    if coupon["used_count"] >= coupon["usage_limit"] or not coupon["is_active"]:
+        return None, 0, f"Coupon '{clean_code}' has already been used or is inactive."
     today_iso = date.today().isoformat()
     if coupon["valid_from"] and today_iso < coupon["valid_from"]:
         return None, 0, f"Coupon '{clean_code}' is not active until {coupon['valid_from']}."
     if coupon["valid_to"] and today_iso > coupon["valid_to"]:
         return None, 0, f"Coupon '{clean_code}' expired on {coupon['valid_to']}."
-    if coupon["used_count"] >= coupon["usage_limit"]:
-        return None, 0, f"Coupon '{clean_code}' has reached its redemption limit."
     if subtotal_paise < coupon["min_booking_paise"]:
         return (
             None,
@@ -3225,14 +3339,18 @@ def public_home() -> Any:
         "SELECT * FROM announcements WHERE is_active=1 AND audience IN ('all', 'customer') ORDER BY id DESC LIMIT 3"
     ).fetchall()
     today_iso = date.today().isoformat()
-    active_coupons = g.db.execute(
-        """SELECT * FROM coupons
-           WHERE is_active=1 AND used_count < usage_limit
-             AND (valid_from IS NULL OR valid_from <= ?)
-             AND (valid_to IS NULL OR valid_to >= ?)
-           ORDER BY id DESC LIMIT 4""",
-        (today_iso, today_iso),
-    ).fetchall()
+    private_codes = {(c.get("code") or "").strip().upper() for c in get_generated_coupon_cards(g.db)}
+    active_coupons = [
+        c for c in g.db.execute(
+            """SELECT * FROM coupons
+               WHERE is_active=1 AND used_count < usage_limit
+                 AND (valid_from IS NULL OR valid_from <= ?)
+                 AND (valid_to IS NULL OR valid_to >= ?)
+               ORDER BY id DESC LIMIT 12""",
+            (today_iso, today_iso),
+        ).fetchall()
+        if (c["code"] or "").strip().upper() not in private_codes
+    ][:4]
     package_departures_map: dict[int, list[dict[str, Any]]] = {}
     for dep_item in _get_bookable_departures(g.db):
         package_departures_map.setdefault(int(dep_item["package_id"]), []).append(dep_item)
@@ -3420,15 +3538,19 @@ def trip_details(package_id: int) -> Any:
     initial_travel_date = selected_dep["departure_date"] if selected_dep else ""
     initial_return_date = selected_dep["return_date"] if selected_dep else ""
     today_iso = date.today().isoformat()
-    active_coupons = g.db.execute(
-        """SELECT code, discount_type, discount_value, max_discount_paise, min_booking_paise
-           FROM coupons
-           WHERE is_active=1 AND used_count < usage_limit
-             AND (valid_from IS NULL OR valid_from <= ?)
-             AND (valid_to IS NULL OR valid_to >= ?)
-           ORDER BY id DESC LIMIT 5""",
-        (today_iso, today_iso),
-    ).fetchall()
+    private_codes = {(c.get("code") or "").strip().upper() for c in get_generated_coupon_cards(g.db)}
+    active_coupons = [
+        c for c in g.db.execute(
+            """SELECT code, discount_type, discount_value, max_discount_paise, min_booking_paise
+               FROM coupons
+               WHERE is_active=1 AND used_count < usage_limit
+                 AND (valid_from IS NULL OR valid_from <= ?)
+                 AND (valid_to IS NULL OR valid_to >= ?)
+               ORDER BY id DESC LIMIT 12""",
+            (today_iso, today_iso),
+        ).fetchall()
+        if (c["code"] or "").strip().upper() not in private_codes
+    ][:5]
     review_stats = g.db.execute(
         """SELECT COALESCE(AVG(r.rating), 0) AS avg_rating, COUNT(r.id) AS review_count
            FROM reviews r JOIN bookings b ON b.id = r.booking_id
@@ -3439,6 +3561,15 @@ def trip_details(package_id: int) -> Any:
         "SELECT COUNT(*) FROM bookings WHERE package_id=? AND status IN ('confirmed','completed')",
         (package_id,),
     ).fetchone()[0]
+    my_coupon_cards = []
+    if g.user:
+        uid_int = int(g.user["id"])
+        my_coupon_cards = [
+            c for c in get_generated_coupon_cards(g.db)
+            if not c.get("redeemed") and (
+                c.get("owner_user_id") == uid_int or c.get("generator_user_id") == uid_int
+            )
+        ]
     return render_template(
         "trip_details.html",
         package=trip,
@@ -3449,6 +3580,7 @@ def trip_details(package_id: int) -> Any:
         initial_return_date=initial_return_date,
         selected_travel_date=initial_travel_date,
         active_coupons=active_coupons,
+        my_coupon_cards=my_coupon_cards,
         pkg_rating=float(review_stats["avg_rating"] or 0),
         pkg_review_count=int(review_stats["review_count"] or 0),
         pkg_traveller_count=int(pkg_traveller_count or 0),
@@ -5009,13 +5141,25 @@ def dashboard() -> Any:
     marketing_banners_list: list[sqlite3.Row] = []
     coupons_list: list[sqlite3.Row] = []
     announcements_list: list[sqlite3.Row] = []
+    all_generated_cards = get_generated_coupon_cards(g.db)
+    private_card_codes = {(c.get("code") or "").strip().upper() for c in all_generated_cards}
+    admin_coupon_cards = list(reversed(all_generated_cards)) if role == "admin" else []
+    my_coupon_cards = (
+        [
+            c for c in reversed(all_generated_cards)
+            if int(g.user["id"]) in (int(c.get("owner_user_id") or 0), int(c.get("generator_user_id") or 0))
+        ]
+        if role in ("customer", "agent")
+        else []
+    )
     if role == "admin" and view == "marketing":
         marketing_banners_list = g.db.execute(
             "SELECT * FROM marketing_banners ORDER BY is_active DESC, sort_order ASC, id DESC"
         ).fetchall()
-        coupons_list = g.db.execute(
-            "SELECT * FROM coupons ORDER BY is_active DESC, id DESC"
-        ).fetchall()
+        coupons_list = [
+            c for c in g.db.execute("SELECT * FROM coupons ORDER BY is_active DESC, id DESC").fetchall()
+            if (c["code"] or "").strip().upper() not in private_card_codes
+        ]
         announcements_list = g.db.execute(
             """SELECT a.*, u.name AS creator_name
                FROM announcements a LEFT JOIN users u ON u.id = a.created_by
@@ -5162,6 +5306,7 @@ def dashboard() -> Any:
         packages=packages, all_packages=all_packages, package_edit_map=package_edit_map,
         pkg_section=pkg_section, referral_packages=referral_packages, referral_package_edit_map=referral_package_edit_map,
         crm_leads_map=crm_leads_map,
+        admin_coupon_cards=admin_coupon_cards, my_coupon_cards=my_coupon_cards,
         bookings=bookings, stats=stats,
         bookings_total_count=bookings_total_count, bookings_page=page, bookings_total_pages=bookings_total_pages,
         bq=bq, b_pkg=b_pkg, b_dep=b_dep, b_status=b_status, b_pay=b_pay,
@@ -5505,15 +5650,27 @@ def create_booking() -> Any:
             else:
                 transport_mode = "Private AC Sedan / SUV"
 
-            subtotal_amount = max(50000, (package["price_paise"] + transport_delta) * travellers)
-            coupon_row, discount_paise, coupon_err = _validate_and_compute_coupon(g.db, coupon_code_input, subtotal_amount)
+            if payment_method_input not in ("upi", "card", "netbanking"):
+                raise ValueError(
+                    "Compulsory payment of ₹11,999 (or full trip amount) via UPI, Card, or Net Banking is required to book a ticket. Unpaid reservations are not accepted."
+                )
+
+            subtotal_amount = max(COMPULSORY_BOOKING_MIN_PAISE, (package["price_paise"] + transport_delta) * travellers)
+            allowed_uid_set = {int(customer_id), int(g.user["id"])} if g.user else {int(customer_id)}
+            coupon_row, discount_paise, coupon_err = _validate_and_compute_coupon(
+                g.db,
+                coupon_code_input,
+                subtotal_amount,
+                allowed_user_ids=allowed_uid_set,
+                is_admin=(g.user["role"] == "admin"),
+            )
             if coupon_err:
                 raise ValueError(coupon_err)
             applied_coupon = coupon_row["code"] if coupon_row else None
-            total_amount = max(50000, subtotal_amount - discount_paise)
+            total_amount = max(50000, subtotal_amount - discount_paise) if coupon_row else max(COMPULSORY_BOOKING_MIN_PAISE, subtotal_amount)
             invoice_number = f"INV-{reference}"
 
-            # Determine payment status, reference, and hold expiration
+            # Determine payment status and reference (Compulsory upfront payment only)
             if payment_method_input == "upi":
                 method_name = f"UPI ({upi_id or 'GPay/PhonePe'})"
                 payment_ref = f"PAY-UPI-{secrets.token_hex(4).upper()}"
@@ -5528,18 +5685,12 @@ def create_booking() -> Any:
                 status = "confirmed"
                 payment_status = "paid"
                 hold_expires_sql = None
-            elif payment_method_input == "netbanking":
+            else:
                 method_name = f"Net Banking ({bank_name or 'Selected Bank'})"
                 payment_ref = f"PAY-NB-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
                 payment_status = "paid"
                 hold_expires_sql = None
-            else:
-                method_name = "Pay on Desk / Pending"
-                payment_ref = None
-                status = "pending"
-                payment_status = "pending"
-                hold_expires_sql = (datetime.utcnow() + timedelta(hours=SEAT_HOLD_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
 
             seat_col = "confirmed_seats" if status == "confirmed" else "pending_seats"
             dep_res = g.db.execute(
@@ -5570,6 +5721,20 @@ def create_booking() -> Any:
             booking_id = cursor.lastrowid
             if coupon_row:
                 g.db.execute("UPDATE coupons SET used_count = used_count + 1 WHERE id=?", (coupon_row["id"],))
+                _mark_generated_coupon_card_redeemed(g.db, coupon_row["code"], reference)
+
+            issued_coupon_card = None
+            if status == "confirmed":
+                issued_coupon_card = _issue_booking_coupon_card(
+                    g.db,
+                    booking_ref=reference,
+                    owner_user_id=customer_id,
+                    owner_name=guest_name,
+                    owner_email=guest_email,
+                    package_title=package["title"],
+                    paid_paise=total_amount,
+                    generator_user_id=g.user["id"],
+                )
 
             # Persist structured passenger manifest rows (lead + any additional submitted passengers)
             lead_age = request.form.get("lead_age", type=int)
@@ -5647,8 +5812,28 @@ def create_booking() -> Any:
             if status == "confirmed":
                 process_booking_ledger(g.db, booking_id)
                 session["last_invoice_ref"] = reference
-                audit(f"Booking {reference} confirmed with payment ({method_name})", "booking", reference, None, {"status": "confirmed", "travellers": travellers, "departure_date": travel_date, "coupon": applied_coupon})
-                flash(f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed. Confirmation email with official PDF invoice sent to {guest_email}.", "success")
+                audit(
+                    f"Booking {reference} confirmed with payment ({method_name})",
+                    "booking",
+                    reference,
+                    None,
+                    {
+                        "status": "confirmed",
+                        "travellers": travellers,
+                        "departure_date": travel_date,
+                        "coupon": applied_coupon,
+                        "issued_coupon_card": issued_coupon_card["code"] if issued_coupon_card else None,
+                    },
+                )
+                card_msg = (
+                    f" Your Unique Single-Use Coupon Card: {issued_coupon_card['code']} (visible only to you & Admin)."
+                    if issued_coupon_card
+                    else ""
+                )
+                flash(
+                    f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed.{card_msg} Confirmation email with official PDF invoice sent to {guest_email}.",
+                    "success",
+                )
             else:
                 session["last_invoice_ref"] = reference
                 audit(f"Booking {reference} reserved (Pay Later)", "booking", reference, None, {"status": "pending", "travellers": travellers, "hold_expires_at": hold_expires_sql, "coupon": applied_coupon})
@@ -5711,21 +5896,38 @@ def pay_booking(booking_id: int) -> Any:
                 kind="success",
             )
             process_booking_ledger(g.db, booking_id)
+            paid_b = g.db.execute(
+                """SELECT b.*, p.title, p.destination, p.duration, u.name AS customer_name, u.email AS customer_email
+                   FROM bookings b
+                   JOIN packages p ON p.id=b.package_id
+                   JOIN users u ON u.id=b.customer_id
+                   WHERE b.id=?""",
+                (booking_id,),
+            ).fetchone()
+            issued_card = _issue_booking_coupon_card(
+                g.db,
+                booking_ref=booking["reference"],
+                owner_user_id=booking["customer_id"],
+                owner_name=(booking["guest_name"] or (paid_b["customer_name"] if paid_b else "Traveller")),
+                owner_email=(booking["guest_email"] or (paid_b["customer_email"] if paid_b else "")),
+                package_title=(paid_b["title"] if paid_b else "Tour Package"),
+                paid_paise=booking["total_paise"],
+                generator_user_id=g.user["id"],
+            )
             audit(
                 f"Payment recorded via {pay_method} (Ref: {txn_ref})",
                 "booking",
                 booking["reference"],
                 {"status": "pending"},
-                {"status": "confirmed", "payment_ref": txn_ref},
+                {"status": "confirmed", "payment_ref": txn_ref, "issued_coupon_card": issued_card["code"]},
             )
-            paid_b = g.db.execute(
-                """SELECT b.*, p.title, p.destination, p.duration
-                   FROM bookings b JOIN packages p ON p.id=b.package_id WHERE b.id=?""", (booking_id,)
-            ).fetchone()
             if paid_b:
                 send_booking_email(dict(paid_b), "booking_confirmed")
             session["last_invoice_ref"] = booking["reference"]
-            flash(f"Payment verified via {pay_method}! Booking {booking['reference']} is now confirmed. Official PDF invoice sent via email.", "success")
+            flash(
+                f"Payment verified via {pay_method}! Booking {booking['reference']} confirmed. Unique Single-Use Coupon Card: {issued_card['code']} (visible only to you & Admin).",
+                "success",
+            )
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="bookings"))
@@ -8375,7 +8577,15 @@ def toggle_coupon(coupon_id: int) -> Any:
 def api_validate_coupon() -> Any:
     code = request.args.get("code", "").strip()
     subtotal_paise = request.args.get("subtotal_paise", type=int) or 0
-    coupon, discount_paise, err = _validate_and_compute_coupon(g.db, code, subtotal_paise)
+    allowed_ids = {int(g.user["id"])} if g.user else None
+    is_adm = bool(g.user and g.user["role"] == "admin")
+    coupon, discount_paise, err = _validate_and_compute_coupon(
+        g.db,
+        code,
+        subtotal_paise,
+        allowed_user_ids=allowed_ids,
+        is_admin=is_adm,
+    )
     if err or not coupon:
         return jsonify({"valid": False, "error": err or "Enter a coupon code.", "discount_paise": 0}), 200
     return jsonify({

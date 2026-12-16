@@ -1416,6 +1416,52 @@
             <a class="panel-bottom-link" href="{{ url_for('dashboard', view='bookings') }}">All bookings <span>→</span></a>
           </div>
         </section>
+
+        {% if g.user.role != 'admin' %}
+          <section class="panel table-panel" style="margin-top: 20px;">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">PRIVATE TO YOU &amp; ADMIN · SINGLE-USE REWARDS</span>
+                <h2>Your Booking Coupon Cards ({{ my_coupon_cards|length }})</h2>
+              </div>
+              <a class="button button-dark" href="{{ url_for('dashboard', view='packages') }}">Redeem on Next Trip ↗</a>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Coupon Card</th>
+                    <th>Earned From Booking</th>
+                    <th>Amount Paid</th>
+                    <th>Reward Value</th>
+                    <th>Issued On</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for mc in my_coupon_cards %}
+                    <tr>
+                      <td><code style="font-weight: 800; color: #065f46; background: #ecfdf5; padding: 3px 8px; border-radius: 6px; border: 1px solid #a7f3d0;">{{ mc.code }}</code></td>
+                      <td><strong>{{ mc.package_title }}</strong><span class="cell-sub">Ref: {{ mc.booking_ref }}</span></td>
+                      <td>{{ (mc.paid_paise / 100)|inr }}</td>
+                      <td><strong>{{ (mc.discount_paise / 100)|inr }} OFF</strong><span class="cell-sub">Min spend {{ ((mc.get('min_booking_paise', 1199900)) / 100)|inr }}</span></td>
+                      <td>{{ mc.created_at }}</td>
+                      <td>
+                        {% if mc.redeemed %}
+                          <span class="status-badge status-cancelled">Used on {{ mc.redeemed_booking_ref or 'booking' }}</span>
+                        {% else %}
+                          <span class="status-badge status-confirmed">Active · Single Use</span>
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% else %}
+                    <tr><td colspan="6" class="empty-cell">Complete a compulsory ₹11,999+ booking payment to generate your private single-use Coupon Card.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {% endif %}
       {% endif %}
 
     <!-- =================================================================== -->
@@ -2318,10 +2364,9 @@
                   {% endif %}
                   <label class="sr-only" for="pay-opt-{{ package.id }}">Payment Option</label>
                   <select id="pay-opt-{{ package.id }}" name="payment_method" aria-label="Payment Option" style="height: 36px; font-size: 11px; margin-bottom: 6px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; background: #fff; color: #202a25;">
-                    <option value="upi">⚡ Pay via UPI (GPay/PhonePe) - Instant Confirm</option>
+                    <option value="upi">⚡ Pay via UPI (Min ₹11,999) - Instant Confirm</option>
                     <option value="card">💳 Pay via Card (Visa/MasterCard/RuPay)</option>
                     <option value="netbanking">🏦 Pay via Net Banking (All Indian Banks)</option>
-                    <option value="pay_later">⏳ Reserve Now (Pay on Desk Later)</option>
                   </select>
                   <button class="button button-dark button-wide" type="submit">Book Selected Departure ↗</button>
                 </form>
@@ -2431,12 +2476,11 @@
               </select>
             </div>
             <div>
-              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Payment Option</label>
+              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Compulsory Payment Option (Min ₹11,999)</label>
               <select name="payment_method" style="height: 40px; width: 100%; border-radius: 6px; border: 1px solid #d4ded6;">
-                <option value="upi">⚡ Client Paid via UPI (Instant Confirm &amp; Voucher)</option>
+                <option value="upi">⚡ Client Paid via UPI (Instant Confirm &amp; Coupon Card)</option>
                 <option value="card">💳 Client Paid via Credit/Debit Card</option>
                 <option value="netbanking">🏦 Client Paid via Net Banking</option>
-                <option value="pay_later">⏳ Pay Later on Desk (Pending Reservation)</option>
               </select>
             </div>
           </div>
@@ -2729,6 +2773,96 @@
           </div>
         {% endif %}
       </section>
+
+      {% if g.user.role == 'admin' %}
+        <section class="panel table-panel" style="margin-top: 20px;">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">PRIVATE COUPON CARD REGISTRY · ADMIN &amp; GENERATOR ONLY</span>
+              <h2>Generated Booking Coupon Cards ({{ admin_coupon_cards|length }})</h2>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Coupon Card Number</th>
+                  <th>Generated By (Person)</th>
+                  <th>Booking Ref &amp; Package</th>
+                  <th>Paid Amount</th>
+                  <th>Coupon Value</th>
+                  <th>Generated On</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for cc in admin_coupon_cards %}
+                  <tr>
+                    <td><code style="font-weight: 800; color: #0f2942; background: #eff6ff; padding: 3px 8px; border-radius: 6px; border: 1px solid #bfdbfe;">{{ cc.code }}</code></td>
+                    <td><strong>{{ cc.owner_name }}</strong><span class="cell-sub">{{ cc.owner_email }}</span></td>
+                    <td><strong>{{ cc.booking_ref }}</strong><span class="cell-sub">{{ cc.package_title }}</span></td>
+                    <td>{{ (cc.paid_paise / 100)|inr }}</td>
+                    <td>{{ (cc.discount_paise / 100)|inr }} OFF</td>
+                    <td>{{ cc.created_at }}</td>
+                    <td>
+                      {% if cc.redeemed %}
+                        <span class="status-badge status-cancelled">Used on {{ cc.redeemed_booking_ref or 'booking' }}</span>
+                      {% else %}
+                        <span class="status-badge status-confirmed">Active · Single Use</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="7" class="empty-cell">No private booking coupon cards generated yet. Each paid ₹11,999+ booking issues a unique single-use card.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% else %}
+        <section class="panel table-panel" style="margin-top: 20px;">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">PRIVATE TO YOU &amp; ADMIN · SINGLE-USE REWARDS</span>
+              <h2>Your Private Booking Coupon Cards ({{ my_coupon_cards|length }})</h2>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Coupon Card Number</th>
+                  <th>Booking Ref &amp; Package</th>
+                  <th>Paid Amount</th>
+                  <th>Reward Value</th>
+                  <th>Generated On</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for mc in my_coupon_cards %}
+                  <tr>
+                    <td><code style="font-weight: 800; color: #065f46; background: #ecfdf5; padding: 3px 8px; border-radius: 6px; border: 1px solid #a7f3d0;">{{ mc.code }}</code></td>
+                    <td><strong>{{ mc.booking_ref }}</strong><span class="cell-sub">{{ mc.package_title }}</span></td>
+                    <td>{{ (mc.paid_paise / 100)|inr }}</td>
+                    <td><strong>{{ (mc.discount_paise / 100)|inr }} OFF</strong><span class="cell-sub">Single-use card</span></td>
+                    <td>{{ mc.created_at }}</td>
+                    <td>
+                      {% if mc.redeemed %}
+                        <span class="status-badge status-cancelled">Used on {{ mc.redeemed_booking_ref or 'booking' }}</span>
+                      {% else %}
+                        <span class="status-badge status-confirmed">Active · Single Use</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="6" class="empty-cell">Complete a compulsory ₹11,999+ booking payment to receive your unique Coupon Card.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
 
     <!-- =================================================================== -->
     <!-- VIEW: WALLET / PAYOUTS -->
@@ -6392,6 +6526,51 @@
               {% endfor %}
               {% for an in announcements_list %}
                 <tr><td>Announcement ({{ an.audience }})</td><td><strong>{{ an.title }}</strong></td><td>{{ an.message }}</td><td><span class="status-badge {{ 'status-confirmed' if an.is_active else 'status-cancelled' }}">{{ 'Live' if an.is_active else 'Paused' }}</span></td><td><form method="post" action="{{ url_for('toggle_announcement', ann_id=an.id) }}" style="margin:0;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="mini-action">{{ 'Pause' if an.is_active else 'Activate' }}</button></form></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel table-panel" style="margin-bottom: 20px;">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">PRIVATE BOOKING COUPON CARDS · ADMIN &amp; GENERATOR ONLY</span>
+            <h2>Generated Booking Coupon Cards ({{ admin_coupon_cards|length }})</h2>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Coupon Card Number</th>
+                <th>Generated By (Person)</th>
+                <th>Booking Ref &amp; Package</th>
+                <th>Paid Amount</th>
+                <th>Coupon Value</th>
+                <th>Generated On</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for cc in admin_coupon_cards %}
+                <tr>
+                  <td><code style="font-weight: 800; color: #0f2942; background: #eff6ff; padding: 3px 8px; border-radius: 6px; border: 1px solid #bfdbfe;">{{ cc.code }}</code></td>
+                  <td><strong>{{ cc.owner_name }}</strong><span class="cell-sub">{{ cc.owner_email }}</span></td>
+                  <td><strong>{{ cc.booking_ref }}</strong><span class="cell-sub">{{ cc.package_title }}</span></td>
+                  <td>{{ (cc.paid_paise / 100)|inr }}</td>
+                  <td>{{ (cc.discount_paise / 100)|inr }} OFF</td>
+                  <td>{{ cc.created_at }}</td>
+                  <td>
+                    {% if cc.redeemed %}
+                      <span class="status-badge status-cancelled">Used on {{ cc.redeemed_booking_ref or 'booking' }}</span>
+                    {% else %}
+                      <span class="status-badge status-confirmed">Active · Single Use</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="7" class="empty-cell">No private booking coupon cards generated yet. Each paid ₹11,999+ booking issues a unique single-use card.</td></tr>
               {% endfor %}
             </tbody>
           </table>

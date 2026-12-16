@@ -1542,6 +1542,18 @@
                 <button type="button" onclick="applyBookingCoupon()" style="background: #ea580c; color: #ffffff; border: none; border-radius: 8px; padding: 0 12px; font-size: 11.5px; font-weight: 700; cursor: pointer;">Apply</button>
               </div>
               <div id="coupon-feedback" style="font-size: 11px; margin-top: 5px; font-weight: 600;"></div>
+              {% if g.user and my_coupon_cards %}
+                <div style="margin-top: 8px; padding: 8px 10px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px;">
+                  <div style="font-size: 10.5px; font-weight: 800; color: #065f46; margin-bottom: 5px;">
+                    🎟️ Your Private Booking Coupon Card{{ 's' if my_coupon_cards|length != 1 else '' }} (Single Use · Visible Only to You &amp; Admin)
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                    {% for mc in my_coupon_cards %}
+                      <button type="button" onclick="document.getElementById('coupon-code-input').value='{{ mc.code }}'; applyBookingCoupon();" style="background: #ffffff; border: 1px solid #34d399; border-radius: 6px; padding: 3px 8px; font-size: 10.5px; font-weight: 800; color: #047857; cursor: pointer;">{{ mc.code }} · {{ (mc.discount_paise / 100)|inr }} OFF</button>
+                    {% endfor %}
+                  </div>
+                </div>
+              {% endif %}
               {% if active_coupons %}
                 <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
                   {% for cp in active_coupons %}
@@ -1573,12 +1585,15 @@
 
             <!-- Enhanced Multi-Option Payment Method Console -->
             <div class="payment-method-block" style="background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 16px; margin-bottom: 16px;">
-              <label style="font-size: 11px; font-weight: 800; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; display: block;">
-                💳 Choose Payment Mode
+              <label style="font-size: 11px; font-weight: 800; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; display: block;">
+                💳 Choose Compulsory Payment Mode (Min ₹11,999 Required)
               </label>
+              <div style="font-size: 11px; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; font-weight: 600;">
+                ✓ Compulsory payment (minimum <strong>₹11,999</strong>) is required to confirm your ticket. Upon payment, a unique single-use Coupon Card is generated privately for you &amp; Admin.
+              </div>
 
               <!-- Payment Tabs Selector -->
-              <div class="payment-tabs-row" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px;">
+              <div class="payment-tabs-row" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px;">
                 <button type="button" class="payment-tab-btn active" id="tab-btn-upi" onclick="switchPaymentTab('upi')">
                   ⚡ UPI / QR
                 </button>
@@ -1587,9 +1602,6 @@
                 </button>
                 <button type="button" class="payment-tab-btn" id="tab-btn-netbanking" onclick="switchPaymentTab('netbanking')">
                   🏦 NetBank
-                </button>
-                <button type="button" class="payment-tab-btn" id="tab-btn-pay_later" onclick="switchPaymentTab('pay_later')">
-                  ⏳ Pay Later
                 </button>
               </div>
 
@@ -1702,13 +1714,6 @@
                   <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
                 </select>
               </div>
-
-              <!-- Pay Later Info -->
-              <div class="payment-subfield" id="subfield-pay_later" style="display: none;">
-                <p style="font-size: 11px; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 8px; padding: 10px; margin: 0;">
-                  Seats reserved immediately in pending status for a <strong>3-day (72-hour) payment window</strong>. Complete payment from your dashboard within 3 days or the reservation will be automatically cancelled.
-                </p>
-              </div>
             </div>
 
             <button class="te-btn-book-now" id="pay-confirm-btn" type="submit">
@@ -1752,6 +1757,10 @@
           <div id="itinerary-dates-badge" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; font-size: 11.5px; color: #334155; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
             <span><strong>Duration:</strong> {{ package.duration }}</span>
             <span id="dates-summary-span" style="font-weight: 800;">{{ initial_travel_date }} ➔ {{ initial_return_date }}</span>
+          </div>
+
+          <div style="font-size: 11px; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; font-weight: 600;">
+            ✓ Compulsory booking payment of <strong>₹11,999</strong> (or full tariff) is required upon booking to issue your unique single-use Coupon Card.
           </div>
 
           <a class="te-btn-book-now" id="guest-signin-date-btn" href="{{ url_for('login', next=url_for('trip_details', package_id=package.id, departure_id=initial_departure_id, travel_date=initial_travel_date) ~ '#booking') }}">
@@ -1972,7 +1981,7 @@
       const basePerPax = (parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : 0, 10) || 0) / 100;
       const totalBase = basePerPax * count;
       const totalTransport = currentTransportDelta * count;
-      const grandTotal = Math.max(500, totalBase + totalTransport);
+      const grandTotal = Math.max(11999, totalBase + totalTransport);
 
       const formattedTotal = '₹' + Math.round(grandTotal).toLocaleString('en-IN');
       const formattedBase = '₹' + Math.round(totalBase).toLocaleString('en-IN');
@@ -2017,7 +2026,7 @@
       const payBtn = document.getElementById('pay-confirm-btn');
       const count = Math.max(1, parseInt(travellersInput ? travellersInput.value : 1, 10) || 1);
       const basePaise = parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : 0, 10) || 0;
-      const subtotalPaise = Math.max(50000, (basePaise + (currentTransportDelta * 100)) * count);
+      const subtotalPaise = Math.max(1199900, (basePaise + (currentTransportDelta * 100)) * count);
       if (!code) {
         if (fb) fb.textContent = '';
         if (discRow) discRow.style.display = 'none';
@@ -2033,7 +2042,7 @@
           if (discRow) discRow.style.display = 'flex';
           if (discDisp) discDisp.textContent = `-₹${discRs.toLocaleString('en-IN')}`;
           if (liveTotal) liveTotal.textContent = '₹' + finalRs.toLocaleString('en-IN');
-          if (payBtn && currentMethod !== 'pay_later') payBtn.textContent = `Pay ₹${finalRs.toLocaleString('en-IN')} & Confirm Booking ↗`;
+          if (payBtn) payBtn.textContent = `Pay ₹${finalRs.toLocaleString('en-IN')} & Confirm Booking ↗`;
         } else {
           if (fb) { fb.style.color = '#dc2626'; fb.textContent = data.error || 'Invalid coupon'; }
           if (discRow) discRow.style.display = 'none';
@@ -2050,19 +2059,12 @@
       const activeBtn = document.getElementById('tab-btn-' + method);
       if (activeBtn) activeBtn.classList.add('active');
 
-      ['upi', 'card', 'netbanking', 'pay_later'].forEach(m => {
+      ['upi', 'card', 'netbanking'].forEach(m => {
         const sub = document.getElementById('subfield-' + m);
         if (sub) sub.style.display = (m === method) ? 'block' : 'none';
       });
 
-      const payBtn = document.getElementById('pay-confirm-btn');
-      if (payBtn) {
-        if (method === 'pay_later') {
-          payBtn.textContent = 'Hold Reservation (Pay Later) ↗';
-        } else {
-          recalculatePricing();
-        }
-      }
+      recalculatePricing();
     }
 
     function setUpiId(vpa) {
