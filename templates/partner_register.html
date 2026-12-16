@@ -656,32 +656,15 @@
           </div>
         </div>
 
-        <!-- 3. Hierarchy Link / Partner Classification -->
+        <!-- 3. Referral Sponsorship -->
         <div class="form-section-title">
-          <span>3. Partner Classification &amp; Sponsorship</span>
+          <span>3. Partner Referral Sponsorship</span>
         </div>
 
-        <div class="sponsorship-toggle-wrap">
-          <!-- Choice 1: Direct L1 Partner -->
-          <label class="sponsorship-choice-card {{ 'selected' if not (sponsor_code_val or request.args.get('ref')) }}" id="choice-card-direct">
-            <input type="radio" name="sponsor_choice" value="direct" id="choice-direct" {{ 'checked' if not (sponsor_code_val or request.args.get('ref')) }} onchange="toggleSponsorInput()">
-            <div class="choice-content">
-              <strong>Direct Level 1 (L1) Partner (No Previous Referral ID Needed)</strong>
-            </div>
-          </label>
-
-          <!-- Choice 2: Referred by existing partner -->
-          <label class="sponsorship-choice-card {{ 'selected' if (sponsor_code_val or request.args.get('ref')) }}" id="choice-card-referred">
-            <input type="radio" name="sponsor_choice" value="referred" id="choice-referred" {{ 'checked' if (sponsor_code_val or request.args.get('ref')) }} onchange="toggleSponsorInput()">
-            <div class="choice-content">
-              <strong>I was referred by an existing TravelEasy Partner</strong>
-            </div>
-          </label>
-        </div>
-
-        <div class="form-group" id="sponsor-input-group" style="display: {{ 'block' if (sponsor_code_val or request.args.get('ref')) else 'none' }};">
+        <input type="hidden" name="sponsor_choice" value="referred">
+        <div class="form-group" id="sponsor-input-group">
           <label for="reg-sponsor">Sponsor's Referral Code *</label>
-          <input type="text" id="reg-sponsor" name="sponsor_code" placeholder="e.g. TE-L1-1001" value="{{ sponsor_code_val or request.args.get('ref', '') }}">
+          <input type="text" id="reg-sponsor" name="sponsor_code" required placeholder="e.g. TE-L1-1001" value="{{ sponsor_code_val or request.args.get('ref', '') }}">
         </div>
 
         <!-- 4. Compulsory Referral Program Tour Package & Payment -->
@@ -828,26 +811,6 @@
   </main>
 
   <script>
-    function toggleSponsorInput() {
-      const isDirect = document.getElementById('choice-direct').checked;
-      const sponsorGroup = document.getElementById('sponsor-input-group');
-      const sponsorInput = document.getElementById('reg-sponsor');
-      const cardDirect = document.getElementById('choice-card-direct');
-      const cardReferred = document.getElementById('choice-card-referred');
-
-      if (isDirect) {
-        if (sponsorGroup) sponsorGroup.style.display = 'none';
-        if (sponsorInput) sponsorInput.value = '';
-        if (cardDirect) cardDirect.classList.add('selected');
-        if (cardReferred) cardReferred.classList.remove('selected');
-      } else {
-        if (sponsorGroup) sponsorGroup.style.display = 'block';
-        if (sponsorInput) sponsorInput.focus();
-        if (cardDirect) cardDirect.classList.remove('selected');
-        if (cardReferred) cardReferred.classList.add('selected');
-      }
-    }
-
     function onRegCompulsoryPkgSelect() {
       const sel = document.getElementById('reg-compulsory-trip');
       const box = document.getElementById('compulsory-payment-box');
@@ -978,7 +941,7 @@
         </div>
         <div class="partner-tc-item">
           <strong>3. Agent Eligibility &amp; Two-Step Owner Approval</strong>
-          Applicants must be at least 18 years of age and legally eligible to act as a travel referral partner in India. Every application—whether Direct Level 1 or under a superior referral code—requires explicit review and approval by the Platform Owner before activation and generation of your Referral ID (<code>TE-L{level}-XXXX</code>).
+          Applicants must be at least 18 years of age and legally eligible to act as a travel referral partner in India. Every application under a superior referral code requires explicit review and approval by the Platform Owner before activation and generation of your Referral ID (<code>TE-L{level}-XXXX</code>).
         </div>
         <div class="partner-tc-item">
           <strong>4. Commission Structure &amp; Booking Reversals</strong>

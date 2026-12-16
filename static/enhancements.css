@@ -4953,3 +4953,127 @@ body.admin-mode .finance-summary-grid {
     font-size: 15px;
   }
 }
+
+/* ==========================================================================
+   ADMIN PANEL: WORD SPACING, ALIGNMENT & RATINGS CLARITY POLISH
+   ========================================================================== */
+body.admin-mode,
+body.admin-mode p,
+body.admin-mode td,
+body.admin-mode th,
+body.admin-mode label,
+body.admin-mode span,
+body.admin-mode strong,
+body.admin-mode a,
+body.admin-mode button {
+  letter-spacing: 0.01em;
+  word-spacing: 0.04em;
+}
+
+body.admin-mode h1,
+body.admin-mode h2,
+body.admin-mode h3,
+body.admin-mode .admin-command-strip h1,
+body.admin-mode .stat-card > strong,
+body.admin-mode .admin-kpi-card strong {
+  letter-spacing: 0 !important;
+  word-spacing: 0.06em !important;
+  line-height: 1.3 !important;
+}
+
+body.admin-mode .panel-heading {
+  gap: 14px;
+  align-items: center;
+}
+
+body.admin-mode .status-badge,
+body.admin-mode .level-badge,
+body.admin-mode .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  letter-spacing: 0.02em !important;
+  word-spacing: 0.04em !important;
+}
+
+body.admin-mode .admin-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+body.admin-mode .admin-review-grid .review-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+}
+
+body.admin-mode .review-rating-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+body.admin-mode .review-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+body.admin-mode .review-stars .star-filled {
+  color: #f59e0b;
+}
+
+body.admin-mode .review-stars .star-empty {
+  color: #cbd5e1;
+}
+
+body.admin-mode .review-rating-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+body.admin-mode .admin-review-grid .review-quote {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  word-spacing: 0.05em;
+  color: #1e293b;
+}
+
+body.admin-mode .admin-review-grid .review-byline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+body.admin-mode .admin-review-grid .review-byline > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+body.admin-mode .admin-review-grid .review-byline span {
+  font-size: 12px;
+  color: #64748b;
+  word-spacing: 0.04em;
+}

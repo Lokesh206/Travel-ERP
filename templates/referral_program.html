@@ -1298,8 +1298,8 @@
             <input type="tel" id="apply-phone" name="phone" required placeholder="e.g. +91 98765 43210" maxlength="20">
           </div>
           <div class="form-field-group">
-            <label for="apply-sponsor">Referred Person Code <span class="optional">(optional)</span></label>
-            <input type="text" id="apply-sponsor" name="sponsor_code" placeholder="e.g. TE-L1-1001" value="{{ request.args.get('ref', '') }}">
+            <label for="apply-sponsor">Sponsor Referral Code <span class="req">*</span></label>
+            <input type="text" id="apply-sponsor" name="sponsor_code" required placeholder="e.g. TE-L1-1001" value="{{ request.args.get('ref', '') }}">
           </div>
         </div>
 
@@ -1507,7 +1507,7 @@
         </div>
         <div class="partner-tc-item">
           <strong>3. Agent Eligibility &amp; Two-Step Owner Approval</strong>
-          Applicants must be at least 18 years of age and legally eligible to act as a travel referral partner in India. Every application—whether Direct Level 1 or under a superior referral code—requires explicit review and approval by the Platform Owner before activation and generation of your Referral ID (<code>TE-L{level}-XXXX</code>).
+          Applicants must be at least 18 years of age and legally eligible to act as a travel referral partner in India. Every application under a superior referral code requires explicit review and approval by the Platform Owner before activation and generation of your Referral ID (<code>TE-L{level}-XXXX</code>).
         </div>
         <div class="partner-tc-item">
           <strong>4. Commission Structure &amp; Booking Reversals</strong>

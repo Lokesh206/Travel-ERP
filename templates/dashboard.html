@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
   <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}?v=11">
-  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=26">
+  <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=27">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=17">
   <style>
     /* TravelEasy Phase 2 Admin Black & Orange Polish & Collapsible Sidebar */
@@ -37,7 +37,8 @@
       font-family: 'DM Sans', 'Manrope', system-ui, -apple-system, sans-serif !important;
       font-style: normal !important;
       font-weight: 800 !important;
-      letter-spacing: -0.02em !important;
+      letter-spacing: 0.01em !important;
+      word-spacing: 0.06em !important;
     }
     body.admin-mode .admin-btn-pill.primary,
     body.admin-mode .admin-tab-btn.active {
@@ -4021,16 +4022,18 @@
       <section class="review-grid admin-review-grid">
         {% for review in public_reviews %}
           <article class="review-card">
-            <div class="review-stars" aria-label="{{ review.rating }} out of 5 stars">
-              {% for star in range(review.rating) %}★{% endfor %}
-              {% for star in range(5 - review.rating) %}<span>★</span>{% endfor %}
+            <div class="review-rating-row" aria-label="{{ review.rating }} out of 5 stars">
+              <div class="review-stars">
+                {% for star in range(review.rating) %}<span class="star-filled">★</span>{% endfor %}{% for star in range(5 - review.rating) %}<span class="star-empty">★</span>{% endfor %}
+              </div>
+              <span class="review-rating-label">{{ review.rating }} / 5 Stars</span>
             </div>
-            <blockquote>“{{ review.body }}”</blockquote>
+            <blockquote class="review-quote">“{{ review.body }}”</blockquote>
             <div class="review-byline">
               <span class="avatar">{{ review.name[:1]|upper }}</span>
               <div>
                 <strong>{{ review.name }}</strong>
-                <span>{{ review.package_title }} · {{ review.created_at }}</span>
+                <span>{{ review.package_title }} · {{ review.created_at[:10] }}</span>
               </div>
             </div>
           </article>

@@ -2960,15 +2960,13 @@ def partner_apply() -> Any:
     bank_ifsc = request.form.get("bank_ifsc", "").strip().upper()
     bank_account_holder = request.form.get("bank_account_holder", "").strip()
 
-    # If applicant explicitly chose direct or left sponsor code blank, they are a Direct Level 1 Partner!
-    parent = None
-    if sponsor_choice == "direct" or not sponsor_code:
-        sponsor_code = ""
-    else:
-        parent = find_agent_by_code(g.db, sponsor_code)
-        if parent is None or parent["status"] != "active":
-            flash(f"Sponsor referral code '{sponsor_code}' was not found or is not currently active. If you don't have a sponsor ID, choose 'Direct Level 1 Partner' to register directly.", "error")
-            return redirect(url_for("partner_register_page", ref=sponsor_code))
+    if not sponsor_code:
+        flash("Please enter an active Partner Sponsor Referral Code to join the TravelEasy Referral Program.", "error")
+        return redirect(url_for("partner_register_page"))
+    parent = find_agent_by_code(g.db, sponsor_code)
+    if parent is None or parent["status"] != "active":
+        flash(f"Sponsor referral code '{sponsor_code}' was not found or is not currently active.", "error")
+        return redirect(url_for("partner_register_page", ref=sponsor_code))
 
     if not name or len(name) > 80:
         flash("Please enter your full name.", "error")
