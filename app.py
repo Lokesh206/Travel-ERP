@@ -8944,6 +8944,9 @@ def api_create_order() -> Any:
 
     try:
         client = razorpay.Client(auth=(key_id, key_secret))
+        if getattr(client, "session", None) is not None:
+            orig_req = client.session.request
+            client.session.request = lambda method, url, **kw: orig_req(method, url, timeout=kw.pop("timeout", 12), **kw)
         order = client.order.create({
             "amount": amount_paise,
             "currency": currency,

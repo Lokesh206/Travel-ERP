@@ -19,7 +19,9 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=17">
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <link rel="preconnect" href="https://checkout.razorpay.com">
+  <link rel="preconnect" href="https://api.razorpay.com">
+  <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
   <style>
     :root {
       --te-blue-primary: #095ec2;
@@ -2041,6 +2043,37 @@
       if (pill) pill.style.display = 'none';
     }
 
+    function ensureTripRazorpayLoaded() {
+      if (typeof window.Razorpay !== 'undefined') return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src*="checkout.razorpay.com/v1/checkout.js"]');
+        let done = false;
+        const finish = (ok, err) => {
+          if (done) return;
+          done = true;
+          clearTimeout(t);
+          if (ok && typeof window.Razorpay !== 'undefined') resolve();
+          else reject(err || new Error('Razorpay script could not load. Please check internet connection.'));
+        };
+        const t = setTimeout(() => finish(false, new Error('Razorpay script timed out (12s). Please check internet and retry.')), 12000);
+        if (existing) {
+          existing.addEventListener('load', () => finish(true), { once: true });
+          existing.addEventListener('error', () => finish(false), { once: true });
+          const poll = setInterval(() => {
+            if (typeof window.Razorpay !== 'undefined') { clearInterval(poll); finish(true); }
+            else if (done) clearInterval(poll);
+          }, 150);
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        s.async = true;
+        s.onload = () => finish(true);
+        s.onerror = () => finish(false);
+        document.head.appendChild(s);
+      });
+    }
+
     const tripBookingForm = document.getElementById('trip-booking-form');
     if (tripBookingForm) {
       tripBookingForm.addEventListener('submit', async function (e) {
@@ -2053,27 +2086,32 @@
         const csrfVal = tripBookingForm.querySelector('input[name="csrf_token"]')?.value || '';
         if (payBtn) {
           payBtn.disabled = true;
-          payBtn.textContent = 'Opening Razorpay…';
+          payBtn.textContent = 'Connecting to Razorpay…';
         }
         showRzpStatus('Creating secure 5-minute Razorpay payment order…', false);
 
+        const ctrl = new AbortController();
+        const fetchTimeout = setTimeout(() => ctrl.abort(), 20000);
+        let expiredOrSettled = false;
         try {
-          if (typeof Razorpay === 'undefined') {
-            throw new Error('Razorpay Checkout script failed to load. Please check internet connection.');
-          }
           const amountPaise = getTripPayablePaise();
-          const orderRes = await fetch('/api/create-order', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-CSRF-Token': csrfVal
-            },
-            body: JSON.stringify({
-              amount: amountPaise,
-              currency: 'INR',
-              receipt: 'TE-' + Date.now()
-            })
-          });
+          const [orderRes] = await Promise.all([
+            fetch('/api/create-order', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfVal
+              },
+              body: JSON.stringify({
+                amount: amountPaise,
+                currency: 'INR',
+                receipt: 'TE-' + Date.now()
+              }),
+              signal: ctrl.signal
+            }),
+            ensureTripRazorpayLoaded()
+          ]);
+          clearTimeout(fetchTimeout);
           const orderData = await orderRes.json();
           if (!orderRes.ok || !orderData.order_id) {
             throw new Error(orderData.error || 'Could not initiate Razorpay payment order.');
@@ -2084,7 +2122,6 @@
             throw new Error('Razorpay Key ID is not configured on this server.');
           }
 
-          let expiredOrSettled = false;
           const rzpOptions = {
             key: checkoutKeyId,
             amount: orderData.amount,
@@ -2182,10 +2219,29 @@
             showRzpStatus('Payment failed: 5-minute payment window expired.', true);
             if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
           });
+
+          const statusBox = document.getElementById('rzp-checkout-status');
+          if (statusBox) {
+            statusBox.innerHTML = 'Razorpay Checkout ready! Complete payment within 5 mins. <button type="button" id="rzp-reopen-link" style="margin-left:6px;background:#0f172a;color:#fff;border:0;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">Open Razorpay Window ↗</button>';
+            statusBox.style.display = 'block';
+            statusBox.style.background = '#ecfdf5';
+            statusBox.style.border = '1px solid #6ee7b7';
+            statusBox.style.color = '#065f46';
+            const roBtn = document.getElementById('rzp-reopen-link');
+            if (roBtn) roBtn.onclick = () => { try { rzp.open(); } catch (_e) {} };
+          }
           rzp.open();
+          setTimeout(() => {
+            if (!expiredOrSettled && payBtn) {
+              payBtn.disabled = false;
+              payBtn.textContent = origLabel;
+            }
+          }, 1500);
         } catch (err) {
+          clearTimeout(fetchTimeout);
           stopRzpTimer();
-          showRzpStatus(err.message || 'Unable to start Razorpay checkout.', true);
+          const msg = (err && err.name === 'AbortError') ? 'Payment server timed out (20s). Please click Book Now again.' : (err.message || 'Unable to start Razorpay checkout.');
+          showRzpStatus(msg, true);
           if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
         }
       });

@@ -77,7 +77,9 @@
       flex-wrap: wrap; gap: 8px;
     }
   </style>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <link rel="preconnect" href="https://checkout.razorpay.com">
+  <link rel="preconnect" href="https://api.razorpay.com">
+  <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
 </head>
 <body class="app-page {{ 'admin-mode' if g.user.role == 'admin' }}">
   <aside class="sidebar">
@@ -6986,7 +6988,38 @@
 
     const RAZORPAY_KEY_ID = "{{ razorpay_key_id }}";
 
-    function showDashboardPaymentBanner(msg, isError) {
+    function ensureRazorpayLoaded() {
+      if (typeof window.Razorpay !== 'undefined') return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src*="checkout.razorpay.com/v1/checkout.js"]');
+        let done = false;
+        const finish = (ok, err) => {
+          if (done) return;
+          done = true;
+          clearTimeout(t);
+          if (ok && typeof window.Razorpay !== 'undefined') resolve();
+          else reject(err || new Error('Razorpay Checkout script could not load. Please check internet connection.'));
+        };
+        const t = setTimeout(() => finish(false, new Error('Razorpay script timed out (12s). Please check internet and retry.')), 12000);
+        if (existing) {
+          existing.addEventListener('load', () => finish(true), { once: true });
+          existing.addEventListener('error', () => finish(false), { once: true });
+          const poll = setInterval(() => {
+            if (typeof window.Razorpay !== 'undefined') { clearInterval(poll); finish(true); }
+            else if (done) clearInterval(poll);
+          }, 150);
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        s.async = true;
+        s.onload = () => finish(true);
+        s.onerror = () => finish(false);
+        document.head.appendChild(s);
+      });
+    }
+
+    function showDashboardPaymentBanner(msg, isError, reopenCallback) {
       const container = document.querySelector('.main-content');
       if (!container) {
         alert(msg);
@@ -6997,14 +7030,25 @@
       const div = document.createElement('div');
       div.id = 'rzp-dashboard-banner';
       div.className = `flash ${isError ? 'flash-error' : 'flash-success'} page-flash`;
-      div.style.cssText = 'margin: 10px 0 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px;';
+      div.style.cssText = 'margin: 10px 0 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;';
+      const leftWrap = document.createElement('div');
+      leftWrap.style.cssText = 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;';
       const span = document.createElement('span');
       span.textContent = msg;
+      leftWrap.appendChild(span);
+      if (typeof reopenCallback === 'function') {
+        const reopenBtn = document.createElement('button');
+        reopenBtn.type = 'button';
+        reopenBtn.textContent = 'Open Razorpay Payment Window ↗';
+        reopenBtn.style.cssText = 'background: #0f172a; color: #ffffff; border: 0; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 800; cursor: pointer;';
+        reopenBtn.onclick = reopenCallback;
+        leftWrap.appendChild(reopenBtn);
+      }
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.textContent = '×';
       closeBtn.onclick = () => div.remove();
-      div.appendChild(span);
+      div.appendChild(leftWrap);
       div.appendChild(closeBtn);
       container.insertBefore(div, container.children[1] || container.firstChild);
       div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -7015,20 +7059,24 @@
       const origText = btn ? btn.textContent : '';
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Opening Razorpay…';
+        btn.textContent = 'Connecting to Razorpay…';
       }
       let timerId = null;
       let settled = false;
+      const ctrl = new AbortController();
+      const fetchTimeout = setTimeout(() => ctrl.abort(), 20000);
       try {
-        if (typeof Razorpay === 'undefined') {
-          throw new Error('Razorpay Checkout script not loaded.');
-        }
         const csrfVal = form ? (form.querySelector('input[name="csrf_token"]')?.value || '') : '';
-        const orderRes = await fetch('/api/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
-          body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() })
-        });
+        const [orderRes] = await Promise.all([
+          fetch('/api/create-order', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+            body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() }),
+            signal: ctrl.signal
+          }),
+          ensureRazorpayLoaded()
+        ]);
+        clearTimeout(fetchTimeout);
         const orderData = await orderRes.json();
         if (!orderRes.ok || !orderData.order_id) {
           throw new Error(orderData.error || 'Could not create Razorpay order.');
@@ -7148,10 +7196,21 @@
           showDashboardPaymentBanner('Payment failed: 5-minute payment window expired.', true);
           if (btn) { btn.disabled = false; btn.textContent = origText; }
         }, 300000);
+        showDashboardPaymentBanner('Razorpay order ready (valid 5 mins). Opening payment modal…', false, () => {
+          try { rzp.open(); } catch (_e) {}
+        });
         rzp.open();
+        setTimeout(() => {
+          if (!settled && btn) {
+            btn.disabled = false;
+            btn.textContent = origText;
+          }
+        }, 1500);
       } catch (err) {
+        clearTimeout(fetchTimeout);
         if (timerId) { clearTimeout(timerId); timerId = null; }
-        showDashboardPaymentBanner(err.message || 'Unable to launch Razorpay checkout.', true);
+        const msg = (err && err.name === 'AbortError') ? 'Server took too long to respond (20s timeout). Please click Book Now again.' : (err.message || 'Unable to launch Razorpay checkout.');
+        showDashboardPaymentBanner(msg, true);
         if (btn) { btn.disabled = false; btn.textContent = origText; }
       }
     }
