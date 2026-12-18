@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   {% set active_portal = portal|default('all') %}
-  <title>{% if register %}Create account{% elif active_portal == 'admin' %}Admin Portal Login{% elif active_portal == 'agent' %}Partner Portal Login{% elif active_portal == 'customer' %}Traveler Login{% else %}Sign In to TravelEasy Workspace{% endif %} · TravelEasy</title>
+  <title>{% if register %}Create account{% elif active_portal == 'admin' %}Admin Portal Login{% elif active_portal == 'agent' %}Associate TravelEasy Partner Login{% elif active_portal == 'customer' %}Traveler Login{% else %}Sign In to TravelEasy Workspace{% endif %} · TravelEasy</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='traveleasy-icon-192.png') }}">
   <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
@@ -58,13 +58,13 @@
             <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 44px; width: auto; display: block;">
           </a>
           <span class="eyebrow" style="color: #49634e; font-weight: 700;">
-            {% if register %}YOUR NEXT CHAPTER{% elif active_portal == 'admin' %}ADMINISTRATOR WORKSPACE{% elif active_portal == 'agent' %}PARTNER &amp; AGENT DESK{% elif active_portal == 'customer' %}TRAVELLER ACCOUNT{% else %}UNIFIED WORKSPACE ACCESS{% endif %}
+            {% if register %}YOUR NEXT CHAPTER{% elif active_portal == 'admin' %}ADMINISTRATOR WORKSPACE{% elif active_portal == 'agent' %}ASSOCIATE TRAVELEASY PARTNER DESK{% elif active_portal == 'customer' %}TRAVELLER ACCOUNT{% else %}UNIFIED WORKSPACE ACCESS{% endif %}
           </span>
           <h2>
-            {% if register %}Create your account.{% elif active_portal == 'admin' %}Admin Portal Login.{% elif active_portal == 'agent' %}Partner Portal Login.{% elif active_portal == 'customer' %}Traveler Sign In.{% else %}Welcome back.{% endif %}
+            {% if register %}Create your account.{% elif active_portal == 'admin' %}Admin Portal Login.{% elif active_portal == 'agent' %}Associate TravelEasy Partner Login.{% elif active_portal == 'customer' %}Traveler Sign In.{% else %}Welcome back.{% endif %}
           </h2>
           <p>
-            {% if register %}Join us to reserve handcrafted Indian journeys.{% elif active_portal == 'admin' %}Sign in with your administrator email and password to manage TravelEasy ERP.{% elif active_portal == 'agent' %}Sign in with your partner referral code or registered email to access your commission wallet.{% elif active_portal == 'customer' %}Sign in with your email and password to view bookings, vouchers, and upcoming trips.{% else %}Choose your portal tab below or sign in directly to your TravelEasy account.{% endif %}
+            {% if register %}Join us to reserve handcrafted Indian journeys.{% elif active_portal == 'admin' %}Sign in with your administrator email and password to manage TravelEasy ERP.{% elif active_portal == 'agent' %}Sign in with your Associate TravelEasy Partner referral code or registered email to access your commission wallet.{% elif active_portal == 'customer' %}Sign in with your email and password to view bookings, vouchers, and upcoming trips.{% else %}Choose your portal tab below or sign in directly to your TravelEasy account.{% endif %}
           </p>
         </div>
 
@@ -89,8 +89,8 @@
                 <small>Operations</small>
               </a>
               <a href="{{ url_for('partner_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'agent' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'agent' else '#ffffff' }};">
-                <span>Partner</span>
-                <small>L1–L4 Desk</small>
+                <span>Associate Partner</span>
+                <small>TravelEasy Login</small>
               </a>
               <a href="{{ url_for('customer_login', next=request.args.get('next')) }}" class="demo-chip-btn" style="text-decoration: none; text-align: center; border-color: {{ '#2a4c35' if active_portal == 'customer' else '#d8e2d4' }}; background: {{ '#eef7ee' if active_portal == 'customer' else '#ffffff' }};">
                 <span>Traveller</span>
@@ -116,7 +116,7 @@
 
           <div class="auth-input-group">
             <label for="login-email">
-              {% if register %}Email Address{% elif active_portal == 'agent' %}Partner Referral ID, Email, or Mobile Number{% elif active_portal in ('admin', 'customer') %}Email Address or Mobile Number{% else %}Email, Mobile Number, or Referral ID{% endif %}
+              {% if register %}Email Address{% elif active_portal == 'agent' %}Associate TravelEasy Partner ID, Email, or Mobile Number{% elif active_portal in ('admin', 'customer') %}Email Address or Mobile Number{% else %}Email, Mobile Number, or Referral ID{% endif %}
             </label>
             <div class="input-with-icon">
               <input id="login-email" name="email" type="{{ 'email' if register else 'text' }}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{% if register %}e.g. you@example.com{% elif active_portal == 'customer' %}e.g. you@example.com or 9876543210{% elif active_portal == 'admin' %}e.g. admin@traveleasy.in or mobile{% elif active_portal == 'agent' %}e.g. TE-L1-1001, partner@example.com, or mobile{% else %}e.g. email, 9876543210, or TE-L1-1001{% endif %}" required>
@@ -124,9 +124,9 @@
             {% if not register %}
               <small style="color: #64748b; font-size: 11px; margin-top: 4px; display: block;">
                 {% if active_portal == 'agent' %}
-                  Sign in with your Level Referral Code (TE-L1-XXXX), registered Email, or Mobile Number.
+                  Sign in with your Associate TravelEasy Partner Referral Code (TE-L1-XXXX), registered Email, or Mobile Number.
                 {% else %}
-                  You can sign in with your registered Email Address or Mobile Number{% if active_portal == 'all' %} (or Partner Code){% endif %}.
+                  You can sign in with your registered Email Address or Mobile Number{% if active_portal == 'all' %} (or Associate Partner Code){% endif %}.
                 {% endif %}
               </small>
             {% endif %}
@@ -160,7 +160,7 @@
               <div class="input-with-icon">
                 <select id="reg-role" name="role">
                   <option value="customer">A Traveller (explore &amp; book trips)</option>
-                  <option value="agent">A Travel Partner / Agent (earn commissions)</option>
+                  <option value="agent">An Associate TravelEasy Partner (earn commissions)</option>
                 </select>
               </div>
             </div>
@@ -179,7 +179,7 @@
           {% if not register %}
             <a href="{{ url_for('forgot_password', portal=active_portal) }}" id="forgot-password-btn" style="display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; padding: 11px 16px; border-radius: 12px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-weight: 700; font-size: 13.5px; text-decoration: none; box-sizing: border-box;">
               <span>Forgot Password?</span>
-              <small style="color: #475569; font-weight: 600;">({{ 'Admin' if active_portal == 'admin' else ('Partner' if active_portal == 'agent' else ('Traveler' if active_portal == 'customer' else 'Admin · Partner · Traveler')) }})</small>
+              <small style="color: #475569; font-weight: 600;">({{ 'Admin' if active_portal == 'admin' else ('Associate TravelEasy Partner' if active_portal == 'agent' else ('Traveler' if active_portal == 'customer' else 'Admin · Associate TravelEasy Partner · Traveler')) }})</small>
             </a>
           {% endif %}
         </form>

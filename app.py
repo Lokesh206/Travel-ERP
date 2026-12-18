@@ -612,7 +612,13 @@ def _fetch_full_booking_for_doc(db: sqlite3.Connection, booking_id: int) -> dict
            WHERE b.id=?""",
         (booking_id,),
     ).fetchone()
-    return dict(row) if row else None
+    row_dict = dict(row) if row else None
+    if row_dict:
+        pax_info = get_booking_pax_map(db).get(row_dict.get("reference") or "", {})
+        row_dict["adults"] = int(pax_info.get("adults") or row_dict.get("travellers") or 1)
+        row_dict["children_2_12"] = int(pax_info.get("children_2_12") or 0)
+        row_dict["infants_0_2"] = int(pax_info.get("infants_0_2") or 0)
+    return row_dict
 
 
 def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | None = None) -> None:
@@ -1107,6 +1113,44 @@ def save_generated_coupon_cards(db: sqlite3.Connection, cards: list[dict[str, An
              setting_value = excluded.setting_value,
              updated_at = datetime('now')""",
         (json.dumps(cards, ensure_ascii=False),),
+    )
+
+
+def get_booking_pax_map(db: sqlite3.Connection) -> dict[str, dict[str, int]]:
+    """Read passenger age breakdown (adults, children 2-12, infants 0-2 free) without DB schema changes."""
+    try:
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='booking_pax_breakdown'"
+        ).fetchone()
+        if row and row["setting_value"]:
+            parsed = json.loads(row["setting_value"])
+            if isinstance(parsed, dict):
+                return parsed
+    except Exception:
+        pass
+    return {}
+
+
+def save_booking_pax_breakdown(
+    db: sqlite3.Connection,
+    booking_ref: str,
+    adults: int,
+    children_2_12: int,
+    infants_0_2: int,
+) -> None:
+    pax_map = get_booking_pax_map(db)
+    pax_map[booking_ref] = {
+        "adults": max(1, int(adults)),
+        "children_2_12": max(0, int(children_2_12)),
+        "infants_0_2": max(0, int(infants_0_2)),
+    }
+    db.execute(
+        """INSERT INTO app_settings(setting_key, setting_value, updated_at)
+           VALUES('booking_pax_breakdown', ?, datetime('now'))
+           ON CONFLICT(setting_key) DO UPDATE SET
+             setting_value = excluded.setting_value,
+             updated_at = datetime('now')""",
+        (json.dumps(pax_map, ensure_ascii=False),),
     )
 
 
@@ -2756,7 +2800,7 @@ def _handle_portal_login(forced_portal: str | None = None) -> Any:
                 (identifier,),
             ).fetchone()
             if other and check_password_hash(other["password_hash"], password):
-                actual_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
+                actual_names = {"admin": "Admin Portal", "agent": "Associate TravelEasy Partner Login", "customer": "Traveler Portal"}
                 flash(
                     f"This account belongs to the {actual_names.get(other['role'], 'appropriate')} — please switch to that tab above to sign in.",
                     "error",
@@ -2768,7 +2812,7 @@ def _handle_portal_login(forced_portal: str | None = None) -> Any:
                 flash("This account has been deactivated. Please contact the administrator.", "error")
                 return render_template("login.html", register=False, portal=portal)
             if portal in ("admin", "agent", "customer") and user["role"] != portal:
-                actual_names = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}
+                actual_names = {"admin": "Admin Portal", "agent": "Associate TravelEasy Partner Login", "customer": "Traveler Portal"}
                 flash(
                     f"This account belongs to the {actual_names.get(user['role'], 'appropriate')} — please switch to that tab above to sign in.",
                     "error",
@@ -2861,7 +2905,7 @@ def forgot_password() -> Any:
                         (token_hash, u["id"]),
                     )
                     reset_url = url_for("reset_password", token=token, _external=True)
-                    role_label = {"admin": "Admin Portal", "agent": "Partner Portal", "customer": "Traveler Portal"}.get(u["role"], "TravelEasy")
+                    role_label = {"admin": "Admin Portal", "agent": "Associate TravelEasy Partner Login", "customer": "Traveler Portal"}.get(u["role"], "TravelEasy")
                     subject = f"Reset Your TravelEasy Password ({role_label})"
                     safe_name = escape(u["name"])
                     html = f"""
@@ -3683,6 +3727,10 @@ def _prepare_booking_doc_context(booking_row: sqlite3.Row) -> dict[str, Any]:
     booking_dict["inclusions_list"] = inclusions_list
     booking_dict["exclusions_list"] = exclusions_list
     booking_dict["itinerary_days"] = itinerary_days
+    pax_info = get_booking_pax_map(g.db).get(booking_dict.get("reference") or "", {})
+    booking_dict["adults"] = int(pax_info.get("adults") or booking_dict.get("travellers") or 1)
+    booking_dict["children_2_12"] = int(pax_info.get("children_2_12") or 0)
+    booking_dict["infants_0_2"] = int(pax_info.get("infants_0_2") or 0)
     return booking_dict
 
 
@@ -3716,6 +3764,31 @@ def booking_voucher(reference: str) -> Any:
     )
 
 
+@app.get("/bookings/<string:reference>/invoice/view")
+def booking_invoice_view(reference: str) -> Any:
+    """Clean text-type structured printable invoice view."""
+    booking = g.db.execute(
+        """SELECT b.*, p.title, p.destination, p.duration, p.category, p.image_file, p.price_paise,
+                  d.stay_type, d.meal_plan, d.transport, d.inclusions, d.itinerary,
+                  u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
+                  a.code AS agent_code, au.name AS agent_name
+           FROM bookings b
+           JOIN packages p ON p.id=b.package_id
+           LEFT JOIN package_details d ON d.package_id=p.id
+           JOIN users u ON u.id=b.customer_id
+           LEFT JOIN agents a ON a.id=b.agent_id
+           LEFT JOIN users au ON au.id=a.user_id
+           WHERE b.reference=?""",
+        (reference,),
+    ).fetchone()
+    if booking is None:
+        abort(404)
+    if not _authorize_booking_doc_access(booking):
+        abort(403)
+    booking_ctx = _prepare_booking_doc_context(booking)
+    return render_template("booking_invoice.html", booking=booking_ctx)
+
+
 @app.get("/bookings/<string:reference>/invoice")
 def booking_invoice_pdf(reference: str) -> Response:
     """Instant official PDF invoice download (accessible permanently even for >90 day records)."""
@@ -3737,7 +3810,8 @@ def booking_invoice_pdf(reference: str) -> Response:
         abort(404)
     if not _authorize_booking_doc_access(booking):
         abort(403)
-    pdf_bytes = admin_reports.build_booking_invoice_pdf(dict(booking))
+    booking_dict = _prepare_booking_doc_context(booking)
+    pdf_bytes = admin_reports.build_booking_invoice_pdf(booking_dict)
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
@@ -5299,6 +5373,8 @@ def dashboard() -> Any:
                 "package_title": ld["package_title"] or "",
             }
 
+    pax_map = get_booking_pax_map(g.db)
+
     return render_template(
         "dashboard.html", view=view, period=period, period_label=period_label,
         start_date=start_iso or start_date_arg, end_date=end_iso or end_date_arg,
@@ -5307,6 +5383,7 @@ def dashboard() -> Any:
         pkg_section=pkg_section, referral_packages=referral_packages, referral_package_edit_map=referral_package_edit_map,
         crm_leads_map=crm_leads_map,
         admin_coupon_cards=admin_coupon_cards, my_coupon_cards=my_coupon_cards,
+        pax_map=pax_map,
         bookings=bookings, stats=stats,
         bookings_total_count=bookings_total_count, bookings_page=page, bookings_total_pages=bookings_total_pages,
         bq=bq, b_pkg=b_pkg, b_dep=b_dep, b_status=b_status, b_pay=b_pay,
@@ -5505,6 +5582,17 @@ def create_booking() -> Any:
     travel_date = request.form.get("travel_date", "").strip()
     return_date = request.form.get("return_date", "").strip()
     travellers = request.form.get("travellers", type=int)
+    adults_raw = request.form.get("adults", type=int)
+    children_2_12 = max(0, min(19, request.form.get("children_2_12", type=int) or 0))
+    infants_0_2 = max(0, min(10, request.form.get("infants_0_2", type=int) or 0))
+    if adults_raw is not None:
+        if adults_raw < 1:
+            flash("At least 1 adult (12+ yrs) is required per booking.", "error")
+            return redirect(return_to)
+        adults = adults_raw
+        travellers = adults + children_2_12
+    else:
+        adults = travellers or 1
     referral = request.form.get("agent_code", "").strip().upper()
     payment_method_input = request.form.get("payment_method", "upi").strip().lower()
     upi_id = request.form.get("upi_id", "").strip()
@@ -5518,7 +5606,7 @@ def create_booking() -> Any:
     idempotency_key = request.form.get("idempotency_key", "").strip()[:80] or None
 
     if not package_id or not travellers or not 1 <= travellers <= 20 or (not travel_date and not departure_id_input):
-        flash("Choose an Admin-published departure date and enter between 1 and 20 travellers.", "error")
+        flash("Choose an Admin-published departure date and keep paying travellers (Adults + Children 2–12) between 1 and 20 (Infants 0–2 yrs travel free).", "error")
         return redirect(return_to)
     if travel_date:
         try:
@@ -5719,6 +5807,7 @@ def create_booking() -> Any:
                  departure["id"], hold_expires_sql, idempotency_key, applied_coupon, discount_paise),
             )
             booking_id = cursor.lastrowid
+            save_booking_pax_breakdown(g.db, reference, adults, children_2_12, infants_0_2)
             if coupon_row:
                 g.db.execute("UPDATE coupons SET used_count = used_count + 1 WHERE id=?", (coupon_row["id"],))
                 _mark_generated_coupon_card_redeemed(g.db, coupon_row["code"], reference)
@@ -5794,6 +5883,9 @@ def create_booking() -> Any:
                 "travel_date": travel_date,
                 "return_date": return_date,
                 "travellers": travellers,
+                "adults": adults,
+                "children_2_12": children_2_12,
+                "infants_0_2": infants_0_2,
                 "total_paise": total_amount,
                 "status": status,
                 "payment_method": method_name,
@@ -5820,6 +5912,9 @@ def create_booking() -> Any:
                     {
                         "status": "confirmed",
                         "travellers": travellers,
+                        "adults": adults,
+                        "children_2_12": children_2_12,
+                        "infants_0_2": infants_0_2,
                         "departure_date": travel_date,
                         "coupon": applied_coupon,
                         "issued_coupon_card": issued_coupon_card["code"] if issued_coupon_card else None,
@@ -5830,8 +5925,9 @@ def create_booking() -> Any:
                     if issued_coupon_card
                     else ""
                 )
+                infant_note = f" + {infants_0_2} Infant(s) 0–2 Free" if infants_0_2 else ""
                 flash(
-                    f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed.{card_msg} Confirmation email with official PDF invoice sent to {guest_email}.",
+                    f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed ({adults} Adult, {children_2_12} Child 2–12{infant_note}).{card_msg} Confirmation email with official PDF invoice sent to {guest_email}.",
                     "success",
                 )
             else:

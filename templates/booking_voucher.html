@@ -409,6 +409,7 @@
     <a href="{{ url_for('dashboard', view='bookings') }}" class="voucher-btn btn-back">← Back to Dashboard</a>
     <div style="display: flex; gap: 10px; flex-wrap: wrap;">
       <a href="{{ url_for('public_home') }}" class="voucher-btn btn-back">🏠 Public Website</a>
+      <a href="{{ url_for('booking_invoice_view', reference=booking.reference, token=request.args.get('token', '')) }}" class="voucher-btn btn-back">🧾 Text Invoice</a>
       <a href="{{ url_for('booking_invoice_pdf', reference=booking.reference, token=request.args.get('token', '')) }}" class="voucher-btn" style="background: #095ec2; color: #fff;">⬇ Download Official Invoice (PDF)</a>
       <button onclick="window.print()" class="voucher-btn btn-print">🖨️ Print / Save as PDF</button>
     </div>
@@ -444,11 +445,11 @@
       </div>
       <div class="meta-box">
         <span>Travel Party</span>
-        <strong>{{ booking.travellers }} {{ 'Guest' if booking.travellers == 1 else 'Guests' }}</strong>
+        <strong>{{ booking.adults if booking.adults is defined else booking.travellers }}A{% if booking.children_2_12 %} + {{ booking.children_2_12 }}C (2–12){% endif %}{% if booking.infants_0_2 %} + {{ booking.infants_0_2 }} Infant Free{% endif %}</strong>
       </div>
       <div class="meta-box">
         <span>Attribution</span>
-        <strong>{% if booking.agent_code %}Agent {{ booking.agent_code }}{% else %}Direct Booking{% endif %}</strong>
+        <strong>{% if booking.agent_code %}Associate Partner {{ booking.agent_code }}{% else %}Direct Booking{% endif %}</strong>
       </div>
     </div>
 
@@ -492,8 +493,8 @@
               </div>
             {% endif %}
             <div class="detail-row">
-              <span class="detail-label">Total Travellers:</span>
-              <span class="detail-val">{{ booking.travellers }} Adult(s)</span>
+              <span class="detail-label">Age Breakdown:</span>
+              <span class="detail-val">{{ booking.adults if booking.adults is defined else booking.travellers }} Adult(s){% if booking.children_2_12 %}, {{ booking.children_2_12 }} Child (2–12 Normal){% endif %}{% if booking.infants_0_2 %}, {{ booking.infants_0_2 }} Infant (0–2 Free ₹0){% endif %}</span>
             </div>
             <div class="detail-row">
               <span class="detail-label">Booking Channel:</span>

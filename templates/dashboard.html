@@ -114,7 +114,7 @@
 
         <div class="workspace-label nav-spacer">PARTNERS &amp; FINANCE</div>
         {% if has_permission('agent_manage') %}
-          <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}">Agent Applications {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
+          <a class="nav-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #fff1f2; color: #be123c; font-weight: 700;{% endif %}">Associate Partner Apps {% if stats.pending_partners %}<span class="nav-count" style="background: #e11d48; color: #ffffff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}</a>
         {% endif %}
         {% if has_permission('agents') %}
           <a class="nav-link {{ 'active' if view in ('agents','agent_detail') }}" href="{{ url_for('dashboard', view='agents') }}">Partner Hierarchy <span class="nav-count">{{ hierarchy_agents|length }}</span></a>
@@ -191,7 +191,7 @@
         <span class="avatar" style="background: {% if g.user.role == 'admin' %}#25422e{% elif g.user.role == 'agent' %}#7b5e32{% else %}#3b5a75{% endif %}; color: #fff;">{{ g.user.name[:1]|upper }}</span>
         <div class="profile-copy">
           <strong>{{ g.user.name }}</strong>
-          <span>{{ g.user.role|title }}{% if my_agent %} · L{{ my_agent.level }}{% endif %}</span>
+          <span>{{ 'Associate TravelEasy Partner' if g.user.role == 'agent' else g.user.role|title }}{% if my_agent %} · L{{ my_agent.level }}{% endif %}</span>
         </div>
         <form method="post" action="{{ url_for('logout') }}" style="margin-left: auto;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -219,7 +219,7 @@
         </div>
         <div class="user-info">
           <strong>{{ g.user.name }}</strong>
-          <span>{{ g.user.role|title }}{% if my_agent %} · L{{ my_agent.level }} ({{ my_agent.code }}){% endif %}</span>
+          <span>{{ 'Associate TravelEasy Partner' if g.user.role == 'agent' else g.user.role|title }}{% if my_agent %} · L{{ my_agent.level }} ({{ my_agent.code }}){% endif %}</span>
         </div>
       </div>
 
@@ -244,7 +244,7 @@
         </a>
 
         {% if g.user.role == 'agent' %}
-          <div class="mobile-drawer-section-label">Agent Desk</div>
+          <div class="mobile-drawer-section-label">Associate Partner Desk</div>
           <a class="mobile-drawer-link {{ 'active' if view == 'book_client' }}" href="{{ url_for('dashboard', view='book_client') }}">
             Book for Client
           </a>
@@ -270,7 +270,7 @@
           {% endif %}
           {% if has_permission('agent_manage') %}
             <a class="mobile-drawer-link {{ 'active' if view == 'applications' }}" href="{{ url_for('dashboard', view='applications') }}">
-              Agent Applications {% if stats.pending_partners %}<span class="link-count" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
+              Associate Partner Applications {% if stats.pending_partners %}<span class="link-count" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
             </a>
           {% endif %}
           {% if has_permission('agents') %}
@@ -442,9 +442,10 @@
 
     {% if last_invoice_ref %}
       <div class="flash flash-success page-flash" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: #ecfdf5; border: 1.5px solid #6ee7b7; color: #065f46;">
-        <span>🧾 <strong>Instant Invoice Ready (#{{ last_invoice_ref }}):</strong> Your booking confirmation &amp; official tax invoice PDF is ready for immediate download.</span>
+        <span>🧾 <strong>Instant Invoice Ready (#{{ last_invoice_ref }}):</strong> Your booking confirmation &amp; official text-type tax invoice is ready.</span>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <a href="{{ url_for('booking_invoice_pdf', reference=last_invoice_ref) }}" class="button button-green" style="padding: 7px 14px; font-size: 12px;">⬇ Download Official Invoice (PDF)</a>
+          <a href="{{ url_for('booking_invoice_view', reference=last_invoice_ref) }}" target="_blank" class="mini-action" style="background: #ffffff; color: #0f172a; border-color: #cbd5e1; text-decoration: none; font-weight: 800;">🧾 View Text Invoice</a>
+          <a href="{{ url_for('booking_invoice_pdf', reference=last_invoice_ref) }}" class="button button-green" style="padding: 7px 14px; font-size: 12px;">⬇ Download Invoice (PDF)</a>
           <a href="{{ url_for('booking_voucher', reference=last_invoice_ref) }}" target="_blank" class="mini-action" style="text-decoration: none;">📄 View Voucher</a>
         </div>
       </div>
@@ -636,7 +637,7 @@
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='packages') }}"><span>🧳 Tour Packages</span> <span class="tab-badge">{{ stats.active_packages }}</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='packages', pkg_section='referral') }}"><span>🎯 Referral Packages</span> <span class="tab-badge">{{ referral_packages|length }}</span></a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='applications') }}" style="{% if stats.pending_partners %}background: #ffe4e6; color: #be123c; font-weight: 800; border: 1px solid #fecdd3;{% endif %}">
-            <span>📝 Agent Applications</span>
+            <span>📝 Associate Partner Apps</span>
             {% if stats.pending_partners %}<span class="tab-badge" style="background: #e11d48; color: #fff; font-weight: 800;">{{ stats.pending_partners }} new</span>{% endif %}
           </a>
           <a class="admin-tab-btn" href="{{ url_for('dashboard', view='bookings') }}"><span>▤ Bookings</span> <span class="tab-badge">{{ stats.bookings }}</span></a>
@@ -2357,8 +2358,20 @@
                       <option value="{{ dep.id }}">{{ dep.display }} · {{ dep.available_seats }} seats left · {{ (dep.price_paise / 100)|inr }}</option>
                     {% endfor %}
                   </select>
-                  <label class="sr-only" for="people-{{ package.id }}">Travellers</label>
-                  <input id="people-{{ package.id }}" name="travellers" type="number" min="1" max="20" value="1" aria-label="Number of travellers" required>
+                  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px;">
+                    <label style="font-size: 10px; font-weight: 700; color: #334155;">
+                      Adults 12+
+                      <input name="adults" type="number" min="1" max="20" value="1" required style="height: 32px; font-size: 11px; margin-top: 2px;">
+                    </label>
+                    <label style="font-size: 10px; font-weight: 700; color: #334155;">
+                      Child 2–12 (Normal)
+                      <input name="children_2_12" type="number" min="0" max="19" value="0" style="height: 32px; font-size: 11px; margin-top: 2px;">
+                    </label>
+                    <label style="font-size: 10px; font-weight: 700; color: #059669;">
+                      Infant 0–2 (Free)
+                      <input name="infants_0_2" type="number" min="0" max="10" value="0" style="height: 32px; font-size: 11px; margin-top: 2px; border-color: #6ee7b7; background: #ecfdf5;">
+                    </label>
+                  </div>
                   {% if g.user.role == 'customer' %}
                     <input name="agent_code" placeholder="Referral code (optional)" aria-label="Optional agent referral code">
                   {% endif %}
@@ -2460,11 +2473,29 @@
             <div id="agent-departure-chips" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
           </div>
 
-          <div class="book-client-grid-3" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; align-items: center;">
-            <div>
-              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Number of Guests</label>
-              <input type="number" name="travellers" id="agent-guests-input" min="1" max="20" value="2" required style="height: 40px; width: 100%;" oninput="onAgentGuestsChange()">
+          <div style="background: #f8fafc; border: 1px solid #d4ded6; border-radius: 10px; padding: 12px 14px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+              <label style="font-size: 12px; font-weight: 800; color: #1e3a26; margin: 0;">Guest Age Breakdown</label>
+              <span style="font-size: 11px; font-weight: 700; color: #059669;">0–2 Infant FREE (₹0) · Above 2 yrs (2–12 Children &amp; Adults) Normal Charges</span>
             </div>
+            <div class="book-client-grid-3" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #1e3a26; margin-bottom: 4px; display: block;">Adults (12+ yrs)</label>
+                <input type="number" name="adults" id="agent-adults-input" min="1" max="20" value="2" required style="height: 38px; width: 100%;" oninput="onAgentGuestsChange()">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #1e3a26; margin-bottom: 4px; display: block;">Children (2–12 yrs · Normal)</label>
+                <input type="number" name="children_2_12" id="agent-children-input" min="0" max="19" value="0" style="height: 38px; width: 100%;" oninput="onAgentGuestsChange()">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #065f46; margin-bottom: 4px; display: block;">Infants (0–2 yrs · Free)</label>
+                <input type="number" name="infants_0_2" id="agent-infants-input" min="0" max="10" value="0" style="height: 38px; width: 100%; border-color: #a7f3d0; background: #ecfdf5;" oninput="onAgentGuestsChange()">
+              </div>
+            </div>
+            <input type="hidden" name="travellers" id="agent-guests-input" value="2">
+          </div>
+
+          <div class="book-client-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: center;">
             <div>
               <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Transportation &amp; Vehicle</label>
               <select name="transport_mode" id="agent-transport-select" style="height: 40px; width: 100%; border-radius: 6px; border: 1px solid #d4ded6;" onchange="onAgentGuestsChange()">
@@ -2487,7 +2518,7 @@
 
           <div class="book-client-submit-bar" style="background: #f7faf7; border: 1px solid #dce8dd; border-radius: 8px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
             <div>
-              <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #5f7064; display: block;">Total Booking Tariff:</span>
+              <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #5f7064; display: block;">Total Booking Tariff (<span id="agent-pax-summary">2 Adults</span>):</span>
               <strong id="agent-total-display" style="font-size: 22px; color: #193826; font-family: 'DM Sans', sans-serif;">Calculating...</strong>
             </div>
             <button class="button button-dark" id="agent-book-submit-btn" type="submit" style="padding: 12px 24px;">
@@ -2641,7 +2672,17 @@
                     <span class="cell-sub">{{ booking.destination }}</span>
                     {% if booking.transport_mode %}<span class="cell-sub" style="font-size: 10px; color: #1e4526; font-weight: 600;">🚗 {{ booking.transport_mode }}</span>{% endif %}
                   </td>
-                  <td>{{ booking.travellers }} {{ 'guest' if booking.travellers == 1 else 'guests' }}</td>
+                  <td>
+                    {% set b_pax = pax_map.get(booking.reference, {}) if pax_map is defined else {} %}
+                    {% if b_pax %}
+                      <strong>{{ b_pax.get('adults', booking.travellers) }}A{% if b_pax.get('children_2_12', 0) %} + {{ b_pax.get('children_2_12') }}C (2–12){% endif %}</strong>
+                      {% if b_pax.get('infants_0_2', 0) %}
+                        <span class="cell-sub" style="color: #059669; font-weight: 700;">+ {{ b_pax.get('infants_0_2') }} Infant (0–2 Free)</span>
+                      {% endif %}
+                    {% else %}
+                      {{ booking.travellers }} {{ 'guest' if booking.travellers == 1 else 'guests' }}
+                    {% endif %}
+                  </td>
                   <td><strong>{{ (booking.total_paise / 100)|inr }}</strong></td>
                   {% if g.user.role == 'agent' %}
                     <td>
@@ -2681,6 +2722,7 @@
                     {% if g.user.role == 'admin' %}
                       <a href="{{ url_for('dashboard', view='booking_detail', id=booking.id) }}" class="mini-action" style="background:#0f172a; color:#fff; border-color:#0f172a; text-decoration:none; margin-right:4px;">Details ↗</a>
                     {% endif %}
+                    <a href="{{ url_for('booking_invoice_view', reference=booking.reference) }}" target="_blank" class="mini-action" style="background:#f8fafc; color:#0f172a; border-color:#cbd5e1; text-decoration:none; margin-right:4px; font-weight:700;" title="View &amp; Print Text-Type Tax Invoice">🧾 Text Invoice</a>
                     <a href="{{ url_for('booking_invoice_pdf', reference=booking.reference) }}" class="mini-action" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; text-decoration:none; margin-right:4px;" title="Download Official Tax Invoice (PDF)">⬇ Invoice (PDF)</a>
                     <a href="{{ url_for('booking_voucher', reference=booking.reference) }}" target="_blank" class="mini-action" style="background:#eef7ee; color:#1b5e20; border-color:#c4e2c7; text-decoration:none; margin-right:4px;" title="View &amp; Print Official Soft-Copy Travel Voucher">Voucher 📄</a>
 
@@ -3094,7 +3136,7 @@
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px;">
           <div>
             <span class="eyebrow" style="color: #e11d48;">DEDICATED RECRUITMENT DESK</span>
-            <h1>Agent Applications &amp; <em>Onboarding.</em></h1>
+            <h1>Associate Partner Applications &amp; <em>Onboarding.</em></h1>
           </div>
           <div style="display: flex; gap: 10px;">
             <a href="{{ url_for('dashboard', view='agents') }}" class="button button-secondary" style="border-radius: 9999px; font-weight: 700;">
@@ -3139,7 +3181,7 @@
         <div class="panel-heading" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div>
             <span class="eyebrow" style="color: #e11d48;">STRICT TWO-STEP OWNER VERIFICATION</span>
-            <h2>Submitted Agent Applications ({{ pending_partners|length }})</h2>
+            <h2>Submitted Associate Partner Applications ({{ pending_partners|length }})</h2>
           </div>
           {% if pending_partners %}
             <span class="badge" style="background: #ffe4e6; color: #be123c; padding: 6px 14px; border-radius: 9999px; font-weight: 800; font-size: 12px;">{{ pending_partners|length }} Action Required</span>
@@ -3223,7 +3265,7 @@
                 <tr>
                   <td colspan="6" class="empty-cell" style="text-align: center; padding: 36px 20px; color: #64748b;">
                     <span style="font-size: 32px; display: block; margin-bottom: 8px;">🎉</span>
-                    <strong style="color: #0f2942; font-size: 15px;">All agent applications are reviewed and processed!</strong><br>
+                    <strong style="color: #0f2942; font-size: 15px;">All Associate TravelEasy Partner applications are reviewed and processed!</strong><br>
                     <span style="font-size: 13px;">When new recruits register via the Partner Program, their applications will appear here for your explicit approval and automated code generation.</span>
                   </td>
                 </tr>
@@ -4858,6 +4900,8 @@
           <p class="muted">{{ booking_detail.title }} ({{ booking_detail.destination }}) · {{ booking_detail.travel_date }} &rarr; {{ booking_detail.return_date or booking_detail.travel_date }}</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="{{ url_for('booking_invoice_view', reference=booking_detail.reference) }}" target="_blank" class="button" style="background: #ffffff; color: #0f172a; border: 1.5px solid #cbd5e1;">🧾 Text Invoice</a>
+          <a href="{{ url_for('booking_invoice_pdf', reference=booking_detail.reference) }}" class="button" style="background: #eff6ff; color: #1d4ed8; border: 1.5px solid #bfdbfe;">⬇ Invoice (PDF)</a>
           <a href="{{ url_for('booking_voucher', reference=booking_detail.reference) }}" target="_blank" class="button button-green">Download / Print Voucher 📄</a>
           <a href="{{ url_for('dashboard', view='bookings') }}" class="button button-dark">&larr; Back to Bookings</a>
         </div>
@@ -4871,7 +4915,8 @@
         </article>
         <article class="admin-kpi-card">
           <div class="admin-kpi-top"><span>SEATS &amp; TRANSPORT</span></div>
-          <strong>{{ booking_detail.travellers }} Guest(s)</strong>
+          {% set bd_pax = pax_map.get(booking_detail.reference, {}) if pax_map is defined else {} %}
+          <strong>{{ bd_pax.get('adults', booking_detail.travellers) }} Adult(s){% if bd_pax.get('children_2_12', 0) %} + {{ bd_pax.get('children_2_12') }} Child (2–12){% endif %}{% if bd_pax.get('infants_0_2', 0) %} + {{ bd_pax.get('infants_0_2') }} Infant Free{% endif %}</strong>
           <div class="admin-kpi-sub"><span>{{ booking_detail.transport_mode or 'Standard' }}</span></div>
         </article>
         <article class="admin-kpi-card">
@@ -4882,7 +4927,7 @@
         <article class="admin-kpi-card">
           <div class="admin-kpi-top"><span>STATUS &amp; PARTNER ATTRIBUTION</span></div>
           <strong><span class="status-badge status-{{ booking_detail.status }}">{{ booking_detail.status|title }}</span></strong>
-          <div class="admin-kpi-sub"><span>{% if booking_detail.agent_code %}Agent {{ booking_detail.agent_code }} ({{ booking_detail.agent_name }}){% else %}Direct Website Booking{% endif %}</span></div>
+          <div class="admin-kpi-sub"><span>{% if booking_detail.agent_code %}Associate Partner {{ booking_detail.agent_code }} ({{ booking_detail.agent_name }}){% else %}Direct Website Booking{% endif %}</span></div>
         </article>
       </section>
 
@@ -6836,14 +6881,32 @@
     function onAgentGuestsChange() {
       const sel = document.getElementById('agent-pkg-select');
       const guestsInput = document.getElementById('agent-guests-input');
+      const adEl = document.getElementById('agent-adults-input');
+      const chEl = document.getElementById('agent-children-input');
+      const infEl = document.getElementById('agent-infants-input');
+      const summaryEl = document.getElementById('agent-pax-summary');
       const totalDisplay = document.getElementById('agent-total-display');
       const trSel = document.getElementById('agent-transport-select');
-      if (!sel || !guestsInput || !totalDisplay) return;
+      if (!sel || !totalDisplay) return;
+      const adults = Math.max(1, parseInt(adEl ? adEl.value : '2', 10) || 1);
+      let children = Math.max(0, parseInt(chEl ? chEl.value : '0', 10) || 0);
+      if (adults + children > 20) {
+        children = Math.max(0, 20 - adults);
+        if (chEl) chEl.value = String(children);
+      }
+      const infants = Math.max(0, parseInt(infEl ? infEl.value : '0', 10) || 0);
+      const payingGuests = Math.max(1, adults + children);
+      if (guestsInput) guestsInput.value = String(payingGuests);
+      if (summaryEl) {
+        const parts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
+        if (children > 0) parts.push(`${children} Child 2–12`);
+        if (infants > 0) parts.push(`${infants} Infant 0–2 Free`);
+        summaryEl.textContent = parts.join(' + ');
+      }
       const opt = sel.options[sel.selectedIndex];
       const price = parseFloat(opt.getAttribute('data-price')) || 0;
       const delta = trSel ? (parseFloat(trSel.options[trSel.selectedIndex].getAttribute('data-delta')) || 0) : 0;
-      const guests = parseInt(guestsInput.value, 10) || 1;
-      const total = Math.max(500, (price + delta) * guests);
+      const total = Math.max(11999, (price + delta) * payingGuests);
       totalDisplay.textContent = '₹' + Math.round(total).toLocaleString('en-IN');
     }
 
