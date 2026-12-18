@@ -28,8 +28,9 @@ from werkzeug.utils import secure_filename
 import admin_reports
 
 try:
-    from dotenv import load_dotenv
+    from dotenv import dotenv_values, load_dotenv
 except ImportError:
+    dotenv_values = None
     load_dotenv = None
 
 try:
@@ -39,7 +40,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 if load_dotenv is not None:
-    load_dotenv(ROOT / ".env")
+    load_dotenv(ROOT / ".env", override=False)
 DATABASE = Path(os.environ.get("TRAVEL_ERP_DATABASE", ROOT / "travel_erp.sqlite3"))
 BACKUP_DIR = Path(os.environ.get("TRAVEL_ERP_BACKUP_DIR", DATABASE.parent / "backups"))
 UPLOAD_DIR = Path(os.environ.get("TRAVEL_ERP_UPLOAD_DIR", DATABASE.parent / "uploads"))
@@ -2890,6 +2891,9 @@ def customer_login() -> Any:
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password() -> Any:
     portal = _normalize_portal_name(request.form.get("portal") or request.args.get("portal"))
+    if portal == "admin":
+        flash("Password reset is disabled for Admin accounts. Only Associate TravelEasy Partner and Traveler accounts support password reset.", "error")
+        return redirect(url_for("admin_login"))
     if request.method == "POST":
         if not _check_rate_limit("forgot_pw", limit=10, window_sec=60):
             flash("Too many reset requests. Please wait a minute and try again.", "error")
@@ -2899,14 +2903,14 @@ def forgot_password() -> Any:
             flash("Enter a valid email address.", "error")
             return render_template("forgot_password.html", portal=portal)
 
-        if portal in ("admin", "agent", "customer"):
+        if portal in ("agent", "customer"):
             matched_users = g.db.execute(
                 "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND role=? AND COALESCE(is_active,1)=1",
                 (email, portal),
             ).fetchall()
         else:
             matched_users = g.db.execute(
-                "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND COALESCE(is_active,1)=1",
+                "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND role IN ('agent', 'customer') AND COALESCE(is_active,1)=1",
                 (email,),
             ).fetchall()
 
@@ -2979,7 +2983,7 @@ def reset_password(token: str) -> Any:
             (token_hash,),
         ).fetchone()
     valid = False
-    if user_row and token_row and payload:
+    if user_row and token_row and payload and user_row["role"] in ("agent", "customer"):
         pwh_sig = hashlib.sha256(str(user_row["password_hash"]).encode("utf-8")).hexdigest()[:16]
         valid = secrets.compare_digest(pwh_sig, str(payload.get("pwh", "")))
 
@@ -8718,9 +8722,16 @@ RAZORPAY_ORDER_TTL_SECONDS = 300  # 5-minute strict payment expiry window
 
 
 def _get_razorpay_credentials(db: sqlite3.Connection | None = None) -> tuple[str, str]:
-    """Read Razorpay API credentials from env vars first, or Admin app_settings fallback."""
+    """Read Razorpay API credentials from env vars, live .env file, or Admin app_settings."""
     key_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
     key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+    if (not key_id or not key_secret) and dotenv_values is not None and (ROOT / ".env").exists():
+        try:
+            env_map = dotenv_values(ROOT / ".env")
+            key_id = key_id or str(env_map.get("RAZORPAY_KEY_ID") or "").strip()
+            key_secret = key_secret or str(env_map.get("RAZORPAY_KEY_SECRET") or "").strip()
+        except Exception:
+            pass
     if key_id and key_secret:
         return key_id, key_secret
     conn = db or getattr(g, "db", None)

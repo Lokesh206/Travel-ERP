@@ -144,7 +144,7 @@
           <div class="auth-input-group">
             <label for="login-password" style="display: flex; justify-content: space-between; align-items: center;">
               <span>Password</span>
-              {% if not register %}
+              {% if not register and active_portal != 'admin' %}
                 <a href="{{ url_for('forgot_password', portal=active_portal) }}" style="font-size: 12px; color: #095ec2; font-weight: 700; text-decoration: none;">Forgot password?</a>
               {% endif %}
             </label>
@@ -176,10 +176,10 @@
             <span>{{ 'Create Account & Start' if register else 'Sign In to Workspace' }}</span>
           </button>
 
-          {% if not register %}
+          {% if not register and active_portal != 'admin' %}
             <a href="{{ url_for('forgot_password', portal=active_portal) }}" id="forgot-password-btn" style="display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; padding: 11px 16px; border-radius: 12px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-weight: 700; font-size: 13.5px; text-decoration: none; box-sizing: border-box;">
               <span>Forgot Password?</span>
-              <small style="color: #475569; font-weight: 600;">({{ 'Admin' if active_portal == 'admin' else ('Associate TravelEasy Partner' if active_portal == 'agent' else ('Traveler' if active_portal == 'customer' else 'Admin · Associate TravelEasy Partner · Traveler')) }})</small>
+              <small style="color: #475569; font-weight: 600;">({{ 'Associate TravelEasy Partner' if active_portal == 'agent' else ('Traveler' if active_portal == 'customer' else 'Associate TravelEasy Partner · Traveler') }})</small>
             </a>
           {% endif %}
         </form>
