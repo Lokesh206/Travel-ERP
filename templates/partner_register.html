@@ -847,7 +847,9 @@
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
           body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-REG-' + Date.now() })
         });
-        const oData = await oRes.json();
+        const oRaw = await oRes.text();
+        let oData = {};
+        try { oData = oRaw ? JSON.parse(oRaw) : {}; } catch (_pe) { oData = { error: `Unexpected server response (${oRes.status}).` }; }
         if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate Razorpay order.');
         const keyId = oData.key_id || "{{ razorpay_key_id }}";
         if (!keyId) throw new Error('Razorpay Key ID is not configured.');

@@ -2212,18 +2212,21 @@ def permission_required(*perms: str) -> Callable[[Callable[..., Any]], Callable[
 
 
 @app.before_request
-def protect_state_changes() -> None:
+def protect_state_changes() -> Any:
     if request.method == "POST":
-        if request.path in ("/api/create-order", "/api/verify-payment") and request.is_json:
+        if request.path in ("/api/create-order", "/api/verify-payment"):
             hdr_token = request.headers.get("X-CSRF-Token", "")
             expected = session.get("csrf_token", "")
             if hdr_token and (not expected or not secrets.compare_digest(hdr_token, expected)):
-                abort(400, description="Your session token expired. Refresh the page and try again.")
-            return
+                return jsonify({"error": "Your session token expired. Please refresh the page and try again."}), 400
+            return None
         supplied = request.form.get("csrf_token", "")
         expected = session.get("csrf_token", "")
         if not expected or not secrets.compare_digest(supplied, expected):
+            if request.path.startswith("/api/") or request.is_json:
+                return jsonify({"error": "Your session token expired. Please refresh the page and try again."}), 400
             abort(400, description="Your session token expired. Refresh the page and try again.")
+    return None
 
 
 def _serialize_audit_val(val: Any) -> str | None:

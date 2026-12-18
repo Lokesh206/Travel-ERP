@@ -7019,12 +7019,35 @@
       });
     }
 
+    async function parseDashboardJson(res) {
+      const raw = await res.text();
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch (_e) {
+        return { error: `Server returned unexpected response (${res.status}). Please refresh the page and try again.` };
+      }
+    }
+
     function showDashboardPaymentBanner(msg, isError, reopenCallback) {
       const container = document.querySelector('.main-content');
-      if (!container) {
-        alert(msg);
-        return;
-      }
+      let existingToast = document.getElementById('rzp-floating-toast');
+      if (existingToast) existingToast.remove();
+      const toast = document.createElement('div');
+      toast.id = 'rzp-floating-toast';
+      toast.style.cssText = `position:fixed;bottom:18px;right:18px;z-index:9999;max-width:420px;padding:12px 16px;border-radius:12px;font-size:13px;font-weight:700;box-shadow:0 10px 25px rgba(15,23,42,0.22);display:flex;align-items:center;gap:10px;background:${isError ? '#fef2f2' : '#ecfdf5'};color:${isError ? '#b91c1c' : '#065f46'};border:1.5px solid ${isError ? '#fca5a5' : '#6ee7b7'};`;
+      const tSpan = document.createElement('span');
+      tSpan.textContent = msg;
+      toast.appendChild(tSpan);
+      const tClose = document.createElement('button');
+      tClose.type = 'button';
+      tClose.textContent = '×';
+      tClose.style.cssText = 'border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;margin-left:auto;';
+      tClose.onclick = () => toast.remove();
+      toast.appendChild(tClose);
+      document.body.appendChild(toast);
+      setTimeout(() => { if (toast.parentNode) toast.remove(); }, 10000);
+      if (!container) return;
       let existing = document.getElementById('rzp-dashboard-banner');
       if (existing) existing.remove();
       const div = document.createElement('div');
@@ -7077,9 +7100,9 @@
           ensureRazorpayLoaded()
         ]);
         clearTimeout(fetchTimeout);
-        const orderData = await orderRes.json();
+        const orderData = await parseDashboardJson(orderRes);
         if (!orderRes.ok || !orderData.order_id) {
-          throw new Error(orderData.error || 'Could not create Razorpay order.');
+          throw new Error(orderData.error || `Could not create Razorpay order (HTTP ${orderRes.status}).`);
         }
         const activeKeyId = orderData.key_id || RAZORPAY_KEY_ID;
         if (!activeKeyId) {
@@ -7119,9 +7142,9 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
                 body: JSON.stringify(payload)
               });
-              const verData = await verRes.json();
+              const verData = await parseDashboardJson(verRes);
               if (!verRes.ok || !verData.verified) {
-                throw new Error(verData.error || 'Signature verification failed.');
+                throw new Error(verData.error || `Signature verification failed (HTTP ${verRes.status}).`);
               }
               settled = true;
               if (pendingBookingId) {

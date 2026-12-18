@@ -1436,7 +1436,9 @@
         if (typeof Razorpay === 'undefined') throw new Error('Razorpay script failed to load.');
         setBanner('Creating 5-minute Razorpay order…', false);
         var oRes = await fetch('/api/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-MOD-' + Date.now() }) });
-        var oData = await oRes.json();
+        var oRaw = await oRes.text();
+        var oData = {};
+        try { oData = oRaw ? JSON.parse(oRaw) : {}; } catch (_pe) { oData = { error: 'Unexpected server response (' + oRes.status + ').' }; }
         if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate Razorpay order.');
         var keyId = oData.key_id || "{{ razorpay_key_id }}";
         if (!keyId) throw new Error('Razorpay Key ID is not configured.');
