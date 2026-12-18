@@ -5584,7 +5584,7 @@ def create_booking() -> Any:
     travellers = request.form.get("travellers", type=int)
     adults_raw = request.form.get("adults", type=int)
     children_2_12 = max(0, min(19, request.form.get("children_2_12", type=int) or 0))
-    infants_0_2 = max(0, min(10, request.form.get("infants_0_2", type=int) or 0))
+    infants_0_2 = max(0, min(20, request.form.get("infants_0_2", type=int) or 0))
     if adults_raw is not None:
         if adults_raw < 1:
             flash("At least 1 adult (12+ yrs) is required per booking.", "error")

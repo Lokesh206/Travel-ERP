@@ -2348,40 +2348,40 @@
               </div>
               {% set card_deps = bookable_departures_by_pkg.get(package.id, []) %}
               {% if g.user.role != 'admin' and card_deps %}
-                <form method="post" action="{{ url_for('create_booking') }}" class="book-form">
+                <form method="post" action="{{ url_for('create_booking') }}" class="book-form" style="display: grid; grid-template-columns: 1fr; gap: 8px;">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
                   <input type="hidden" name="package_id" value="{{ package.id }}">
                   <label class="sr-only" for="date-{{ package.id }}">Select Departure Date</label>
-                  <select id="date-{{ package.id }}" name="departure_id" aria-label="Select Published Departure Date" required style="height: 36px; font-size: 11px; margin-bottom: 6px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; background: #fff; color: #202a25;">
+                  <select id="date-{{ package.id }}" name="departure_id" aria-label="Select Published Departure Date" required style="grid-column: 1 / -1; height: 38px; font-size: 11.5px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; padding: 0 8px; background: #fff; color: #202a25;">
                     {% for dep in card_deps %}
                       <option value="{{ dep.id }}">{{ dep.display }} · {{ dep.available_seats }} seats left · {{ (dep.price_paise / 100)|inr }}</option>
                     {% endfor %}
                   </select>
-                  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px;">
-                    <label style="font-size: 10px; font-weight: 700; color: #334155;">
-                      Adults 12+
-                      <input name="adults" type="number" min="1" max="20" value="1" required style="height: 32px; font-size: 11px; margin-top: 2px;">
+                  <div style="grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end;">
+                    <label style="display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; font-weight: 700; color: #334155;">
+                      <span>Adults (12+)</span>
+                      <input name="adults" type="number" min="1" max="20" value="1" required style="width: 100%; height: 38px; font-size: 13px; font-weight: 700; padding: 0 8px; text-align: center;">
                     </label>
-                    <label style="font-size: 10px; font-weight: 700; color: #334155;">
-                      Child 2–12 (Normal)
-                      <input name="children_2_12" type="number" min="0" max="19" value="0" style="height: 32px; font-size: 11px; margin-top: 2px;">
+                    <label style="display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; font-weight: 700; color: #334155;">
+                      <span>Child (2–12)</span>
+                      <input name="children_2_12" type="number" min="0" max="19" value="0" style="width: 100%; height: 38px; font-size: 13px; font-weight: 700; padding: 0 8px; text-align: center;">
                     </label>
-                    <label style="font-size: 10px; font-weight: 700; color: #059669;">
-                      Infant 0–2 (Free)
-                      <input name="infants_0_2" type="number" min="0" max="10" value="0" style="height: 32px; font-size: 11px; margin-top: 2px; border-color: #6ee7b7; background: #ecfdf5;">
+                    <label style="display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; font-weight: 700; color: #059669;">
+                      <span>Infant (0–2 Free)</span>
+                      <input name="infants_0_2" type="number" min="0" max="20" value="0" style="width: 100%; height: 38px; font-size: 13px; font-weight: 700; padding: 0 8px; text-align: center; border-color: #6ee7b7; background: #ecfdf5; color: #065f46;">
                     </label>
                   </div>
                   {% if g.user.role == 'customer' %}
-                    <input name="agent_code" placeholder="Referral code (optional)" aria-label="Optional agent referral code">
+                    <input name="agent_code" placeholder="Referral code (optional)" aria-label="Optional agent referral code" style="grid-column: 1 / -1; height: 38px; font-size: 12px;">
                   {% endif %}
                   <label class="sr-only" for="pay-opt-{{ package.id }}">Payment Option</label>
-                  <select id="pay-opt-{{ package.id }}" name="payment_method" aria-label="Payment Option" style="height: 36px; font-size: 11px; margin-bottom: 6px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; background: #fff; color: #202a25;">
+                  <select id="pay-opt-{{ package.id }}" name="payment_method" aria-label="Payment Option" style="grid-column: 1 / -1; height: 38px; font-size: 11.5px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; padding: 0 8px; background: #fff; color: #202a25;">
                     <option value="upi">⚡ Pay via UPI (Min ₹11,999) - Instant Confirm</option>
                     <option value="card">💳 Pay via Card (Visa/MasterCard/RuPay)</option>
                     <option value="netbanking">🏦 Pay via Net Banking (All Indian Banks)</option>
                   </select>
-                  <button class="button button-dark button-wide" type="submit">Book Selected Departure ↗</button>
+                  <button class="button button-dark button-wide" type="submit" style="grid-column: 1 / -1;">Book Selected Departure ↗</button>
                 </form>
               {% elif g.user.role != 'admin' %}
                 <span class="button button-disabled button-wide" style="text-align: center; display: block;">No Open Departures Scheduled</span>
@@ -2489,7 +2489,7 @@
               </div>
               <div>
                 <label style="font-size: 11.5px; font-weight: 700; color: #065f46; margin-bottom: 4px; display: block;">Infants (0–2 yrs · Free)</label>
-                <input type="number" name="infants_0_2" id="agent-infants-input" min="0" max="10" value="0" style="height: 38px; width: 100%; border-color: #a7f3d0; background: #ecfdf5;" oninput="onAgentGuestsChange()">
+                <input type="number" name="infants_0_2" id="agent-infants-input" min="0" max="20" value="0" style="height: 38px; width: 100%; border-color: #a7f3d0; background: #ecfdf5;" oninput="onAgentGuestsChange()">
               </div>
             </div>
             <input type="hidden" name="travellers" id="agent-guests-input" value="2">
