@@ -77,6 +77,7 @@
       flex-wrap: wrap; gap: 8px;
     }
   </style>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 </head>
 <body class="app-page {{ 'admin-mode' if g.user.role == 'admin' }}">
   <aside class="sidebar">
@@ -2348,10 +2349,13 @@
               </div>
               {% set card_deps = bookable_departures_by_pkg.get(package.id, []) %}
               {% if g.user.role != 'admin' and card_deps %}
-                <form method="post" action="{{ url_for('create_booking') }}" class="book-form" style="display: grid; grid-template-columns: 1fr; gap: 8px;">
+                <form method="post" action="{{ url_for('create_booking') }}" class="book-form" data-pkg-price-paise="{{ package.price_paise }}" data-pkg-title="{{ package.title }}" style="display: grid; grid-template-columns: 1fr; gap: 8px;">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
                   <input type="hidden" name="package_id" value="{{ package.id }}">
+                  <input type="hidden" name="razorpay_payment_id" value="">
+                  <input type="hidden" name="razorpay_order_id" value="">
+                  <input type="hidden" name="razorpay_signature" value="">
                   <label class="sr-only" for="date-{{ package.id }}">Select Departure Date</label>
                   <select id="date-{{ package.id }}" name="departure_id" aria-label="Select Published Departure Date" required style="grid-column: 1 / -1; height: 38px; font-size: 11.5px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; padding: 0 8px; background: #fff; color: #202a25;">
                     {% for dep in card_deps %}
@@ -2377,6 +2381,7 @@
                   {% endif %}
                   <label class="sr-only" for="pay-opt-{{ package.id }}">Payment Option</label>
                   <select id="pay-opt-{{ package.id }}" name="payment_method" aria-label="Payment Option" style="grid-column: 1 / -1; height: 38px; font-size: 11.5px; border-radius: 6px; border: 1px solid #dce4da; width: 100%; padding: 0 8px; background: #fff; color: #202a25;">
+                    <option value="razorpay">🛡️ Pay Online via Razorpay (UPI / Card / NetBanking)</option>
                     <option value="upi">⚡ Pay via UPI (Min ₹11,999) - Instant Confirm</option>
                     <option value="card">💳 Pay via Card (Visa/MasterCard/RuPay)</option>
                     <option value="netbanking">🏦 Pay via Net Banking (All Indian Banks)</option>
@@ -2418,11 +2423,14 @@
           </div>
         </div>
 
-        <form method="post" action="{{ url_for('create_booking') }}" style="display: grid; gap: 16px; padding: 22px 28px;">
+        <form method="post" action="{{ url_for('create_booking') }}" id="agent-book-client-form" style="display: grid; gap: 16px; padding: 22px 28px;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
           <input type="hidden" name="agent_code" value="{{ my_agent.code }}">
           <input type="hidden" name="return_to" value="{{ url_for('dashboard', view='bookings') }}">
+          <input type="hidden" name="razorpay_payment_id" value="">
+          <input type="hidden" name="razorpay_order_id" value="">
+          <input type="hidden" name="razorpay_signature" value="">
 
           <div>
             <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Select Tour Package</label>
@@ -2508,7 +2516,8 @@
             </div>
             <div>
               <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Compulsory Payment Option (Min ₹11,999)</label>
-              <select name="payment_method" style="height: 40px; width: 100%; border-radius: 6px; border: 1px solid #d4ded6;">
+              <select name="payment_method" id="agent-payment-method" style="height: 40px; width: 100%; border-radius: 6px; border: 1px solid #d4ded6;">
+                <option value="razorpay">🛡️ Client Paid via Razorpay Checkout (UPI/Card/NB)</option>
                 <option value="upi">⚡ Client Paid via UPI (Instant Confirm &amp; Coupon Card)</option>
                 <option value="card">💳 Client Paid via Credit/Debit Card</option>
                 <option value="netbanking">🏦 Client Paid via Net Banking</option>
@@ -6960,9 +6969,125 @@
       }, 45000);
     {% endif %}
 
+    const RAZORPAY_KEY_ID = "{{ razorpay_key_id }}";
+
+    async function launchDashboardRazorpayCheckout(form, amountPaise, descriptionText) {
+      const btn = form.querySelector('button[type="submit"], button:not([type])');
+      const origText = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Opening Razorpay…';
+      }
+      try {
+        if (typeof Razorpay === 'undefined') {
+          throw new Error('Razorpay Checkout script not loaded.');
+        }
+        if (!RAZORPAY_KEY_ID) {
+          throw new Error('Razorpay Key ID is not configured.');
+        }
+        const csrfVal = form.querySelector('input[name="csrf_token"]')?.value || '';
+        const orderRes = await fetch('/api/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+          body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() })
+        });
+        const orderData = await orderRes.json();
+        if (!orderRes.ok || !orderData.order_id) {
+          throw new Error(orderData.error || 'Could not create Razorpay order.');
+        }
+
+        const rzp = new Razorpay({
+          key: RAZORPAY_KEY_ID,
+          amount: orderData.amount,
+          currency: orderData.currency || 'INR',
+          name: 'TravelEasy Travel ERP',
+          description: descriptionText || 'Tour Package Booking',
+          order_id: orderData.order_id,
+          prefill: {
+            name: form.querySelector('input[name="guest_name"]')?.value || {{ g.user.name|tojson }},
+            email: form.querySelector('input[name="guest_email"]')?.value || {{ g.user.email|tojson }},
+            contact: form.querySelector('input[name="guest_phone"]')?.value || ''
+          },
+          theme: { color: '#193826' },
+          handler: async function (response) {
+            try {
+              const verRes = await fetch('/api/verify-payment', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+                body: JSON.stringify({
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_signature: response.razorpay_signature
+                })
+              });
+              const verData = await verRes.json();
+              if (!verRes.ok || !verData.verified) {
+                throw new Error(verData.error || 'Signature verification failed.');
+              }
+              form.querySelector('input[name="razorpay_payment_id"]').value = response.razorpay_payment_id;
+              form.querySelector('input[name="razorpay_order_id"]').value = response.razorpay_order_id;
+              form.querySelector('input[name="razorpay_signature"]').value = response.razorpay_signature;
+              form.submit();
+            } catch (err) {
+              alert(err.message || 'Razorpay verification failed.');
+              if (btn) { btn.disabled = false; btn.textContent = origText; }
+            }
+          },
+          modal: {
+            ondismiss: function () {
+              alert('Payment cancelled. You were not charged.');
+              if (btn) { btn.disabled = false; btn.textContent = origText; }
+            }
+          }
+        });
+        rzp.on('payment.failed', function (resp) {
+          alert('Payment failed: ' + ((resp && resp.error && resp.error.description) || 'Transaction unsuccessful.'));
+          if (btn) { btn.disabled = false; btn.textContent = origText; }
+        });
+        rzp.open();
+      } catch (err) {
+        alert(err.message || 'Unable to launch Razorpay checkout.');
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
+    }
+
+    document.querySelectorAll('form.book-form').forEach(form => {
+      form.addEventListener('submit', function (e) {
+        const methodSel = form.querySelector('select[name="payment_method"]');
+        const sigInput = form.querySelector('input[name="razorpay_signature"]');
+        if (!methodSel || methodSel.value !== 'razorpay' || (sigInput && sigInput.value.trim())) return;
+        e.preventDefault();
+        const pricePaise = parseInt(form.getAttribute('data-pkg-price-paise') || '1199900', 10) || 1199900;
+        const adults = Math.max(1, parseInt(form.querySelector('input[name="adults"]')?.value || '1', 10) || 1);
+        const children = Math.max(0, parseInt(form.querySelector('input[name="children_2_12"]')?.value || '0', 10) || 0);
+        const totalPaise = Math.max(1199900, pricePaise * (adults + children));
+        launchDashboardRazorpayCheckout(form, totalPaise, form.getAttribute('data-pkg-title') || 'Tour Booking');
+      });
+    });
+
+    const agentClientForm = document.getElementById('agent-book-client-form');
+    if (agentClientForm) {
+      agentClientForm.addEventListener('submit', function (e) {
+        const methodSel = document.getElementById('agent-payment-method');
+        const sigInput = agentClientForm.querySelector('input[name="razorpay_signature"]');
+        if (!methodSel || methodSel.value !== 'razorpay' || (sigInput && sigInput.value.trim())) return;
+        e.preventDefault();
+        const pkgSel = document.getElementById('agent-pkg-select');
+        const opt = pkgSel ? pkgSel.options[pkgSel.selectedIndex] : null;
+        const price = opt ? (parseFloat(opt.getAttribute('data-price')) || 0) : 0;
+        const trSel = document.getElementById('agent-transport-select');
+        const delta = trSel ? (parseFloat(trSel.options[trSel.selectedIndex].getAttribute('data-delta')) || 0) : 0;
+        const adults = Math.max(1, parseInt(document.getElementById('agent-adults-input')?.value || '2', 10) || 1);
+        const children = Math.max(0, parseInt(document.getElementById('agent-children-input')?.value || '0', 10) || 0);
+        const totalPaise = Math.max(1199900, Math.round((price + delta) * (adults + children) * 100));
+        launchDashboardRazorpayCheckout(agentClientForm, totalPaise, opt ? opt.text : 'Associate Partner Client Booking');
+      });
+    }
+
     // Standardized loading state for form submissions
     document.querySelectorAll('form').forEach(form => {
-      form.addEventListener('submit', function () {
+      form.addEventListener('submit', function (e) {
+        if (e.defaultPrevented) return;
         if (form.target === '_blank' || form.method.toLowerCase() === 'get') return;
         const btn = form.querySelector('button[type="submit"], button:not([type])');
         if (btn && !btn.disabled) {

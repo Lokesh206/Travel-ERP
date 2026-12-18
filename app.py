@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -26,8 +27,19 @@ from werkzeug.utils import secure_filename
 
 import admin_reports
 
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
+
+try:
+    import razorpay
+except ImportError:
+    razorpay = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parent
+if load_dotenv is not None:
+    load_dotenv(ROOT / ".env")
 DATABASE = Path(os.environ.get("TRAVEL_ERP_DATABASE", ROOT / "travel_erp.sqlite3"))
 BACKUP_DIR = Path(os.environ.get("TRAVEL_ERP_BACKUP_DIR", DATABASE.parent / "backups"))
 UPLOAD_DIR = Path(os.environ.get("TRAVEL_ERP_UPLOAD_DIR", DATABASE.parent / "uploads"))
@@ -2109,6 +2121,7 @@ def inject_globals() -> dict[str, Any]:
         "is_render_ephemeral": IS_RENDER_EPHEMERAL,
         "admin_roles_map": ADMIN_ROLE_DEFINITIONS,
         "new_idempotency_key": lambda: secrets.token_urlsafe(16),
+        "razorpay_key_id": os.environ.get("RAZORPAY_KEY_ID", "").strip(),
     }
 
 
@@ -2199,6 +2212,12 @@ def permission_required(*perms: str) -> Callable[[Callable[..., Any]], Callable[
 @app.before_request
 def protect_state_changes() -> None:
     if request.method == "POST":
+        if request.path in ("/api/create-order", "/api/verify-payment") and request.is_json:
+            hdr_token = request.headers.get("X-CSRF-Token", "")
+            expected = session.get("csrf_token", "")
+            if hdr_token and (not expected or not secrets.compare_digest(hdr_token, expected)):
+                abort(400, description="Your session token expired. Refresh the page and try again.")
+            return
         supplied = request.form.get("csrf_token", "")
         expected = session.get("csrf_token", "")
         if not expected or not secrets.compare_digest(supplied, expected):
@@ -5738,9 +5757,9 @@ def create_booking() -> Any:
             else:
                 transport_mode = "Private AC Sedan / SUV"
 
-            if payment_method_input not in ("upi", "card", "netbanking"):
+            if payment_method_input not in ("razorpay", "upi", "card", "netbanking"):
                 raise ValueError(
-                    "Compulsory payment of ₹11,999 (or full trip amount) via UPI, Card, or Net Banking is required to book a ticket. Unpaid reservations are not accepted."
+                    "Compulsory payment of ₹11,999 (or full trip amount) via Razorpay, UPI, Card, or Net Banking is required to book a ticket. Unpaid reservations are not accepted."
                 )
 
             subtotal_amount = max(COMPULSORY_BOOKING_MIN_PAISE, (package["price_paise"] + transport_delta) * travellers)
@@ -5759,7 +5778,19 @@ def create_booking() -> Any:
             invoice_number = f"INV-{reference}"
 
             # Determine payment status and reference (Compulsory upfront payment only)
-            if payment_method_input == "upi":
+            if payment_method_input == "razorpay":
+                rzp_payment_id = request.form.get("razorpay_payment_id", "").strip()
+                rzp_order_id = request.form.get("razorpay_order_id", "").strip()
+                rzp_signature = request.form.get("razorpay_signature", "").strip()
+                _, rzp_secret = _get_razorpay_credentials()
+                if not _verify_razorpay_hmac(rzp_order_id, rzp_payment_id, rzp_signature, rzp_secret):
+                    raise ValueError("Razorpay payment signature verification failed. Please complete Razorpay Checkout to confirm.")
+                method_name = "Razorpay Checkout"
+                payment_ref = rzp_payment_id
+                status = "confirmed"
+                payment_status = "paid"
+                hold_expires_sql = None
+            elif payment_method_input == "upi":
                 method_name = f"UPI ({upi_id or 'GPay/PhonePe'})"
                 payment_ref = f"PAY-UPI-{secrets.token_hex(4).upper()}"
                 status = "confirmed"
@@ -8690,6 +8721,140 @@ def api_validate_coupon() -> Any:
         "discount_paise": discount_paise,
         "final_paise": max(50000, subtotal_paise - discount_paise),
     })
+
+
+def _get_razorpay_credentials() -> tuple[str, str]:
+    """Read Razorpay API credentials strictly from environment variables."""
+    key_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
+    key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+    return key_id, key_secret
+
+
+def _verify_razorpay_hmac(order_id: str, payment_id: str, signature: str, key_secret: str) -> bool:
+    """Verify Razorpay Standard Checkout HMAC-SHA256 signature."""
+    if not order_id or not payment_id or not signature or not key_secret:
+        return False
+    payload = f"{order_id}|{payment_id}".encode("utf-8")
+    expected = hmac.new(key_secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature.strip())
+
+
+@app.post("/api/create-order")
+def api_create_order() -> Any:
+    """Create a Razorpay order via POST https://api.razorpay.com/v1/orders."""
+    data = request.get_json(silent=True) if request.is_json else request.form
+    raw_amount = (data or {}).get("amount")
+    currency = str((data or {}).get("currency") or "INR").strip().upper()[:8] or "INR"
+    receipt = str((data or {}).get("receipt") or f"TE-RCPT-{secrets.token_hex(4).upper()}").strip()[:40]
+
+    try:
+        amount_paise = int(raw_amount)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid amount. Provide an integer amount in paise (>= 100)."}), 400
+
+    if amount_paise < 100:
+        return jsonify({"error": "Minimum order amount is 100 paise (INR 1.00)."}), 400
+
+    key_id, key_secret = _get_razorpay_credentials()
+    if not key_id or not key_secret:
+        return jsonify({"error": "Razorpay authentication credentials are not configured."}), 401
+    if razorpay is None:
+        return jsonify({"error": "Razorpay SDK is not installed on server."}), 500
+
+    try:
+        client = razorpay.Client(auth=(key_id, key_secret))
+        order = client.order.create({
+            "amount": amount_paise,
+            "currency": currency,
+            "receipt": receipt,
+        })
+        return jsonify({
+            "order_id": order["id"],
+            "amount": int(order["amount"]),
+            "currency": order["currency"],
+        }), 200
+    except Exception as err:
+        err_msg = str(err)
+        err_lower = err_msg.lower()
+        status_code = getattr(err, "status_code", None)
+        if status_code == 401 or "authentication" in err_lower or "unauthorized" in err_lower or "invalid api key" in err_lower:
+            return jsonify({"error": f"Razorpay authentication failed: {err_msg}"}), 401
+        return jsonify({"error": f"Razorpay order creation failed: {err_msg}"}), 500
+
+
+@app.post("/api/verify-payment")
+def api_verify_payment() -> Any:
+    """Verify Razorpay payment signature using HMAC-SHA256(order_id|payment_id, KEY_SECRET)."""
+    data = request.get_json(silent=True) if request.is_json else request.form
+    razorpay_payment_id = str((data or {}).get("razorpay_payment_id") or "").strip()
+    razorpay_order_id = str((data or {}).get("razorpay_order_id") or "").strip()
+    razorpay_signature = str((data or {}).get("razorpay_signature") or "").strip()
+    booking_id_raw = (data or {}).get("booking_id")
+
+    if not razorpay_payment_id or not razorpay_order_id or not razorpay_signature:
+        return jsonify({"verified": False, "error": "Missing razorpay_payment_id, razorpay_order_id, or razorpay_signature."}), 400
+
+    _, key_secret = _get_razorpay_credentials()
+    if not key_secret:
+        return jsonify({"verified": False, "error": "Razorpay secret key is not configured."}), 401
+
+    if not _verify_razorpay_hmac(razorpay_order_id, razorpay_payment_id, razorpay_signature, key_secret):
+        return jsonify({"verified": False, "error": "Invalid Razorpay payment signature."}), 400
+
+    # Optional finalization if verifying payment for an existing pending booking
+    if booking_id_raw and g.user:
+        try:
+            bid = int(booking_id_raw)
+            with immediate_tx(g.db):
+                bkg = g.db.execute("SELECT * FROM bookings WHERE id=?", (bid,)).fetchone()
+                if bkg and bkg["status"] == "pending":
+                    authorized = (
+                        g.user["role"] == "admin"
+                        or bkg["customer_id"] == g.user["id"]
+                        or (g.user["role"] == "agent" and (get_my_agent() or {}).get("id") == bkg["agent_id"])
+                    )
+                    if authorized:
+                        upd = g.db.execute(
+                            "UPDATE bookings SET status='confirmed', payment_status='paid', payment_method='Razorpay Checkout', payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
+                            (razorpay_payment_id, bid),
+                        )
+                        if upd.rowcount == 1:
+                            if bkg["departure_id"]:
+                                g.db.execute(
+                                    "UPDATE package_departures SET pending_seats = MAX(0, pending_seats - ?), confirmed_seats = confirmed_seats + ? WHERE id=?",
+                                    (bkg["travellers"], bkg["travellers"], bkg["departure_id"]),
+                                )
+                            gw_fee = (bkg["total_paise"] * 200) // 10000
+                            g.db.execute(
+                                "INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status) VALUES (?, ?, 'Razorpay', 'Razorpay Checkout', ?, ?, 'captured')",
+                                (bid, razorpay_payment_id, bkg["total_paise"], gw_fee),
+                            )
+                            process_booking_ledger(g.db, bid)
+                            paid_b = g.db.execute(
+                                "SELECT b.*, p.title, p.destination, p.duration, u.name AS customer_name, u.email AS customer_email FROM bookings b JOIN packages p ON p.id=b.package_id JOIN users u ON u.id=b.customer_id WHERE b.id=?",
+                                (bid,),
+                            ).fetchone()
+                            _issue_booking_coupon_card(
+                                g.db,
+                                booking_ref=bkg["reference"],
+                                owner_user_id=bkg["customer_id"],
+                                owner_name=(bkg["guest_name"] or (paid_b["customer_name"] if paid_b else "Traveller")),
+                                owner_email=(bkg["guest_email"] or (paid_b["customer_email"] if paid_b else "")),
+                                package_title=(paid_b["title"] if paid_b else "Tour Package"),
+                                paid_paise=bkg["total_paise"],
+                                generator_user_id=g.user["id"],
+                            )
+                            if paid_b:
+                                send_booking_email(dict(paid_b), "booking_confirmed")
+        except Exception as finalize_err:
+            return jsonify({"verified": False, "error": f"Could not finalize booking: {finalize_err}"}), 500
+
+    return jsonify({
+        "verified": True,
+        "razorpay_payment_id": razorpay_payment_id,
+        "razorpay_order_id": razorpay_order_id,
+        "message": "Razorpay payment signature verified successfully.",
+    }), 200
 
 
 @app.post("/admin/marketing/announcements")

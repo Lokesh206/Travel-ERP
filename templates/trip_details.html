@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='enhancements.css') }}?v=10">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}?v=17">
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <style>
     :root {
       --te-blue-primary: #095ec2;
@@ -1396,11 +1397,14 @@
 
         <div class="te-booking-panel-body">
           {% if upcoming_schedule and g.user and g.user.role != 'admin' %}
-            <form method="post" action="{{ url_for('create_booking') }}" class="trip-booking-form">
+            <form method="post" action="{{ url_for('create_booking') }}" class="trip-booking-form" id="trip-booking-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="idempotency_key" value="{{ new_idempotency_key() }}">
               <input type="hidden" name="package_id" value="{{ package.id }}">
               <input type="hidden" name="return_to" value="{{ url_for('trip_details', package_id=package.id) }}#booking">
+              <input type="hidden" name="razorpay_payment_id" id="rzp-payment-id" value="">
+              <input type="hidden" name="razorpay_order_id" id="rzp-order-id" value="">
+              <input type="hidden" name="razorpay_signature" id="rzp-signature" value="">
 
               <!-- Clean Select Departure Date Dropdown -->
               <div style="margin-bottom: 12px;">
@@ -1617,8 +1621,11 @@
               </div>
 
               <!-- Payment Tabs Selector -->
-              <div class="payment-tabs-row" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px;">
-                <button type="button" class="payment-tab-btn active" id="tab-btn-upi" onclick="switchPaymentTab('upi')">
+              <div class="payment-tabs-row" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px;">
+                <button type="button" class="payment-tab-btn active" id="tab-btn-razorpay" onclick="switchPaymentTab('razorpay')">
+                  🛡️ Razorpay
+                </button>
+                <button type="button" class="payment-tab-btn" id="tab-btn-upi" onclick="switchPaymentTab('upi')">
                   ⚡ UPI / QR
                 </button>
                 <button type="button" class="payment-tab-btn" id="tab-btn-card" onclick="switchPaymentTab('card')">
@@ -1629,10 +1636,26 @@
                 </button>
               </div>
 
-              <input type="hidden" name="payment_method" id="selected-payment-method" value="upi">
+              <input type="hidden" name="payment_method" id="selected-payment-method" value="razorpay">
+
+              <!-- Razorpay Standard Checkout Subfield -->
+              <div class="payment-subfield" id="subfield-razorpay">
+                <div style="background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 12px; padding: 14px; text-align: center;">
+                  <div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
+                    🛡️ Razorpay Standard Web Checkout
+                  </div>
+                  <p style="font-size: 12px; color: #1e293b; margin: 0 0 8px; line-height: 1.45;">
+                    Pay securely via <strong>UPI (GPay, PhonePe, Paytm), Credit/Debit Cards, NetBanking, or Wallets</strong> in Razorpay&rsquo;s encrypted payment modal.
+                  </p>
+                  <div style="font-size: 11px; color: #047857; font-weight: 700;">
+                    ✓ HMAC-SHA256 Server Signature Verification &amp; Instant Coupon Card
+                  </div>
+                </div>
+                <div id="rzp-checkout-status" style="display: none; margin-top: 10px; font-size: 11.5px; font-weight: 700; padding: 9px 12px; border-radius: 8px;"></div>
+              </div>
 
               <!-- UPI & QR Code Subfield -->
-              <div class="payment-subfield" id="subfield-upi">
+              <div class="payment-subfield" id="subfield-upi" style="display: none;">
                 <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px; text-align: center; margin-bottom: 12px;">
                   <div style="font-size: 11px; font-weight: 800; color: #166534; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;">
                     Scan &amp; Pay Instantly via any UPI App
@@ -1873,9 +1896,12 @@
     const fareTransportDisplay = document.getElementById('fare-transport-display');
     const fareTravellerLabel = document.getElementById('fare-traveller-label');
     const durationText = "{{ package.duration }}";
-    let currentMethod = 'upi';
+    const RAZORPAY_KEY_ID = "{{ razorpay_key_id }}";
+    const PACKAGE_TITLE = {{ package.title|tojson }};
+    let currentMethod = 'razorpay';
     let currentTransportDelta = 1500;
     let currentTransportName = 'Chauffeur Sedan (Dzire / Etios)';
+    let currentCouponDiscountPaise = 0;
 
     function parseDurationDays(dur) {
       const m = dur.match(/(\d+)\s*day/i);
@@ -2083,6 +2109,7 @@
       const basePaise = parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : 0, 10) || 0;
       const subtotalPaise = Math.max(1199900, (basePaise + (currentTransportDelta * 100)) * count);
       if (!code) {
+        currentCouponDiscountPaise = 0;
         if (fb) fb.textContent = '';
         if (discRow) discRow.style.display = 'none';
         return;
@@ -2091,6 +2118,7 @@
         const res = await fetch(`/api/coupons/validate?code=${encodeURIComponent(code)}&subtotal_paise=${subtotalPaise}`);
         const data = await res.json();
         if (data.valid) {
+          currentCouponDiscountPaise = Number(data.discount_paise || 0);
           const discRs = Math.round(data.discount_paise / 100);
           const finalRs = Math.round(data.final_paise / 100);
           if (fb) { fb.style.color = '#059669'; fb.textContent = `✓ Coupon ${data.code} applied (-₹${discRs.toLocaleString('en-IN')})`; }
@@ -2099,6 +2127,7 @@
           if (liveTotal) liveTotal.textContent = '₹' + finalRs.toLocaleString('en-IN');
           if (payBtn) payBtn.textContent = `Pay ₹${finalRs.toLocaleString('en-IN')} & Confirm Booking ↗`;
         } else {
+          currentCouponDiscountPaise = 0;
           if (fb) { fb.style.color = '#dc2626'; fb.textContent = data.error || 'Invalid coupon'; }
           if (discRow) discRow.style.display = 'none';
         }
@@ -2114,12 +2143,137 @@
       const activeBtn = document.getElementById('tab-btn-' + method);
       if (activeBtn) activeBtn.classList.add('active');
 
-      ['upi', 'card', 'netbanking'].forEach(m => {
+      ['razorpay', 'upi', 'card', 'netbanking'].forEach(m => {
         const sub = document.getElementById('subfield-' + m);
         if (sub) sub.style.display = (m === method) ? 'block' : 'none';
       });
 
       recalculatePricing();
+    }
+
+    function getTripPayablePaise() {
+      const count = Math.max(1, parseInt(travellersInput ? travellersInput.value : '1', 10) || 1);
+      const basePaise = parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : '0', 10) || 0;
+      const subtotalPaise = Math.max(1199900, (basePaise + (currentTransportDelta * 100)) * count);
+      if (currentCouponDiscountPaise > 0) {
+        return Math.max(50000, subtotalPaise - currentCouponDiscountPaise);
+      }
+      return subtotalPaise;
+    }
+
+    function showRzpStatus(message, isError) {
+      const box = document.getElementById('rzp-checkout-status');
+      if (!box) return;
+      box.style.display = 'block';
+      box.style.background = isError ? '#fef2f2' : '#ecfdf5';
+      box.style.border = isError ? '1px solid #fca5a5' : '1px solid #6ee7b7';
+      box.style.color = isError ? '#b91c1c' : '#065f46';
+      box.textContent = message;
+    }
+
+    const tripBookingForm = document.getElementById('trip-booking-form');
+    if (tripBookingForm) {
+      tripBookingForm.addEventListener('submit', async function (e) {
+        if (currentMethod !== 'razorpay') return;
+        const rzpSig = document.getElementById('rzp-signature');
+        if (rzpSig && rzpSig.value.trim()) return; // already verified, allow POST /bookings
+
+        e.preventDefault();
+        const payBtn = document.getElementById('pay-confirm-btn');
+        const origLabel = payBtn ? payBtn.textContent : '';
+        if (payBtn) {
+          payBtn.disabled = true;
+          payBtn.textContent = 'Opening Razorpay Checkout…';
+        }
+        showRzpStatus('Creating secure Razorpay payment order…', false);
+
+        try {
+          if (typeof Razorpay === 'undefined') {
+            throw new Error('Razorpay Checkout script failed to load. Check internet connection or disable blockers.');
+          }
+          if (!RAZORPAY_KEY_ID) {
+            throw new Error('Razorpay Key ID is not configured on the server.');
+          }
+          const amountPaise = getTripPayablePaise();
+          const orderRes = await fetch('/api/create-order', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': tripBookingForm.querySelector('input[name="csrf_token"]')?.value || ''
+            },
+            body: JSON.stringify({
+              amount: amountPaise,
+              currency: 'INR',
+              receipt: 'TE-' + Date.now()
+            })
+          });
+          const orderData = await orderRes.json();
+          if (!orderRes.ok || !orderData.order_id) {
+            throw new Error(orderData.error || 'Could not initiate Razorpay payment order.');
+          }
+
+          const rzpOptions = {
+            key: RAZORPAY_KEY_ID,
+            amount: orderData.amount,
+            currency: orderData.currency || 'INR',
+            name: 'TravelEasy Travel ERP',
+            description: PACKAGE_TITLE,
+            order_id: orderData.order_id,
+            prefill: {
+              name: tripBookingForm.querySelector('input[name="guest_name"]')?.value || '',
+              email: tripBookingForm.querySelector('input[name="guest_email"]')?.value || '',
+              contact: tripBookingForm.querySelector('input[name="guest_phone"]')?.value || ''
+            },
+            theme: { color: '#095ec2' },
+            handler: async function (response) {
+              showRzpStatus('Verifying payment signature with server…', false);
+              try {
+                const verRes = await fetch('/api/verify-payment', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': tripBookingForm.querySelector('input[name="csrf_token"]')?.value || ''
+                  },
+                  body: JSON.stringify({
+                    razorpay_payment_id: response.razorpay_payment_id,
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_signature: response.razorpay_signature
+                  })
+                });
+                const verData = await verRes.json();
+                if (!verRes.ok || !verData.verified) {
+                  throw new Error(verData.error || 'Payment signature verification failed.');
+                }
+                document.getElementById('rzp-payment-id').value = response.razorpay_payment_id;
+                document.getElementById('rzp-order-id').value = response.razorpay_order_id;
+                document.getElementById('rzp-signature').value = response.razorpay_signature;
+                showRzpStatus('Payment verified! Confirming your booking & generating Coupon Card…', false);
+                tripBookingForm.submit();
+              } catch (verErr) {
+                showRzpStatus(verErr.message || 'Verification failed. Payment was not applied.', true);
+                if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
+              }
+            },
+            modal: {
+              ondismiss: function () {
+                showRzpStatus('Payment modal dismissed. You were not charged — click Pay again whenever ready.', true);
+                if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
+              }
+            }
+          };
+
+          const rzp = new Razorpay(rzpOptions);
+          rzp.on('payment.failed', function (resp) {
+            const msg = (resp && resp.error && resp.error.description) ? resp.error.description : 'Payment failed.';
+            showRzpStatus('Payment failed: ' + msg, true);
+            if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
+          });
+          rzp.open();
+        } catch (err) {
+          showRzpStatus(err.message || 'Unable to start Razorpay checkout.', true);
+          if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
+        }
+      });
     }
 
     function setUpiId(vpa) {
