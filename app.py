@@ -3140,6 +3140,9 @@ def partner_apply() -> Any:
     compulsory_payment_method = request.form.get("compulsory_payment_method", "").strip()[:40]
     compulsory_payment_ref = request.form.get("compulsory_payment_ref", "").strip()[:60]
     compulsory_payment_confirmed = request.form.get("compulsory_payment_confirmed", "").strip()
+    rzp_payment_id = request.form.get("razorpay_payment_id", "").strip()
+    rzp_order_id = request.form.get("razorpay_order_id", "").strip()
+    rzp_signature = request.form.get("razorpay_signature", "").strip()
     bank_name = request.form.get("bank_name", "").strip()
     bank_account_number = request.form.get("bank_account_number", "").strip()
     bank_ifsc = request.form.get("bank_ifsc", "").strip().upper()
@@ -3178,21 +3181,39 @@ def partner_apply() -> Any:
         flash("A partner/agent account with that email already exists. Sign in or use another email.", "error")
         return redirect(url_for("partner_register_page", ref=sponsor_code))
 
-    if completed_compulsory_trip:
-        matched_rp = next(
-            (
-                rp for rp in referral_packages
-                if rp["id"] == completed_compulsory_trip or rp["title"] == completed_compulsory_trip
-            ),
-            None,
+    matched_rp = next(
+        (
+            rp for rp in referral_packages
+            if rp["id"] == completed_compulsory_trip
+            or rp["title"] == completed_compulsory_trip
+            or completed_compulsory_trip.startswith(f"{rp['title']} —")
+        ),
+        None,
+    ) if completed_compulsory_trip else None
+
+    rzp_partner_order_to_mark: tuple[str, str] | None = None
+    if completed_compulsory_trip or referral_packages:
+        if not matched_rp and referral_packages:
+            flash("Select a valid compulsory TravelEasy Referral Program package and complete Razorpay payment.", "error")
+            return redirect(url_for("partner_register_page", ref=sponsor_code))
+        expected_rp_paise = max(
+            COMPULSORY_BOOKING_MIN_PAISE,
+            int(matched_rp["price_paise"]) if matched_rp else COMPULSORY_BOOKING_MIN_PAISE,
         )
-        pay_mode_label = {
-            "razorpay": "Razorpay Checkout",
-            "upi": "UPI",
-            "card": "Card",
-            "netbanking": "Net Banking",
-        }.get(compulsory_payment_method.lower(), compulsory_payment_method or "Razorpay Checkout")
-        pay_txn_ref = compulsory_payment_ref or f"REF-PAY-{secrets.token_hex(4).upper()}"
+        rzp_passed, rzp_msg = _evaluate_razorpay_conditions(
+            g.db,
+            order_id=rzp_order_id,
+            payment_id=rzp_payment_id,
+            signature=rzp_signature,
+            expected_paise=expected_rp_paise,
+            payment_ok=True,
+        )
+        if not rzp_passed:
+            flash(rzp_msg, "error")
+            return redirect(url_for("partner_register_page", ref=sponsor_code))
+        rzp_partner_order_to_mark = (rzp_order_id, rzp_payment_id)
+        pay_mode_label = "Razorpay Checkout"
+        pay_txn_ref = rzp_payment_id
         if matched_rp:
             trip_label = f"{matched_rp['title']} — {matched_rp['destination']} (₹{matched_rp['price_paise'] / 100:,.0f})"
         else:
@@ -3220,6 +3241,13 @@ def partner_apply() -> Any:
                  bank_name or None, bank_account_number or None, bank_ifsc or None, bank_account_holder or None, compulsory_note)
             )
             agent_id = cur_a.lastrowid
+            if rzp_partner_order_to_mark:
+                _mark_razorpay_order_consumed(
+                    g.db,
+                    rzp_partner_order_to_mark[0],
+                    rzp_partner_order_to_mark[1],
+                    f"PARTNER-{agent_id}",
+                )
             audit(
                 "Partner recruit application initiated",
                 "agent",
@@ -8846,6 +8874,9 @@ def _evaluate_razorpay_conditions(
         return False, "Payment failed: this Razorpay payment has already been used."
 
     orders = _get_razorpay_orders(db)
+    for oid_k, o_meta in orders.items():
+        if isinstance(o_meta, dict) and o_meta.get("used") and o_meta.get("payment_id") == payment_id:
+            return False, "Payment failed: this Razorpay payment has already been used."
     ord_info = orders.get(order_id)
     if ord_info:
         if ord_info.get("status") == "failed":
@@ -9029,11 +9060,18 @@ def api_verify_payment() -> Any:
                     bid = int(booking_id_raw)
                     bkg = g.db.execute("SELECT * FROM bookings WHERE id=?", (bid,)).fetchone()
                     if bkg and bkg["status"] == "pending":
-                        tx_fail = razorpay_payment_id or f"FAIL-{razorpay_order_id or secrets.token_hex(4).upper()}"
-                        g.db.execute(
-                            "INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status) VALUES (?, ?, 'Razorpay', 'Razorpay Checkout', ?, 0, 'failed')",
-                            (bid, tx_fail, bkg["total_paise"]),
+                        ag = get_my_agent() if g.user["role"] == "agent" else None
+                        authorized = (
+                            g.user["role"] == "admin"
+                            or bkg["customer_id"] == g.user["id"]
+                            or (g.user["role"] == "agent" and ag is not None and ag["id"] == bkg["agent_id"])
                         )
+                        if authorized:
+                            tx_fail = razorpay_payment_id or f"FAIL-{razorpay_order_id or secrets.token_hex(4).upper()}"
+                            g.db.execute(
+                                "INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status) VALUES (?, ?, 'Razorpay', 'Razorpay Checkout', ?, 0, 'failed')",
+                                (bid, tx_fail, bkg["total_paise"]),
+                            )
                 except Exception:
                     pass
         return jsonify({"verified": False, "status": "failed", "error": fail_msg}), 400
@@ -9077,6 +9115,8 @@ def api_verify_payment() -> Any:
                         or bkg["customer_id"] == g.user["id"]
                         or (g.user["role"] == "agent" and ag is not None and ag["id"] == bkg["agent_id"])
                     )
+                    if not authorized:
+                        return jsonify({"verified": False, "status": "failed", "error": "Unauthorized booking reference."}), 403
                     if authorized:
                         upd = g.db.execute(
                             "UPDATE bookings SET status='confirmed', payment_status='paid', payment_method='Razorpay Checkout', payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",

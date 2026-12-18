@@ -1329,6 +1329,9 @@
 
         <input type="hidden" name="compulsory_payment_confirmed" id="modal-pay-confirmed" value="0">
         <input type="hidden" name="compulsory_payment_ref" id="modal-pay-ref" value="">
+        <input type="hidden" name="razorpay_payment_id" id="modal-rzp-payment-id" value="">
+        <input type="hidden" name="razorpay_order_id" id="modal-rzp-order-id" value="">
+        <input type="hidden" name="razorpay_signature" id="modal-rzp-signature" value="">
 
         <div id="modal-compulsory-payment-box" style="display: none; background: #fffaf5; border: 1.5px solid #fed7aa; border-radius: 10px; padding: 12px; margin-bottom: 12px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
@@ -1433,7 +1436,15 @@
         banner.textContent = txt;
       };
       try {
-        if (typeof Razorpay === 'undefined') throw new Error('Razorpay script failed to load.');
+        if (typeof Razorpay === 'undefined') {
+          await new Promise(function (res, rej) {
+            var s = document.querySelector('script[src*="checkout.razorpay.com/v1/checkout.js"]');
+            if (!s) { s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js'; s.async = true; document.head.appendChild(s); }
+            var tm = setTimeout(function () { rej(new Error('Razorpay Checkout script timed out (12s).')); }, 12000);
+            s.addEventListener('load', function () { clearTimeout(tm); res(); }, { once: true });
+            s.addEventListener('error', function () { clearTimeout(tm); rej(new Error('Razorpay script failed to load.')); }, { once: true });
+          });
+        }
         setBanner('Creating 5-minute Razorpay order…', false);
         var oRes = await fetch('/api/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-MOD-' + Date.now() }) });
         var oRaw = await oRes.text();
@@ -1456,11 +1467,16 @@
             if (settled) { setBanner('Payment failed: 5-minute window expired.', true); return; }
             if (tId) clearTimeout(tId);
             var vRes = await fetch('/api/verify-payment', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ razorpay_payment_id: resp.razorpay_payment_id, razorpay_order_id: resp.razorpay_order_id, razorpay_signature: resp.razorpay_signature, payment_ok: true }) });
-            var vData = await vRes.json();
+            var vRaw = await vRes.text();
+            var vData = {};
+            try { vData = vRaw ? JSON.parse(vRaw) : {}; } catch (_e) { vData = { error: 'Verification error (' + vRes.status + ').' }; }
             if (!vRes.ok || !vData.verified) { setBanner(vData.error || 'Payment verification failed.', true); return; }
             settled = true;
             document.getElementById('modal-pay-confirmed').value = '1';
             document.getElementById('modal-pay-ref').value = resp.razorpay_payment_id;
+            document.getElementById('modal-rzp-payment-id').value = resp.razorpay_payment_id;
+            document.getElementById('modal-rzp-order-id').value = resp.razorpay_order_id;
+            document.getElementById('modal-rzp-signature').value = resp.razorpay_signature;
             setBanner('✓ Razorpay Payment Verified. Submitting…', false);
             form.submit();
           },
