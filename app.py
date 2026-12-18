@@ -3180,10 +3180,11 @@ def partner_apply() -> Any:
             None,
         )
         pay_mode_label = {
+            "razorpay": "Razorpay Checkout",
             "upi": "UPI",
             "card": "Card",
             "netbanking": "Net Banking",
-        }.get(compulsory_payment_method.lower(), compulsory_payment_method or "UPI")
+        }.get(compulsory_payment_method.lower(), compulsory_payment_method or "Razorpay Checkout")
         pay_txn_ref = compulsory_payment_ref or f"REF-PAY-{secrets.token_hex(4).upper()}"
         if matched_rp:
             trip_label = f"{matched_rp['title']} — {matched_rp['destination']} (₹{matched_rp['price_paise'] / 100:,.0f})"
