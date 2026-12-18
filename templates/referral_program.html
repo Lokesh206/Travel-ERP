@@ -918,6 +918,7 @@
       .btn-cancel, .btn-submit-apply { width: 100%; text-align: center; }
     }
   </style>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 </head>
 <body>
 
@@ -1334,23 +1335,10 @@
             <strong id="modal-pay-pkg-title" style="font-size: 13px; color: #0f2942;">Compulsory Package Payment</strong>
             <strong id="modal-pay-pkg-amount" style="font-size: 16px; color: #c2410c;">₹11,999</strong>
           </div>
-          <div class="form-row-2" style="margin-bottom: 8px;">
-            <div class="form-field-group" style="margin-bottom: 0;">
-              <label for="modal-pay-method" style="font-size: 12px;">Payment Method</label>
-              <select id="modal-pay-method" name="compulsory_payment_method" style="width: 100%; padding: 8px; border: 1px solid #fdba74; border-radius: 6px;">
-                <option value="upi">UPI (traveleasy.travel@icici)</option>
-                <option value="card">Credit / Debit Card</option>
-                <option value="netbanking">Net Banking</option>
-              </select>
-            </div>
-            <div class="form-field-group" style="margin-bottom: 0;">
-              <label for="modal-pay-detail" style="font-size: 12px;">UPI ID / Transaction Ref</label>
-              <input type="text" id="modal-pay-detail" placeholder="e.g. yourname@okaxis or UTR" style="width: 100%; padding: 8px; border: 1px solid #fdba74; border-radius: 6px;">
-            </div>
-          </div>
+          <input type="hidden" name="compulsory_payment_method" value="razorpay">
           <div id="modal-pay-status-banner" style="display: none; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; margin-bottom: 8px;"></div>
           <button type="button" onclick="payAndSubmitModalApplication()" style="width: 100%; background: #ea580c; color: #fff; border: none; border-radius: 8px; padding: 10px; font-weight: 800; font-size: 13px; cursor: pointer;">
-            Complete Payment (<span id="modal-pay-btn-amt">₹11,999</span>) &amp; Submit Application &rarr;
+            Pay (<span id="modal-pay-btn-amt">₹11,999</span>) via Razorpay &amp; Submit &rarr;
           </button>
         </div>
 
@@ -1421,24 +1409,83 @@
       var sel = document.getElementById('apply-compulsory-trip');
       if (!sel || !sel.value) return true;
       if (document.getElementById('modal-pay-confirmed').value !== '1') {
-        var detail = (document.getElementById('modal-pay-detail').value || '').trim();
-        var method = (document.getElementById('modal-pay-method').value || 'upi').toUpperCase();
-        var refVal = detail || ('REF-' + method + '-' + Math.random().toString(36).substring(2, 8).toUpperCase());
-        document.getElementById('modal-pay-confirmed').value = '1';
-        document.getElementById('modal-pay-ref').value = refVal;
-        var banner = document.getElementById('modal-pay-status-banner');
-        if (banner) {
-          banner.textContent = '✓ Payment Confirmed (' + method + ' · Ref: ' + refVal + ')';
-          banner.style.display = 'block';
-        }
+        payAndSubmitModalApplication();
+        return false;
       }
       return true;
     }
-    function payAndSubmitModalApplication() {
-      if (!ensureModalCompulsoryPaid()) return;
+    async function payAndSubmitModalApplication() {
       var form = document.getElementById('partner-apply-form');
-      if (form && form.reportValidity()) {
-        form.submit();
+      var sel = document.getElementById('apply-compulsory-trip');
+      var banner = document.getElementById('modal-pay-status-banner');
+      if (!sel || !sel.value) return;
+      if (form && !form.reportValidity()) return;
+      if (document.getElementById('modal-pay-confirmed').value === '1') { form.submit(); return; }
+      var opt = sel.options[sel.selectedIndex];
+      var rawPrice = ((opt && opt.getAttribute('data-price')) || '11999').replace(/[^\d]/g, '');
+      var amountPaise = Math.max(1199900, (parseInt(rawPrice || '11999', 10) || 11999) * 100);
+      var csrfVal = form.querySelector('input[name="csrf_token"]')?.value || '';
+      var setBanner = function (txt, err) {
+        if (!banner) return;
+        banner.style.display = 'block';
+        banner.style.background = err ? '#fef2f2' : '#ecfdf5';
+        banner.style.color = err ? '#b91c1c' : '#065f46';
+        banner.textContent = txt;
+      };
+      try {
+        if (typeof Razorpay === 'undefined') throw new Error('Razorpay script failed to load.');
+        setBanner('Creating 5-minute Razorpay order…', false);
+        var oRes = await fetch('/api/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-MOD-' + Date.now() }) });
+        var oData = await oRes.json();
+        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate Razorpay order.');
+        var keyId = oData.key_id || "{{ razorpay_key_id }}";
+        if (!keyId) throw new Error('Razorpay Key ID is not configured.');
+        var settled = false;
+        var tId = null;
+        var rzp = new Razorpay({
+          key: keyId,
+          amount: oData.amount,
+          currency: oData.currency || 'INR',
+          name: 'TravelEasy Travel ERP',
+          description: (opt && opt.getAttribute('data-title')) || 'Compulsory Qualification Package',
+          order_id: oData.order_id,
+          timeout: 300,
+          handler: async function (resp) {
+            if (settled) { setBanner('Payment failed: 5-minute window expired.', true); return; }
+            if (tId) clearTimeout(tId);
+            var vRes = await fetch('/api/verify-payment', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ razorpay_payment_id: resp.razorpay_payment_id, razorpay_order_id: resp.razorpay_order_id, razorpay_signature: resp.razorpay_signature, payment_ok: true }) });
+            var vData = await vRes.json();
+            if (!vRes.ok || !vData.verified) { setBanner(vData.error || 'Payment verification failed.', true); return; }
+            settled = true;
+            document.getElementById('modal-pay-confirmed').value = '1';
+            document.getElementById('modal-pay-ref').value = resp.razorpay_payment_id;
+            setBanner('✓ Razorpay Payment Verified. Submitting…', false);
+            form.submit();
+          },
+          modal: {
+            ondismiss: async function () {
+              if (settled) return;
+              if (tId) clearTimeout(tId);
+              await fetch('/api/verify-payment', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ razorpay_order_id: oData.order_id, payment_ok: false, reason: 'Cancelled by user' }) }).catch(function(){});
+              setBanner('Payment cancelled. Complete within 5 minutes to submit.', true);
+            }
+          }
+        });
+        rzp.on('payment.failed', async function (r) {
+          if (tId) clearTimeout(tId);
+          var m = (r && r.error && r.error.description) || 'Transaction failed.';
+          await fetch('/api/verify-payment', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ razorpay_order_id: oData.order_id, payment_ok: false, reason: m }) }).catch(function(){});
+          setBanner('Payment failed: ' + m, true);
+        });
+        tId = setTimeout(async function () {
+          settled = true;
+          try { rzp.close(); } catch (_e) {}
+          await fetch('/api/verify-payment', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ razorpay_order_id: oData.order_id, payment_ok: false, reason: '5-minute payment window expired' }) }).catch(function(){});
+          setBanner('Payment failed: 5-minute payment window expired.', true);
+        }, 300000);
+        rzp.open();
+      } catch (e) {
+        setBanner(e.message || 'Unable to launch Razorpay checkout.', true);
       }
     }
     function closePartnerModal() {

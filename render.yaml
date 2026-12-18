@@ -13,3 +13,7 @@ services:
         generateValue: true
       - key: FLASK_ENV
         value: production
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false

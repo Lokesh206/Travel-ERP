@@ -1611,156 +1611,19 @@
               </div>
             </div>
 
-            <!-- Enhanced Multi-Option Payment Method Console -->
-            <div class="payment-method-block" style="background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 16px; margin-bottom: 16px;">
-              <label style="font-size: 11px; font-weight: 800; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; display: block;">
-                💳 Choose Compulsory Payment Mode (Min ₹11,999 Required)
-              </label>
-              <div style="font-size: 11px; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; font-weight: 600;">
-                ✓ Compulsory payment (minimum <strong>₹11,999</strong>) is required to confirm your ticket. Upon payment, a unique single-use Coupon Card is generated privately for you &amp; Admin.
+            <!-- Compulsory Razorpay Standard Checkout Console (5-Minute Payment Window) -->
+            <div class="payment-method-block" style="background: #ffffff; border: 1.5px solid #93c5fd; border-radius: 14px; padding: 14px 16px; margin-bottom: 16px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
+                <span style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px;">
+                  🛡️ Razorpay Standard Web Checkout
+                </span>
+                <span id="rzp-timer-pill" style="display: none; font-size: 11px; font-weight: 800; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; border-radius: 999px; padding: 2px 9px;">⏱ 05:00 left</span>
               </div>
-
-              <!-- Payment Tabs Selector -->
-              <div class="payment-tabs-row" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px;">
-                <button type="button" class="payment-tab-btn active" id="tab-btn-razorpay" onclick="switchPaymentTab('razorpay')">
-                  🛡️ Razorpay
-                </button>
-                <button type="button" class="payment-tab-btn" id="tab-btn-upi" onclick="switchPaymentTab('upi')">
-                  ⚡ UPI / QR
-                </button>
-                <button type="button" class="payment-tab-btn" id="tab-btn-card" onclick="switchPaymentTab('card')">
-                  💳 Card
-                </button>
-                <button type="button" class="payment-tab-btn" id="tab-btn-netbanking" onclick="switchPaymentTab('netbanking')">
-                  🏦 NetBank
-                </button>
+              <div style="font-size: 11.5px; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 9px 11px; font-weight: 600; line-height: 1.45;">
+                ✓ Compulsory payment (min <strong>₹11,999</strong>) opens Razorpay Checkout when you click <strong>Book Now</strong>. Complete payment within <strong>5 minutes</strong> or it expires automatically.
               </div>
-
               <input type="hidden" name="payment_method" id="selected-payment-method" value="razorpay">
-
-              <!-- Razorpay Standard Checkout Subfield -->
-              <div class="payment-subfield" id="subfield-razorpay">
-                <div style="background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 12px; padding: 14px; text-align: center;">
-                  <div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
-                    🛡️ Razorpay Standard Web Checkout
-                  </div>
-                  <p style="font-size: 12px; color: #1e293b; margin: 0 0 8px; line-height: 1.45;">
-                    Pay securely via <strong>UPI (GPay, PhonePe, Paytm), Credit/Debit Cards, NetBanking, or Wallets</strong> in Razorpay&rsquo;s encrypted payment modal.
-                  </p>
-                  <div style="font-size: 11px; color: #047857; font-weight: 700;">
-                    ✓ HMAC-SHA256 Server Signature Verification &amp; Instant Coupon Card
-                  </div>
-                </div>
-                <div id="rzp-checkout-status" style="display: none; margin-top: 10px; font-size: 11.5px; font-weight: 700; padding: 9px 12px; border-radius: 8px;"></div>
-              </div>
-
-              <!-- UPI & QR Code Subfield -->
-              <div class="payment-subfield" id="subfield-upi" style="display: none;">
-                <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px; text-align: center; margin-bottom: 12px;">
-                  <div style="font-size: 11px; font-weight: 800; color: #166534; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;">
-                    Scan &amp; Pay Instantly via any UPI App
-                  </div>
-
-                  <!-- Dynamic SVG QR Code -->
-                  <div style="display: inline-block; background: #ffffff; padding: 8px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); margin-bottom: 8px;">
-                    <svg width="120" height="120" viewBox="0 0 140 140" xmlns="http://www.w3.org/2000/svg">
-                      <rect width="140" height="140" fill="#ffffff"/>
-                      <rect x="10" y="10" width="36" height="36" fill="#095ec2"/>
-                      <rect x="16" y="16" width="24" height="24" fill="#ffffff"/>
-                      <rect x="22" y="22" width="12" height="12" fill="#095ec2"/>
-                      <rect x="94" y="10" width="36" height="36" fill="#095ec2"/>
-                      <rect x="100" y="16" width="24" height="24" fill="#ffffff"/>
-                      <rect x="106" y="22" width="12" height="12" fill="#095ec2"/>
-                      <rect x="10" y="94" width="36" height="36" fill="#095ec2"/>
-                      <rect x="16" y="100" width="24" height="24" fill="#ffffff"/>
-                      <rect x="22" y="106" width="12" height="12" fill="#095ec2"/>
-                      <rect x="52" y="12" width="6" height="12" fill="#095ec2"/>
-                      <rect x="64" y="18" width="6" height="18" fill="#095ec2"/>
-                      <rect x="76" y="12" width="12" height="6" fill="#095ec2"/>
-                      <rect x="52" y="36" width="18" height="6" fill="#095ec2"/>
-                      <rect x="76" y="30" width="6" height="18" fill="#095ec2"/>
-                      <rect x="12" y="52" width="18" height="6" fill="#095ec2"/>
-                      <rect x="36" y="52" width="6" height="18" fill="#095ec2"/>
-                      <rect x="52" y="52" width="36" height="36" rx="6" fill="#003e8a"/>
-                      <text x="70" y="74" font-size="14" font-family="sans-serif" font-weight="bold" fill="#ffffff" text-anchor="middle">UPI</text>
-                      <rect x="94" y="52" width="18" height="6" fill="#095ec2"/>
-                      <rect x="118" y="52" width="10" height="18" fill="#095ec2"/>
-                      <rect x="12" y="76" width="6" height="12" fill="#095ec2"/>
-                      <rect x="24" y="70" width="18" height="6" fill="#095ec2"/>
-                      <rect x="94" y="70" width="6" height="24" fill="#095ec2"/>
-                      <rect x="106" y="82" width="22" height="6" fill="#095ec2"/>
-                      <rect x="52" y="94" width="12" height="12" fill="#095ec2"/>
-                      <rect x="70" y="100" width="18" height="6" fill="#095ec2"/>
-                      <rect x="64" y="112" width="6" height="18" fill="#095ec2"/>
-                      <rect x="76" y="118" width="12" height="10" fill="#095ec2"/>
-                      <rect x="94" y="94" width="18" height="12" fill="#095ec2"/>
-                      <rect x="118" y="100" width="12" height="12" fill="#095ec2"/>
-                      <rect x="100" y="118" width="24" height="10" fill="#095ec2"/>
-                    </svg>
-                  </div>
-
-                  <div style="font-size: 13px; font-weight: 700; color: #0f2942;">
-                    Amount Payable: <span id="qr-amount-display" style="color: var(--te-gold); font-weight: 800;">{{ (package.price_paise / 100)|inr }}</span>
-                  </div>
-                  <div style="font-size: 10.5px; color: #64748b; margin-top: 3px;">
-                    Google Pay · PhonePe · Paytm · BHIM · Cred · RuPay
-                  </div>
-
-                  <!-- Direct Mobile App Launchers -->
-                  <div class="upi-apps-row" style="margin-top: 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;">
-                    <button type="button" onclick="triggerUpiIntent('Google Pay', 'gpay')" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 2px; font-size: 10px; font-weight: 700; color: #1e293b; cursor: pointer;">
-                      🟢 GPay
-                    </button>
-                    <button type="button" onclick="triggerUpiIntent('PhonePe', 'phonepe')" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 2px; font-size: 10px; font-weight: 700; color: #1e293b; cursor: pointer;">
-                      🟣 PhonePe
-                    </button>
-                    <button type="button" onclick="triggerUpiIntent('Paytm', 'paytm')" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 2px; font-size: 10px; font-weight: 700; color: #1e293b; cursor: pointer;">
-                      🔵 Paytm
-                    </button>
-                    <button type="button" onclick="triggerUpiIntent('BHIM UPI', 'bhim')" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 2px; font-size: 10px; font-weight: 700; color: #1e293b; cursor: pointer;">
-                      🟠 BHIM
-                    </button>
-                  </div>
-
-                  <button type="button" onclick="confirmUpiPaymentReady()" style="margin-top: 10px; width: 100%; background: #e0f2fe; border: 1px solid #bae6fd; color: #0369a1; font-size: 11px; font-weight: 700; padding: 7px 12px; border-radius: 6px; cursor: pointer;">
-                    ✓ Confirm QR / Desk UPI Transfer Ready
-                  </button>
-                </div>
-
-                <!-- UPI ID / VPA Selector Chips -->
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                  <label style="font-size: 11px; font-weight: 700; color: #334155; margin: 0;">Select or Enter Your UPI ID</label>
-                  <button type="button" onclick="copyDeskUpi()" id="copy-vpa-btn" style="background: none; border: none; color: var(--te-blue-primary); font-size: 10px; font-weight: 700; cursor: pointer; padding: 0;">📋 Copy Desk VPA</button>
-                </div>
-                <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-                  <button type="button" class="upi-chip" onclick="setUpiId('traveleasy.travel@icici')" style="background: #fef3c7; border: 1px solid #fde68a; border-radius: 4px; padding: 4px 8px; font-size: 10px; cursor: pointer; color: #92400e; font-weight: 700;">🏢 Official Desk VPA (traveleasy.travel@icici)</button>
-                </div>
-
-                <input type="text" id="upi_id_input" name="upi_id" placeholder="Enter your UPI ID (e.g. yourname@okaxis)" value="" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px;">
-                <small style="color: #059669; font-size: 10px; margin-top: 4px; display: block;">🔒 Instant confirmation &amp; digital travel voucher issued upon payment.</small>
-              </div>
-
-              <!-- Card Input Field -->
-              <div class="payment-subfield" id="subfield-card" style="display: none;">
-                <label style="font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">Card Number</label>
-                <input type="text" name="card_number" placeholder="XXXX XXXX XXXX XXXX" value="" maxlength="19" autocomplete="cc-number" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; margin-bottom: 6px;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                  <input type="text" placeholder="Exp (MM/YY)" value="" maxlength="7" autocomplete="cc-exp" style="height: 34px; font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 4px 8px;">
-                  <input type="password" placeholder="CVV" value="" maxlength="4" autocomplete="cc-csc" style="height: 34px; font-size: 11px; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 4px 8px;">
-                </div>
-              </div>
-
-              <!-- Net Banking Input Field -->
-              <div class="payment-subfield" id="subfield-netbanking" style="display: none;">
-                <label style="font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 4px; display: block;">Select Net Banking Bank</label>
-                <select name="bank_name" style="height: 38px; font-size: 12px; width: 100%; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 10px;">
-                  <option value="HDFC Bank">HDFC Bank</option>
-                  <option value="State Bank of India">State Bank of India (SBI)</option>
-                  <option value="ICICI Bank">ICICI Bank</option>
-                  <option value="Axis Bank">Axis Bank</option>
-                  <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
-                </select>
-              </div>
+              <div id="rzp-checkout-status" style="display: none; margin-top: 10px; font-size: 11.5px; font-weight: 700; padding: 9px 12px; border-radius: 8px;"></div>
             </div>
 
             <button class="te-btn-book-now" id="pay-confirm-btn" type="submit">
@@ -2134,72 +1997,76 @@
       } catch (_e) {}
     }
 
-    function switchPaymentTab(method) {
-      currentMethod = method;
-      const selInput = document.getElementById('selected-payment-method');
-      if (selInput) selInput.value = method;
-
-      document.querySelectorAll('.payment-tab-btn').forEach(b => b.classList.remove('active'));
-      const activeBtn = document.getElementById('tab-btn-' + method);
-      if (activeBtn) activeBtn.classList.add('active');
-
-      ['razorpay', 'upi', 'card', 'netbanking'].forEach(m => {
-        const sub = document.getElementById('subfield-' + m);
-        if (sub) sub.style.display = (m === method) ? 'block' : 'none';
-      });
-
-      recalculatePricing();
-    }
-
-    function getTripPayablePaise() {
-      const count = Math.max(1, parseInt(travellersInput ? travellersInput.value : '1', 10) || 1);
-      const basePaise = parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : '0', 10) || 0;
-      const subtotalPaise = Math.max(1199900, (basePaise + (currentTransportDelta * 100)) * count);
-      if (currentCouponDiscountPaise > 0) {
-        return Math.max(50000, subtotalPaise - currentCouponDiscountPaise);
+    function startRzpTimer(orderId, csrfToken, onExpire) {
+      const pill = document.getElementById('rzp-timer-pill');
+      let remaining = 300;
+      if (window._rzpTimerHandle) clearInterval(window._rzpTimerHandle);
+      if (pill) {
+        pill.style.display = 'inline-block';
+        pill.textContent = '⏱ 05:00 left';
       }
-      return subtotalPaise;
+      window._rzpTimerHandle = setInterval(async () => {
+        remaining -= 1;
+        if (pill && remaining >= 0) {
+          const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+          const s = String(remaining % 60).padStart(2, '0');
+          pill.textContent = `⏱ ${m}:${s} left`;
+        }
+        if (remaining <= 0) {
+          clearInterval(window._rzpTimerHandle);
+          window._rzpTimerHandle = null;
+          if (pill) pill.textContent = '⏱ Expired';
+          try {
+            await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken || '' },
+              body: JSON.stringify({
+                razorpay_order_id: orderId,
+                payment_ok: false,
+                reason: '5-minute payment window expired'
+              })
+            });
+          } catch (_e) {}
+          if (onExpire) onExpire();
+        }
+      }, 1000);
     }
 
-    function showRzpStatus(message, isError) {
-      const box = document.getElementById('rzp-checkout-status');
-      if (!box) return;
-      box.style.display = 'block';
-      box.style.background = isError ? '#fef2f2' : '#ecfdf5';
-      box.style.border = isError ? '1px solid #fca5a5' : '1px solid #6ee7b7';
-      box.style.color = isError ? '#b91c1c' : '#065f46';
-      box.textContent = message;
+    function stopRzpTimer() {
+      if (window._rzpTimerHandle) {
+        clearInterval(window._rzpTimerHandle);
+        window._rzpTimerHandle = null;
+      }
+      const pill = document.getElementById('rzp-timer-pill');
+      if (pill) pill.style.display = 'none';
     }
 
     const tripBookingForm = document.getElementById('trip-booking-form');
     if (tripBookingForm) {
       tripBookingForm.addEventListener('submit', async function (e) {
-        if (currentMethod !== 'razorpay') return;
         const rzpSig = document.getElementById('rzp-signature');
-        if (rzpSig && rzpSig.value.trim()) return; // already verified, allow POST /bookings
+        if (rzpSig && rzpSig.value.trim()) return;
 
         e.preventDefault();
         const payBtn = document.getElementById('pay-confirm-btn');
         const origLabel = payBtn ? payBtn.textContent : '';
+        const csrfVal = tripBookingForm.querySelector('input[name="csrf_token"]')?.value || '';
         if (payBtn) {
           payBtn.disabled = true;
-          payBtn.textContent = 'Opening Razorpay Checkout…';
+          payBtn.textContent = 'Opening Razorpay…';
         }
-        showRzpStatus('Creating secure Razorpay payment order…', false);
+        showRzpStatus('Creating secure 5-minute Razorpay payment order…', false);
 
         try {
           if (typeof Razorpay === 'undefined') {
-            throw new Error('Razorpay Checkout script failed to load. Check internet connection or disable blockers.');
-          }
-          if (!RAZORPAY_KEY_ID) {
-            throw new Error('Razorpay Key ID is not configured on the server.');
+            throw new Error('Razorpay Checkout script failed to load. Please check internet connection.');
           }
           const amountPaise = getTripPayablePaise();
           const orderRes = await fetch('/api/create-order', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'X-CSRF-Token': tripBookingForm.querySelector('input[name="csrf_token"]')?.value || ''
+              'X-CSRF-Token': csrfVal
             },
             body: JSON.stringify({
               amount: amountPaise,
@@ -2212,13 +2079,20 @@
             throw new Error(orderData.error || 'Could not initiate Razorpay payment order.');
           }
 
+          const checkoutKeyId = orderData.key_id || RAZORPAY_KEY_ID;
+          if (!checkoutKeyId) {
+            throw new Error('Razorpay Key ID is not configured on this server.');
+          }
+
+          let expiredOrSettled = false;
           const rzpOptions = {
-            key: RAZORPAY_KEY_ID,
+            key: checkoutKeyId,
             amount: orderData.amount,
             currency: orderData.currency || 'INR',
             name: 'TravelEasy Travel ERP',
             description: PACKAGE_TITLE,
             order_id: orderData.order_id,
+            timeout: 300,
             prefill: {
               name: tripBookingForm.querySelector('input[name="guest_name"]')?.value || '',
               email: tripBookingForm.querySelector('input[name="guest_email"]')?.value || '',
@@ -2226,81 +2100,95 @@
             },
             theme: { color: '#095ec2' },
             handler: async function (response) {
-              showRzpStatus('Verifying payment signature with server…', false);
+              if (expiredOrSettled) {
+                showRzpStatus('Payment failed: 5-minute payment window expired.', true);
+                return;
+              }
+              stopRzpTimer();
+              showRzpStatus('Verifying payment with server…', false);
               try {
                 const verRes = await fetch('/api/verify-payment', {
                   method: 'POST',
                   headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-Token': tripBookingForm.querySelector('input[name="csrf_token"]')?.value || ''
+                    'X-CSRF-Token': csrfVal
                   },
                   body: JSON.stringify({
                     razorpay_payment_id: response.razorpay_payment_id,
                     razorpay_order_id: response.razorpay_order_id,
-                    razorpay_signature: response.razorpay_signature
+                    razorpay_signature: response.razorpay_signature,
+                    payment_ok: true
                   })
                 });
                 const verData = await verRes.json();
                 if (!verRes.ok || !verData.verified) {
-                  throw new Error(verData.error || 'Payment signature verification failed.');
+                  throw new Error(verData.error || 'Payment verification failed.');
                 }
+                expiredOrSettled = true;
                 document.getElementById('rzp-payment-id').value = response.razorpay_payment_id;
                 document.getElementById('rzp-order-id').value = response.razorpay_order_id;
                 document.getElementById('rzp-signature').value = response.razorpay_signature;
-                showRzpStatus('Payment verified! Confirming your booking & generating Coupon Card…', false);
+                showRzpStatus('Payment verified! Confirming booking & generating Coupon Card…', false);
                 tripBookingForm.submit();
               } catch (verErr) {
-                showRzpStatus(verErr.message || 'Verification failed. Payment was not applied.', true);
+                showRzpStatus(verErr.message || 'Payment failed.', true);
                 if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
               }
             },
             modal: {
-              ondismiss: function () {
-                showRzpStatus('Payment modal dismissed. You were not charged — click Pay again whenever ready.', true);
+              ondismiss: async function () {
+                if (expiredOrSettled) return;
+                stopRzpTimer();
+                try {
+                  await fetch('/api/verify-payment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+                    body: JSON.stringify({
+                      razorpay_order_id: orderData.order_id,
+                      payment_ok: false,
+                      reason: 'Payment modal closed before completion'
+                    })
+                  });
+                } catch (_e) {}
+                showRzpStatus('Payment cancelled or not completed. Click Book Now to try again.', true);
                 if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
               }
             }
           };
 
           const rzp = new Razorpay(rzpOptions);
-          rzp.on('payment.failed', function (resp) {
-            const msg = (resp && resp.error && resp.error.description) ? resp.error.description : 'Payment failed.';
+          rzp.on('payment.failed', async function (resp) {
+            stopRzpTimer();
+            const msg = (resp && resp.error && resp.error.description) ? resp.error.description : 'Transaction failed.';
+            try {
+              await fetch('/api/verify-payment', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+                body: JSON.stringify({
+                  razorpay_order_id: orderData.order_id,
+                  razorpay_payment_id: (resp && resp.error && resp.error.metadata && resp.error.metadata.payment_id) || '',
+                  payment_ok: false,
+                  reason: msg
+                })
+              });
+            } catch (_e) {}
             showRzpStatus('Payment failed: ' + msg, true);
+            if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
+          });
+
+          startRzpTimer(orderData.order_id, csrfVal, function () {
+            expiredOrSettled = true;
+            try { if (typeof rzp.close === 'function') rzp.close(); } catch (_e) {}
+            showRzpStatus('Payment failed: 5-minute payment window expired.', true);
             if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
           });
           rzp.open();
         } catch (err) {
+          stopRzpTimer();
           showRzpStatus(err.message || 'Unable to start Razorpay checkout.', true);
           if (payBtn) { payBtn.disabled = false; payBtn.textContent = origLabel; }
         }
       });
-    }
-
-    function setUpiId(vpa) {
-      const upiInput = document.getElementById('upi_id_input');
-      if (upiInput) {
-        upiInput.value = vpa;
-        upiInput.focus();
-      }
-    }
-
-    function copyDeskUpi() {
-      navigator.clipboard.writeText('traveleasy.travel@icici').then(() => {
-        const btn = document.getElementById('copy-vpa-btn');
-        if (btn) {
-          const orig = btn.textContent;
-          btn.textContent = '✓ Copied!';
-          setTimeout(() => { btn.textContent = orig; }, 2000);
-        }
-      });
-    }
-
-    function triggerUpiIntent(appName, _handle) {
-      const upiInput = document.getElementById('upi_id_input');
-      if (upiInput) {
-        upiInput.focus();
-      }
-      alert(`Scan the TravelEasy Desk QR or pay to traveleasy.travel@icici in ${appName}, then enter your UPI ID to confirm.`);
     }
 
     function toggleNavMenu() {
@@ -2310,18 +2198,6 @@
       const isOpen = nav.classList.contains('nav-open');
       nav.classList.toggle('nav-open', !isOpen);
       if (toggle) toggle.setAttribute('aria-expanded', String(!isOpen));
-    }
-
-    function confirmUpiPaymentReady() {
-      const upiInput = document.getElementById('upi_id_input');
-      if (upiInput && !upiInput.value.trim()) {
-        upiInput.value = 'traveleasy.travel@icici';
-      }
-      const payBtn = document.getElementById('pay-confirm-btn');
-      if (payBtn) {
-        payBtn.style.background = '#15803d';
-        payBtn.textContent = '✓ UPI Ready — Confirm Booking Now ↗';
-      }
     }
 
     function switchIncExcTab(tab) {
