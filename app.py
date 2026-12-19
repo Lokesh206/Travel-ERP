@@ -9098,18 +9098,7 @@ RAZORPAY_ORDER_TTL_SECONDS = 300  # 5-minute strict payment expiry window
 
 
 def _get_razorpay_credentials(db: sqlite3.Connection | None = None) -> tuple[str, str]:
-    """Read Razorpay API credentials from env vars, live .env file, or Admin app_settings."""
-    key_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
-    key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
-    if (not key_id or not key_secret) and dotenv_values is not None and (ROOT / ".env").exists():
-        try:
-            env_map = dotenv_values(ROOT / ".env")
-            key_id = key_id or str(env_map.get("RAZORPAY_KEY_ID") or "").strip()
-            key_secret = key_secret or str(env_map.get("RAZORPAY_KEY_SECRET") or "").strip()
-        except Exception:
-            pass
-    if key_id and key_secret:
-        return key_id, key_secret
+    """Read Razorpay API credentials from Admin app_settings (when saved in UI), env vars, or live .env file."""
     conn = db or getattr(g, "db", None)
     if conn is not None:
         try:
@@ -9119,8 +9108,19 @@ def _get_razorpay_credentials(db: sqlite3.Connection | None = None) -> tuple[str
             if row and row["setting_value"]:
                 cfg = json.loads(row["setting_value"])
                 if isinstance(cfg, dict):
-                    key_id = key_id or str(cfg.get("key_id") or "").strip()
-                    key_secret = key_secret or str(cfg.get("key_secret") or "").strip()
+                    db_id = str(cfg.get("key_id") or "").strip()
+                    db_sec = str(cfg.get("key_secret") or "").strip()
+                    if db_id and db_sec:
+                        return db_id, db_sec
+        except Exception:
+            pass
+    key_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
+    key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+    if (not key_id or not key_secret) and dotenv_values is not None and (ROOT / ".env").exists():
+        try:
+            env_map = dotenv_values(ROOT / ".env")
+            key_id = key_id or str(env_map.get("RAZORPAY_KEY_ID") or "").strip()
+            key_secret = key_secret or str(env_map.get("RAZORPAY_KEY_SECRET") or "").strip()
         except Exception:
             pass
     return key_id, key_secret
@@ -9301,7 +9301,17 @@ def save_razorpay_gateway_config() -> Any:
             (json.dumps({"key_id": key_id, "key_secret": key_secret}),),
         )
         audit(f"Razorpay gateway keys updated ({key_id[:12]}...)", "payment_gateway", "razorpay")
-    flash("Razorpay Gateway configuration saved cleanly.", "success")
+    auth_warning = ""
+    if razorpay is not None:
+        try:
+            test_cli = razorpay.Client(auth=(key_id, key_secret))
+            test_cli.order.all({"count": 1})
+        except Exception as auth_err:
+            auth_warning = str(auth_err)
+    if auth_warning:
+        flash(f"Keys saved, but Razorpay returned an error: '{auth_warning}'. Generate active keys in your Razorpay Dashboard and re-save.", "error")
+    else:
+        flash("Razorpay Gateway configuration saved and verified cleanly against Razorpay API.", "success")
     return redirect(url_for("dashboard", view="finance"))
 
 
