@@ -647,6 +647,67 @@ def _fetch_full_booking_for_doc(db: sqlite3.Connection, booking_id: int) -> dict
     return row_dict
 
 
+def _notify_query_and_activity_emails(
+    db: sqlite3.Connection,
+    *,
+    customer_email: str | None,
+    customer_name: str,
+    email_type: str,
+    title: str,
+    summary_lines: list[str],
+    booking_id: int | None = None,
+    booking_ref: str | None = None,
+) -> None:
+    """Send customer confirmation and TravelEasy desk alert emails via configured SMTP."""
+    desk_email = _get_smtp_config(db).get("user") or "Booking.traveleasy@gmail.com"
+    if "@" not in desk_email:
+        desk_email = "Booking.traveleasy@gmail.com"
+    targets: list[tuple[str, str, bool]] = []
+    if customer_email and "@" in customer_email:
+        targets.append((customer_email.strip().lower(), customer_name or "Valued Guest", False))
+    if not any(t[0].lower() == desk_email.lower() for t in targets):
+        targets.append((desk_email, "TravelEasy Desk", True))
+    rows_html = "".join(
+        f"<tr><td style='padding:6px 0;border-bottom:1px solid #eef2f7;font-size:13px;color:#1e293b;'>{escape(ln)}</td></tr>"
+        for ln in summary_lines
+    )
+    for rec_email, rec_name, is_desk in targets:
+        subj = f"{'[ADMIN DESK] ' if is_desk else ''}{title} - TravelEasy"
+        intro = (
+            f"Admin Desk Alert — {escape(title)}."
+            if is_desk
+            else f"Dear {escape(rec_name)}, thank you for contacting TravelEasy. Here are your details:"
+        )
+        body_html = f"""
+        <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #dbe4dc;border-radius:12px;overflow:hidden;background:#fff;color:#1e2822;">
+          <div style="background:#193826;color:#fff;padding:18px 24px;">
+            <strong style="font-size:18px;">TravelEasy Travel ERP</strong>
+            <div style="font-size:11px;opacity:0.85;margin-top:2px;">Travel Desk &amp; Automated Notification Service</div>
+          </div>
+          <div style="padding:22px 24px;">
+            <h2 style="margin:0 0 8px;color:#193826;font-size:18px;">{escape(title)}</h2>
+            <p style="font-size:13px;color:#475569;margin:0 0 14px;">{intro}</p>
+            <table style="width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;">
+              {rows_html}
+            </table>
+          </div>
+          <div style="background:#f8faf8;border-top:1px solid #e1e9e2;padding:12px 24px;font-size:11px;color:#6a7c6f;text-align:center;">
+            Travel Easy · Ground, Buddha Marg road, Vidhyanagar, Hassan 573202 · WhatsApp: +91 95910 27265 · Booking.traveleasy@gmail.com
+          </div>
+        </div>
+        """
+        dispatch_email(
+            db,
+            recipient_email=rec_email,
+            recipient_name=rec_name,
+            subject=subj,
+            email_type=email_type,
+            body_html=body_html,
+            booking_id=booking_id,
+            booking_ref=booking_ref,
+        )
+
+
 def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | None = None) -> None:
     conn = db or g.db
     full_booking = _fetch_full_booking_for_doc(conn, int(booking["id"])) if booking.get("id") else None
@@ -667,6 +728,18 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
         ).fetchone()
         if agent_user and agent_user["email"] != guest_email:
             recipients.append((agent_user["email"], f"Partner {agent_user['name']}", True))
+
+    # 3. Official TravelEasy Desk copy so confirming, partial, cancelled, & completed updates are always logged in inbox
+    desk_email = _get_smtp_config(conn).get("user") or "Booking.traveleasy@gmail.com"
+    if "@" not in desk_email:
+        desk_email = "Booking.traveleasy@gmail.com"
+    if not any(r[0].lower() == desk_email.lower() for r in recipients):
+        recipients.append((desk_email, "TravelEasy Desk", True))
+
+    if merged_booking.get("id"):
+        pay_sum = get_booking_payment_summary(conn, merged_booking)
+        merged_booking["paid_paise"] = pay_sum["paid_paise"]
+        merged_booking["balance_paise"] = pay_sum["balance_paise"]
 
     if not recipients:
         return
@@ -697,29 +770,42 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
 
     for rec_email, rec_name, is_agent_copy in recipients:
         safe_rec_name = escape(rec_name)
+        paid_disp = int(merged_booking.get("paid_paise") or 0)
+        bal_disp = int(merged_booking.get("balance_paise") or 0)
         if email_type == "booking_confirmed":
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Booking Confirmed & Invoice Attached: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Booking Confirmed & Invoice Attached: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "BOOKING CONFIRMED"
             badge_color = "#1b5e20"
             lead_msg = f"Dear {safe_rec_name}, your tour reservation has been successfully confirmed and your official PDF tax invoice is attached to this email."
+        elif email_type == "booking_partial":
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Partial Payment Received (Balance ₹{bal_disp/100:,.0f}): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            badge = "ADVANCE PAID · BALANCE DUE"
+            badge_color = "#b45309"
+            lead_msg = f"Dear {safe_rec_name}, we received ₹{paid_disp/100:,.0f} towards reservation #{safe_ref}. Remaining balance due: ₹{bal_disp/100:,.0f}. Ticket confirmation will complete automatically once full payment is received."
         elif email_type == "trip_completed":
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Journey Completed: {merged_booking['title']} (#{merged_booking['reference']}) - Invoice & Certificate"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Journey Completed: {merged_booking['title']} (#{merged_booking['reference']}) - Invoice & Certificate"
             badge = "JOURNEY COMPLETED"
             badge_color = "#0369a1"
             lead_msg = f"Dear {safe_rec_name}, congratulations on completing your incredible journey to {safe_dest}! Your official invoice is attached for your records."
         elif email_type == "booking_cancelled":
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Booking Cancelled: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Booking Cancelled: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "BOOKING CANCELLED"
             badge_color = "#b91c1c"
             reason_note = f" Reason: {escape(merged_booking.get('cancel_reason'))}." if merged_booking.get("cancel_reason") else ""
-            lead_msg = f"Dear {safe_rec_name}, your reservation #{safe_ref} has been cancelled and reserved seats have been released.{reason_note}"
+            lead_msg = f"Dear {safe_rec_name}, reservation #{safe_ref} has been cancelled and reserved seats have been released.{reason_note}"
         else:
-            subject = f"{'[PARTNER COPY] ' if is_agent_copy else ''}Trip Reserved (3-Day Pay Later Hold): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
-            badge = "RESERVATION PENDING (72H HOLD)"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Trip Reserved (Pending Payment): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            badge = "RESERVATION PENDING PAYMENT"
             badge_color = "#92400e"
-            lead_msg = f"Dear {safe_rec_name}, your tour seats have been reserved. Complete payment within 3 days (72 hours) to prevent automatic cancellation. Your provisional invoice is attached."
+            lead_msg = f"Dear {safe_rec_name}, your tour seats have been reserved. Complete remaining payment to issue final ticket confirmation."
 
         payment_line = f"<tr><td style='color: #6a7c6f; padding: 5px 0;'>Payment Ref:</td><td style='font-weight: 600; font-family: monospace; text-align: right;'>{safe_pay_ref}</td></tr>" if safe_pay_ref else ""
+        balance_line = (
+            f"<tr><td style='color: #6a7c6f; padding: 5px 0;'>Paid So Far:</td><td style='font-weight: 700; color: #059669; text-align: right;'>₹{paid_disp/100:,.0f}</td></tr>"
+            f"<tr><td style='color: #b45309; padding: 5px 0; font-weight: 700;'>Remaining Balance Due:</td><td style='font-weight: 800; color: #b45309; text-align: right;'>₹{bal_disp/100:,.0f}</td></tr>"
+            if bal_disp > 0
+            else ""
+        )
 
         html = f"""
         <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 650px; margin: 0 auto; background: #ffffff; border: 1px solid #dbe4dc; border-radius: 12px; overflow: hidden; color: #1e2822;">
@@ -743,6 +829,7 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Tour Duration:</td><td style="font-weight: 700; text-align: right;">{safe_duration}</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Party Size:</td><td style="font-weight: 700; text-align: right;">{merged_booking['travellers']} Guest(s)</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Total Amount:</td><td style="font-weight: 700; color: #193826; font-size: 15px; text-align: right;">₹{merged_booking['total_paise']/100:,.0f}</td></tr>
+                {balance_line}
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Transport Mode:</td><td style="font-weight: 700; color: #193826; text-align: right;">{safe_transport}</td></tr>
                 <tr><td style="color: #6a7c6f; padding: 5px 0;">Payment Method:</td><td style="font-weight: 600; text-align: right;">{safe_pay_method}</td></tr>
                 {payment_line}
@@ -3268,6 +3355,21 @@ def partner_apply() -> Any:
                 None,
                 {"completed_compulsory_trip": completed_compulsory_trip} if completed_compulsory_trip else None,
             )
+            _notify_query_and_activity_emails(
+                g.db,
+                customer_email=email,
+                customer_name=name,
+                email_type="partner_application",
+                title=f"Partner Application Received: {name}",
+                summary_lines=[
+                    f"Applicant Name: {name}",
+                    f"Email: {email}",
+                    f"Phone: {phone}",
+                    f"Sponsor Referral Code: {sponsor_code}",
+                    f"Compulsory Package: {completed_compulsory_trip or 'N/A'}",
+                    f"Payment Reference: {pay_txn_ref or 'N/A'}",
+                ],
+            )
 
         # Redirect to login page with clear flash instructions
         bank_info = f" Bank Payout: {bank_name}." if bank_name else ""
@@ -3532,6 +3634,14 @@ def submit_public_feedback() -> Any:
             (json.dumps(updated, ensure_ascii=False),),
         )
         audit(f"Public visitor feedback posted by {full_name}", "feedback", entry["id"])
+        _notify_query_and_activity_emails(
+            g.db,
+            customer_email=None,
+            customer_name=full_name,
+            email_type="website_feedback",
+            title=f"New Website Feedback from {full_name}",
+            summary_lines=[f"Full Name: {full_name}", f"Feedback: {feedback_text}"],
+        )
     flash("Thank you! Your feedback has been posted on the website.", "success")
     return redirect(url_for("public_home") + "#reviews")
 
@@ -3564,7 +3674,20 @@ def submit_contact() -> Any:
             (name, email, subject, message),
         )
         audit("New website contact inquiry", "contact_inquiry", cursor.lastrowid)
-    flash("Thanks for reaching out. Your message is with our travel desk.", "success")
+        _notify_query_and_activity_emails(
+            g.db,
+            customer_email=email,
+            customer_name=name,
+            email_type="contact_query",
+            title=f"Query Received: {subject}",
+            summary_lines=[
+                f"Name: {name}",
+                f"Email: {email}",
+                f"Topic: {subject}",
+                f"Message: {message}",
+            ],
+        )
+    flash("Thanks for reaching out. Your query and email confirmation have been sent to our travel desk.", "success")
     destination = "#site-chat" if request.form.get("source") == "chat" else "#contact"
     return redirect(url_for("public_home") + destination)
 
@@ -3650,6 +3773,23 @@ def submit_custom_tour_request() -> Any:
             cur.lastrowid,
             None,
             {"source": "Customized Tour", "email": email, "phone": phone},
+        )
+        _notify_query_and_activity_emails(
+            g.db,
+            customer_email=email,
+            customer_name=name,
+            email_type="custom_tour_query",
+            title=f"Customized Tour Query: {preferred_destination or interested_in or 'Custom Package'}",
+            summary_lines=[
+                f"Name: {name}",
+                f"Email: {email}",
+                f"Phone: {phone}",
+                f"Interested In: {interested_in or 'Custom Package'}",
+                f"Preferred Destination: {preferred_destination or 'Flexible'}",
+                f"Travel Dates: {travel_dates or 'Flexible'}",
+                f"Travellers: {travellers}",
+                f"Requirements: {requirements}",
+            ],
         )
 
     flash(
@@ -6065,7 +6205,7 @@ def create_booking() -> Any:
                 "coupon_code": applied_coupon,
                 "discount_paise": discount_paise,
             }
-            send_booking_email(booking_record, "booking_confirmed" if status == "confirmed" else "booking_reserved")
+            send_booking_email(booking_record, "booking_confirmed" if status == "confirmed" else ("booking_partial" if payment_status == "partial" else "booking_reserved"))
 
             if status == "confirmed":
                 process_booking_ledger(g.db, booking_id)
@@ -6180,6 +6320,7 @@ def pay_booking(booking_id: int) -> Any:
                     link_url=f"/dashboard?view=booking_detail&id={booking_id}",
                     kind="info",
                 )
+                send_booking_email(dict(booking), "booking_partial")
                 flash(
                     f"Payment of ₹{pay_paise / 100:,.0f} recorded for {booking['reference']}. Remaining Balance: ₹{new_balance / 100:,.0f} (ticket stays pending until full balance is cleared).",
                     "info",
@@ -6217,16 +6358,6 @@ def pay_booking(booking_id: int) -> Any:
                    WHERE b.id=?""",
                 (booking_id,),
             ).fetchone()
-            _issue_booking_coupon_card(
-                g.db,
-                booking_ref=booking["reference"],
-                owner_user_id=booking["customer_id"],
-                owner_name=(booking["guest_name"] or (paid_b["customer_name"] if paid_b else "Traveller")),
-                owner_email=(booking["guest_email"] or (paid_b["customer_email"] if paid_b else "")),
-                package_title=(paid_b["title"] if paid_b else "Tour Package"),
-                paid_paise=booking["total_paise"],
-                generator_user_id=g.user["id"],
-            )
             issued_card = _issue_booking_coupon_card(
                 g.db,
                 booking_ref=booking["reference"],
@@ -7796,6 +7927,23 @@ def record_booking_refund(booking_id: int) -> Any:
                 link_url=f"/bookings/{b['reference']}/voucher",
                 kind="success",
             )
+            cust_r = g.db.execute("SELECT name, email FROM users WHERE id=?", (b["customer_id"],)).fetchone()
+            _notify_query_and_activity_emails(
+                g.db,
+                customer_email=(b["guest_email"] or (cust_r["email"] if cust_r else None)),
+                customer_name=(b["guest_name"] or (cust_r["name"] if cust_r else "Traveller")),
+                email_type="booking_refund",
+                title=f"Refund Processed: #{b['reference']} (₹{amount / 100:,.0f})",
+                summary_lines=[
+                    f"Booking Ref: #{b['reference']}",
+                    f"Refund Reference: {ref_code}",
+                    f"Amount Refunded: ₹{amount / 100:,.2f}",
+                    f"Refund Channel: {refund_method}",
+                    f"Reason: {reason}",
+                ],
+                booking_id=booking_id,
+                booking_ref=b["reference"],
+            )
         flash(f"Refund of ₹{(amount/100):,.2f} recorded cleanly (Ref: {ref_code}).", "success")
     except ValueError as err:
         flash(str(err), "error")
@@ -9320,6 +9468,7 @@ def api_verify_payment() -> Any:
                             link_url=f"/dashboard?view=booking_detail&id={bid}",
                             kind="info",
                         )
+                        send_booking_email(dict(bkg), "booking_partial")
                         completion_payload = {
                             "completed": False,
                             "paid_paise": new_paid,
