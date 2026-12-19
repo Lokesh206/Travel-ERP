@@ -470,7 +470,7 @@ def parse_upcoming_dates(dates_str: str) -> list[dict[str, str]]:
 
 
 def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """Resolve SMTP settings from environment variables first, falling back to Admin app_settings."""
+    """Resolve SMTP settings, prioritizing complete Admin app_settings (when saved with password) over env/.env."""
     cfg_db: dict[str, str] = {}
     if db is not None:
         try:
@@ -491,20 +491,31 @@ def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
         val = os.environ.get(primary) or os.environ.get(secondary) or env_map.get(primary) or env_map.get(secondary) or default_val
         return str(val or "").strip()
 
-    host = (_pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST") or cfg_db.get("smtp_host") or "").strip()
-    port_raw = (_pick_env("TRAVEL_ERP_SMTP_PORT", "SMTP_PORT") or cfg_db.get("smtp_port") or "587").strip()
+    db_complete = bool((cfg_db.get("smtp_host") or "").strip() and (cfg_db.get("smtp_password") or "").strip())
+    if db_complete:
+        host = (cfg_db.get("smtp_host") or _pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST")).strip()
+        port_raw = (cfg_db.get("smtp_port") or _pick_env("TRAVEL_ERP_SMTP_PORT", "SMTP_PORT") or "587").strip()
+        user = (cfg_db.get("smtp_user") or _pick_env("TRAVEL_ERP_SMTP_USER", "SMTP_USER")).strip()
+        password = (cfg_db.get("smtp_password") or _pick_env("TRAVEL_ERP_SMTP_PASSWORD", "SMTP_PASSWORD")).strip()
+        sender = (cfg_db.get("smtp_from") or _pick_env("TRAVEL_ERP_SMTP_FROM", "SMTP_FROM") or user or "no-reply@traveleasy.local").strip()
+        tls_raw = (cfg_db.get("smtp_use_tls") or _pick_env("TRAVEL_ERP_SMTP_TLS", "SMTP_USE_TLS") or "true").strip().lower()
+        source = "database"
+    else:
+        host = (_pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST") or cfg_db.get("smtp_host") or "").strip()
+        port_raw = (_pick_env("TRAVEL_ERP_SMTP_PORT", "SMTP_PORT") or cfg_db.get("smtp_port") or "587").strip()
+        user = (_pick_env("TRAVEL_ERP_SMTP_USER", "SMTP_USER") or cfg_db.get("smtp_user") or "").strip()
+        password = (_pick_env("TRAVEL_ERP_SMTP_PASSWORD", "SMTP_PASSWORD") or cfg_db.get("smtp_password") or "").strip()
+        sender = (_pick_env("TRAVEL_ERP_SMTP_FROM", "SMTP_FROM") or cfg_db.get("smtp_from") or user or "no-reply@traveleasy.local").strip()
+        tls_raw = (_pick_env("TRAVEL_ERP_SMTP_TLS", "SMTP_USE_TLS") or cfg_db.get("smtp_use_tls") or "true").strip().lower()
+        source = "environment" if _pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST") else ("database" if host else "unconfigured")
+
     try:
         port = int(port_raw)
     except ValueError:
         port = 587
-    user = (_pick_env("TRAVEL_ERP_SMTP_USER", "SMTP_USER") or cfg_db.get("smtp_user") or "").strip()
-    password = (_pick_env("TRAVEL_ERP_SMTP_PASSWORD", "SMTP_PASSWORD") or cfg_db.get("smtp_password") or "").strip()
     if "gmail" in host.lower() and password:
         password = password.replace(" ", "")
-    sender = (_pick_env("TRAVEL_ERP_SMTP_FROM", "SMTP_FROM") or cfg_db.get("smtp_from") or user or "no-reply@traveleasy.local").strip()
-    tls_raw = (_pick_env("TRAVEL_ERP_SMTP_TLS", "SMTP_USE_TLS") or cfg_db.get("smtp_use_tls") or "true").strip().lower()
     use_tls = tls_raw in ("1", "true", "yes", "on")
-    env_override = bool(_pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST"))
     return {
         "host": host,
         "port": port,
@@ -512,9 +523,26 @@ def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
         "password": password,
         "from_addr": sender,
         "use_tls": use_tls,
-        "configured": bool(host),
-        "source": "environment" if env_override else ("database" if host else "unconfigured"),
+        "configured": bool(host and (not user or password)),
+        "source": source,
     }
+
+
+@contextmanager
+def _open_smtp_and_login(cfg: dict[str, Any]):
+    """Open an authenticated SMTP or SMTP_SSL connection using active settings."""
+    if cfg["port"] == 465:
+        with smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=12) as server:
+            if cfg["user"]:
+                server.login(cfg["user"], cfg["password"])
+            yield server
+    else:
+        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=12) as server:
+            if cfg["use_tls"]:
+                server.starttls()
+            if cfg["user"]:
+                server.login(cfg["user"], cfg["password"])
+            yield server
 
 
 def _smtp_send(
@@ -530,7 +558,7 @@ def _smtp_send(
     if not cfg["host"]:
         return "local_outbox", "SMTP host not configured (saved to Admin Dispatched Emails outbox)."
     if cfg["user"] and not cfg["password"]:
-        return "local_outbox", "SMTP_PASSWORD app key not set yet in .env / environment (saved to Admin Dispatched Emails outbox)."
+        return "local_outbox", "SMTP_PASSWORD app key not set yet in .env / Render Environment Variables / Admin → Emails (saved to Outbox only)."
 
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -548,18 +576,8 @@ def _smtp_send(
             filename=attachment_name,
         )
     try:
-        if cfg["port"] == 465 and not cfg["use_tls"]:
-            with smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=12) as server:
-                if cfg["user"]:
-                    server.login(cfg["user"], cfg["password"])
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(cfg["host"], cfg["port"], timeout=12) as server:
-                if cfg["use_tls"]:
-                    server.starttls()
-                if cfg["user"]:
-                    server.login(cfg["user"], cfg["password"])
-                server.send_message(msg)
+        with _open_smtp_and_login(cfg) as server:
+            server.send_message(msg)
         return "smtp", None
     except Exception as err:
         print("SMTP delivery warning:", err)
@@ -722,7 +740,7 @@ def _notify_query_and_activity_emails(
         )
 
 
-def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | None = None) -> None:
+def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | None = None) -> tuple[int, str | None]:
     conn = db or g.db
     full_booking = _fetch_full_booking_for_doc(conn, int(booking["id"])) if booking.get("id") else None
     merged_booking = {**booking, **(full_booking or {})}
@@ -771,7 +789,7 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
     calc = admin_reports.compute_invoice_breakdown(merged_booking)
 
     if not recipients:
-        return
+        return 0, "No valid recipient email address provided."
 
     safe_title = escape(merged_booking["title"])
     safe_dest = escape(merged_booking["destination"])
@@ -864,6 +882,8 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
         <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700; color: #059669;">-{_fmt_inr(calc['discount_paise'])}</td>
       </tr>"""
 
+    smtp_sent_count = 0
+    smtp_err_note: str | None = None
     for rec_email, rec_name, is_agent_copy in recipients:
         safe_rec_name = escape(rec_name)
         paid_disp = calc["paid_paise"]
@@ -1005,7 +1025,7 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
           </div>
         </div>
         """
-        dispatch_email(
+        ch, err_d = dispatch_email(
             conn,
             recipient_email=rec_email,
             recipient_name=rec_name,
@@ -1017,6 +1037,11 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
             attachment_bytes=invoice_pdf_bytes,
             attachment_name=invoice_filename if invoice_pdf_bytes else None,
         )
+        if ch == "smtp":
+            smtp_sent_count += 1
+        elif err_d and not smtp_err_note:
+            smtp_err_note = err_d
+    return smtp_sent_count, smtp_err_note
 
 
 def _serializer() -> URLSafeTimedSerializer:
@@ -3249,13 +3274,11 @@ def forgot_password() -> Any:
                 )
                 audit("Direct password reset email sent", "user", email, None, {"email": email, "portal": target_portal})
 
-        failed = next((err for ch, err in send_channels if ch == "smtp_failed"), None)
         if any(ch == "smtp" for ch, _ in send_channels):
-            flash(f"Password reset email has been sent to {email}. Please check your inbox (and spam folder).", "success")
-        elif failed:
-            flash(f"Password reset link generated for {email}, but SMTP delivery failed ({failed}). Check Admin → Emails SMTP settings.", "error")
+            flash(f"Password reset email sent to {email}. Check your inbox (and spam folder).", "success")
         else:
-            flash(f"Password reset instructions have been dispatched to {email}.", "success")
+            err_reason = next((err for _, err in send_channels if err), "SMTP password is not configured on this server.")
+            flash(f"Password reset link generated, but email could NOT be sent to {email}: {err_reason}", "error")
         return redirect(url_for("forgot_password", portal=portal))
 
     return render_template("forgot_password.html", portal=portal)
@@ -6480,7 +6503,10 @@ def create_booking() -> Any:
                 "coupon_code": applied_coupon,
                 "discount_paise": discount_paise,
             }
-            send_booking_email(booking_record, "booking_confirmed" if status == "confirmed" else ("booking_partial" if payment_status == "partial" else "booking_reserved"))
+            smtp_sent_cnt, smtp_err_note = send_booking_email(
+                booking_record,
+                "booking_confirmed" if status == "confirmed" else ("booking_partial" if payment_status == "partial" else "booking_reserved"),
+            )
 
             if status == "confirmed":
                 process_booking_ledger(g.db, booking_id)
@@ -6507,8 +6533,13 @@ def create_booking() -> Any:
                     else ""
                 )
                 infant_note = f" + {infants_0_2} Infant(s) 0–2 Free" if infants_0_2 else ""
+                email_status_msg = (
+                    f"Confirmation email & PDF invoice sent to {guest_email}."
+                    if smtp_sent_cnt > 0
+                    else f"Invoice saved (SMTP delivery not active yet: {smtp_err_note or 'configure SMTP_PASSWORD'})."
+                )
                 flash(
-                    f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed ({adults} Adult, {children_2_12} Child 2–12{infant_note}).{card_msg} Confirmation email with official PDF invoice sent to {guest_email}.",
+                    f"Payment of ₹{total_amount / 100:,.0f} successful via {method_name}! Booking {reference} confirmed ({adults} Adult, {children_2_12} Child 2–12{infant_note}).{card_msg} {email_status_msg}",
                     "success",
                 )
             else:
@@ -10112,7 +10143,16 @@ def save_smtp_settings() -> Any:
                     (k, v),
                 )
             audit(f"SMTP settings updated ({host}:{port_int}, user={user})", "system", "smtp_settings")
-        flash(f"SMTP settings saved ({host}:{port_int}). Use 'Send Test Email' below to verify inbox delivery.", "success")
+        active_cfg = _get_smtp_config(g.db)
+        if active_cfg["host"] and (not active_cfg["user"] or active_cfg["password"]):
+            try:
+                with _open_smtp_and_login(active_cfg):
+                    pass
+                flash(f"SMTP settings saved and verified live with {host}:{port_int}! Ready to send emails.", "success")
+            except Exception as smtp_err:
+                flash(f"SMTP settings saved, but live connection/auth failed: {str(smtp_err)[:220]}", "error")
+        else:
+            flash(f"SMTP settings saved ({host}:{port_int}), but SMTP password is missing. Enter your App Password to send real emails.", "error")
     except ValueError as err:
         flash(str(err), "error")
     return redirect(url_for("dashboard", view="emails"))
