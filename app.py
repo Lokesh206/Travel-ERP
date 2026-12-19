@@ -747,7 +747,7 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
             <p style="text-align: center; font-size: 11px; color: #88998d;">Attached: <strong>{escape(invoice_filename)}</strong> · Present your voucher or PDF invoice at check-in.</p>
           </div>
           <div style="background: #f8faf8; border-top: 1px solid #e1e9e2; padding: 16px 30px; font-size: 11px; color: #6a7c6f; text-align: center;">
-            TravelEasy Travel ERP · 24/7 Helpline: +91 91083 67516 · Email: lokeshmmanith@gmail.com
+            TravelEasy Travel ERP · Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202 · Helpline: +91 91083 67516 · Email: Booking.traveleasy@gmail.com
           </div>
         </div>
         """
@@ -3455,8 +3455,21 @@ def public_home() -> Any:
     for dep_item in _get_bookable_departures(g.db):
         package_departures_map.setdefault(int(dep_item["package_id"]), []).append(dep_item)
 
+    public_feedbacks: list[dict[str, Any]] = []
+    try:
+        fb_row = g.db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='public_feedbacks'"
+        ).fetchone()
+        if fb_row and fb_row["setting_value"]:
+            parsed_fb = json.loads(fb_row["setting_value"])
+            if isinstance(parsed_fb, list):
+                public_feedbacks = [item for item in parsed_fb if isinstance(item, dict)]
+    except Exception:
+        public_feedbacks = []
+
     return render_template(
         "public_home.html", packages=packages, reviews=reviews, review_count=review_count,
+        public_feedbacks=public_feedbacks,
         destinations=destinations, origins=origins, categories=categories,
         selected_destination=destination, selected_origin=origin, selected_category=category,
         selected_region=region, selected_tour_type=tour_type, query_text=query_text,
@@ -3465,6 +3478,49 @@ def public_home() -> Any:
         active_coupons=active_coupons,
         package_departures_map=package_departures_map,
     )
+
+
+@app.post("/feedback")
+def submit_public_feedback() -> Any:
+    """Allow visitors to post Full Name and Feedback displayed live on the website (no DB alteration)."""
+    if not _check_rate_limit("public_feedback", limit=15, window_sec=60):
+        flash("Too many feedback submissions in a short time. Please try again in a minute.", "error")
+        return redirect(url_for("public_home") + "#reviews")
+    full_name = request.form.get("full_name", "").strip()[:80]
+    feedback_text = request.form.get("feedback", "").strip()[:1000]
+    if not full_name or len(feedback_text) < 3:
+        flash("Please enter your Full Name and feedback before submitting.", "error")
+        return redirect(url_for("public_home") + "#reviews")
+    with immediate_tx(g.db):
+        existing: list[dict[str, Any]] = []
+        row = g.db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='public_feedbacks'"
+        ).fetchone()
+        if row and row["setting_value"]:
+            try:
+                parsed = json.loads(row["setting_value"])
+                if isinstance(parsed, list):
+                    existing = [x for x in parsed if isinstance(x, dict)]
+            except Exception:
+                existing = []
+        entry = {
+            "id": secrets.token_hex(4),
+            "name": full_name,
+            "body": feedback_text,
+            "created_at": date.today().isoformat(),
+        }
+        updated = [entry, *existing][:50]
+        g.db.execute(
+            """INSERT INTO app_settings(setting_key, setting_value, updated_at)
+               VALUES('public_feedbacks', ?, datetime('now'))
+               ON CONFLICT(setting_key) DO UPDATE SET
+                 setting_value = excluded.setting_value,
+                 updated_at = datetime('now')""",
+            (json.dumps(updated, ensure_ascii=False),),
+        )
+        audit(f"Public visitor feedback posted by {full_name}", "feedback", entry["id"])
+    flash("Thank you! Your feedback has been posted on the website.", "success")
+    return redirect(url_for("public_home") + "#reviews")
 
 
 @app.post("/contact")
@@ -5772,27 +5828,7 @@ def create_booking() -> Any:
 
             reference = f"TE-{secrets.token_hex(4).upper()}"
             transport_delta = 0
-            mode_lower = transport_mode.lower()
-            if any(k in mode_lower for k in ["skip", "self", "no transport", "none", "not required", "without"]):
-                transport_delta = 0
-                transport_mode = "Skip Vehicle / Self-Arranged (₹0)"
-            elif "tempo" in mode_lower or "traveller" in mode_lower:
-                transport_delta = 450000
-                transport_mode = "Executive Tempo Traveller (12-Seater)"
-            elif "suv" in mode_lower or "innova" in mode_lower or "ertiga" in mode_lower:
-                transport_delta = 300000
-                transport_mode = "Premium SUV (Innova Crysta)"
-            elif "sedan" in mode_lower or "dzire" in mode_lower or "etios" in mode_lower:
-                transport_delta = 150000
-                transport_mode = "Chauffeur Sedan (Dzire / Etios)"
-            elif "flight" in mode_lower:
-                transport_delta = 550000
-                transport_mode = "Flight Transfers (Economy)"
-            elif "rail" in mode_lower or "vande" in mode_lower:
-                transport_delta = 0
-                transport_mode = "Vande Bharat Express / AC Rail"
-            else:
-                transport_mode = "Private AC Sedan / SUV"
+            transport_mode = "Package Standard"
 
             if payment_method_input != "razorpay":
                 raise ValueError(

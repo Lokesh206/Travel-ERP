@@ -229,7 +229,7 @@
     <header class="top-header">
       <div>
         <div class="brand-title">TRAVELEASY TRAVEL ERP</div>
-        <div class="brand-sub">BENGALURU, INDIA · SUPPORT: +91 91083 67516 · LOKESHMMANITH@GMAIL.COM</div>
+        <div class="brand-sub">GROUND, BUDDHA MARG RD, VIDHYANAGAR, HASSAN 573202 · SUPPORT: +91 91083 67516 · BOOKING.TRAVELEASY@GMAIL.COM</div>
         <div class="brand-sub">SAC 998552 (TOUR PACKAGE SERVICES) · COMPUTER-GENERATED TAX INVOICE</div>
       </div>
       <div class="inv-badge-box">
@@ -311,6 +311,7 @@
           <td class="num" style="color: #059669;"><strong>FREE (₹0)</strong></td>
         </tr>
         {% endif %}
+        {% if transport_total > 0 %}
         <tr>
           <td>
             <strong>Transportation &amp; Transfers</strong>
@@ -320,6 +321,7 @@
           <td class="num">{{ paying_pax }}</td>
           <td class="num"><strong>{{ (transport_total / 100)|inr }}</strong></td>
         </tr>
+        {% endif %}
         {% if disc_paise > 0 %}
         <tr>
           <td>

@@ -2502,19 +2502,10 @@
             <input type="hidden" name="travellers" id="agent-guests-input" value="2">
           </div>
 
-          <div class="book-client-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: center;">
+          <input type="hidden" name="transport_mode" value="Package Standard">
+          <div class="book-client-grid-2" style="display: grid; grid-template-columns: 1fr; gap: 14px; align-items: center;">
             <div>
-              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Transportation &amp; Vehicle</label>
-              <select name="transport_mode" id="agent-transport-select" style="height: 40px; width: 100%; border-radius: 6px; border: 1px solid #d4ded6;" onchange="onAgentGuestsChange()">
-                <option value="Skip Vehicle / Self-Arranged" data-delta="0">🚶 Skip Vehicle / Self-Arranged (₹0)</option>
-                <option value="Chauffeur Sedan (Dzire / Etios)" data-delta="1500" selected>🚗 Chauffeur Sedan (Dzire / Etios) (+₹1,500/guest)</option>
-                <option value="Premium SUV (Innova Crysta)" data-delta="3000">🚙 Premium SUV (Innova Crysta) (+₹3,000/guest)</option>
-                <option value="Executive Tempo Traveller (12-Seater)" data-delta="4500">🚐 Executive Tempo Traveller (12-Seater) (+₹4,500/guest)</option>
-                <option value="Flight Transfers (Economy)" data-delta="5500">✈️ Flight Transfers (Economy) (+₹5,500/guest)</option>
-              </select>
-            </div>
-            <div>
-              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Compulsory Payment Gateway (Min ₹11,999)</label>
+              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Compulsory Package Payment Gateway (Min ₹11,999)</label>
               <input type="hidden" name="payment_method" id="agent-payment-method" value="razorpay">
               <div style="height: 40px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; border: 1.5px solid #93c5fd; background: #eff6ff; color: #1e3a8a; font-size: 12px; font-weight: 700;">
                 🛡️ Razorpay Standard Checkout (5-Min Payment Window)
@@ -2529,7 +2520,6 @@
             </div>
             <button class="button button-dark" id="agent-book-submit-btn" type="submit" style="padding: 12px 24px;">
               Book Now · Pay via Razorpay ↗
-            </button>
             </button>
           </div>
         </form>
@@ -6931,8 +6921,7 @@
       }
       const opt = sel.options[sel.selectedIndex];
       const price = parseFloat(opt.getAttribute('data-price')) || 0;
-      const delta = trSel ? (parseFloat(trSel.options[trSel.selectedIndex].getAttribute('data-delta')) || 0) : 0;
-      const total = Math.max(11999, (price + delta) * payingGuests);
+      const total = Math.max(11999, price * payingGuests);
       totalDisplay.textContent = '₹' + Math.round(total).toLocaleString('en-IN');
     }
 
@@ -7267,11 +7256,9 @@
         const pkgSel = document.getElementById('agent-pkg-select');
         const opt = pkgSel ? pkgSel.options[pkgSel.selectedIndex] : null;
         const price = opt ? (parseFloat(opt.getAttribute('data-price')) || 0) : 0;
-        const trSel = document.getElementById('agent-transport-select');
-        const delta = trSel ? (parseFloat(trSel.options[trSel.selectedIndex].getAttribute('data-delta')) || 0) : 0;
         const adults = Math.max(1, parseInt(document.getElementById('agent-adults-input')?.value || '2', 10) || 1);
         const children = Math.max(0, parseInt(document.getElementById('agent-children-input')?.value || '0', 10) || 0);
-        const totalPaise = Math.max(1199900, Math.round((price + delta) * (adults + children) * 100));
+        const totalPaise = Math.max(1199900, Math.round(price * (adults + children) * 100));
         launchDashboardRazorpayCheckout(agentClientForm, totalPaise, opt ? opt.text : 'Associate Partner Client Booking');
       });
     }

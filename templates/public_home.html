@@ -730,20 +730,27 @@
         </div>
       </div>
 
+      {% set combined_stories = [] %}
+      {% for fb in public_feedbacks|default([]) %}
+        {% set _ = combined_stories.append({'name': fb.name, 'body': fb.body, 'rating': 5, 'tag': 'Visitor Feedback · ' ~ (fb.created_at or 'Recent')}) %}
+      {% endfor %}
+      {% for rev in reviews|default([]) %}
+        {% set _ = combined_stories.append({'name': rev.name, 'body': rev.body, 'rating': rev.rating|int, 'tag': rev.package_title ~ ' · ' ~ rev.destination}) %}
+      {% endfor %}
       <div class="traveller-stories-grid">
-        {% if reviews %}
-          {% for rev in reviews[:3] %}
+        {% if combined_stories %}
+          {% for story in combined_stories[:6] %}
             <article class="traveller-story-card">
               <div>
                 <div class="story-avatar-row">
-                  <div class="story-avatar avatar-priya">{{ (rev.name or 'T')[0]|upper }}</div>
-                  <div class="story-stars" aria-label="{{ rev.rating }} out of 5 stars">{% for _ in range(rev.rating|int) %}★{% endfor %}</div>
+                  <div class="story-avatar avatar-priya">{{ (story.name or 'T')[0]|upper }}</div>
+                  <div class="story-stars" aria-label="{{ story.rating }} out of 5 stars">{% for _ in range(story.rating|int) %}★{% endfor %}</div>
                 </div>
-                <p class="story-quote">“{{ rev.body }}”</p>
+                <p class="story-quote">“{{ story.body }}”</p>
               </div>
               <div class="story-author-meta">
-                <strong class="story-author-name">{{ rev.name }}</strong>
-                <span class="story-author-tag">{{ rev.package_title }} · {{ rev.destination }}</span>
+                <strong class="story-author-name">{{ story.name }}</strong>
+                <span class="story-author-tag">{{ story.tag }}</span>
               </div>
             </article>
           {% endfor %}
@@ -754,11 +761,11 @@
                 <div class="story-avatar avatar-priya">T</div>
                 <div class="story-stars" aria-label="Verified TravelEasy Reviews">★★★★★</div>
               </div>
-              <p class="story-quote">“Verified TravelEasy traveller reviews appear here automatically as guests complete their journeys and submit feedback from their booking dashboard.”</p>
+              <p class="story-quote">“Verified TravelEasy traveller reviews and visitor feedback appear right here when submitted below.”</p>
             </div>
             <div class="story-author-meta">
-              <strong class="story-author-name">Verified Guests Only</strong>
-              <span class="story-author-tag">Real-time feedback synced from completed TravelEasy bookings</span>
+              <strong class="story-author-name">TravelEasy Community</strong>
+              <span class="story-author-tag">Share your experience using the feedback form below</span>
             </div>
           </article>
         {% endif %}
@@ -777,7 +784,7 @@
                 <span class="channel-circle">💬</span>
                 <span>WHATSAPP</span>
               </a>
-              <a class="help-channel-item" href="mailto:lokeshmmanith@gmail.com?subject=Trip%20Planning%20Inquiry">
+              <a class="help-channel-item" href="mailto:Booking.traveleasy@gmail.com?subject=Trip%20Planning%20Inquiry">
                 <span class="channel-circle">✉️</span>
                 <span>EMAIL</span>
               </a>
@@ -787,6 +794,26 @@
             Get in Touch <span>→</span>
           </a>
         </aside>
+      </div>
+
+      <!-- Visitor Feedback Form (Full Name + Feedback Box -> Live Website Display) -->
+      <div id="public-feedback-box" style="margin-top: 24px; background: #ffffff; border: 1.5px solid #dbe4dc; border-radius: 16px; padding: 20px 24px; max-width: 640px; box-shadow: 0 8px 24px rgba(15, 41, 66, 0.05);">
+        <span style="display: block; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; color: #059669; text-transform: uppercase; margin-bottom: 4px;">TRAVELLER FEEDBACK</span>
+        <h3 style="margin: 0 0 12px; font-size: 20px; color: #0f2942;">Share Your Feedback</h3>
+        <form method="post" action="{{ url_for('submit_public_feedback') }}" style="display: grid; gap: 12px;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label style="display: grid; gap: 5px; font-size: 12.5px; font-weight: 700; color: #1e293b;">
+            Full Name
+            <input name="full_name" type="text" maxlength="80" required placeholder="Enter your full name" style="height: 42px; padding: 0 12px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-family: inherit; width: 100%; box-sizing: border-box;">
+          </label>
+          <label style="display: grid; gap: 5px; font-size: 12.5px; font-weight: 700; color: #1e293b;">
+            Feedback
+            <textarea name="feedback" rows="3" minlength="3" maxlength="1000" required placeholder="Write your feedback about TravelEasy…" style="padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-family: inherit; width: 100%; box-sizing: border-box; resize: vertical;"></textarea>
+          </label>
+          <div>
+            <button class="button button-dark" type="submit" style="padding: 10px 20px; font-size: 13.5px;">Post Feedback ↗</button>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -802,11 +829,11 @@
         </div>
         <div class="contact-detail">
           <span class="contact-detail-icon">✉</span>
-          <div><span>EMAIL THE TRAVEL DESK</span><a href="mailto:lokeshmmanith@gmail.com">lokeshmmanith@gmail.com</a><small>We’ll get back to you using your preferred contact.</small></div>
+          <div><span>EMAIL THE TRAVEL DESK</span><a href="mailto:Booking.traveleasy@gmail.com">Booking.traveleasy@gmail.com</a><small>We’ll get back to you using your preferred contact.</small></div>
         </div>
         <div class="contact-detail">
           <span class="contact-detail-icon">⌖</span>
-          <div><span>OFFICE ADDRESS</span><strong>Bengaluru & Regional Desks, India</strong><small>Private tours and custom bookings across India.</small></div>
+          <div><span>OFFICE ADDRESS</span><strong>Travel Easy, Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202</strong><small>Private tours and custom bookings across India.</small></div>
         </div>
         <div class="contact-shortcuts">
           <a href="https://wa.me/919108367516?text=Hello%2C%20I%27d%20like%20help%20planning%20a%20trip." target="_blank" rel="noopener noreferrer">MESSAGE ON WHATSAPP ↗</a>
@@ -934,7 +961,7 @@
           <img src="{{ url_for('static', filename='traveleasy-logo.png') }}?v=4k" alt="TravelEasy · Travel around the world" style="height: 48px; width: auto;">
         </span>
       </a>
-      <p>Travel around the world.<br>Philippines, Kashmir, Dubai, Bali, Goa, Kerala, Agra, Amritsar, Kevadia, Thailand &amp; beyond.</p>
+      <p>Travel around the world.<br>Philippines, Kashmir, Dubai, Bali, Goa, Kerala, Agra, Amritsar, Kevadia, Thailand &amp; beyond.<br><small style="opacity:0.85;">Office: Travel Easy, Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202 · Booking.traveleasy@gmail.com</small></p>
       <a class="footer-contact-link" href="#contact">Contact the travel desk ↗</a>
     </div>
       <div class="footer-bottom">

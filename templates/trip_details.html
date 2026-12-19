@@ -1470,69 +1470,7 @@
               <input name="guest_phone" type="tel" placeholder="+91 91083 67516" value="{% if g.user and g.user.phone %}{{ g.user.phone }}{% endif %}" style="height: 40px; font-size: 12.5px; border-radius: 8px; border: 1.5px solid #cbd5e1; padding: 6px 10px; width: 100%;">
             </label>
 
-            <!-- Transportation Mode Selection Grid -->
-            <div class="transport-selection-block">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <label style="font-size: 11px; font-weight: 800; color: #0f2942; text-transform: uppercase; letter-spacing: 0.5px; margin: 0;">
-                  🚗 Transportation &amp; Vehicle Options
-                </label>
-                <button type="button" onclick="skipTransport()" class="skip-transport-pill" id="skip-transport-btn" style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px; cursor: pointer;">
-                  🚶 Skip Vehicle (₹0)
-                </button>
-              </div>
-
-              <div class="transport-grid">
-                <!-- Option 1: Skip Vehicle -->
-                <label class="transport-card" id="tr-card-skip">
-                  <input type="radio" name="transport_mode" id="tr-radio-skip" value="Skip Vehicle / Self-Arranged" onchange="selectTransport('Skip Vehicle / Self-Arranged', 0, this)">
-                  <div class="tr-info">
-                    <div class="tr-title">🚶 Skip Vehicle / Self-Arranged</div>
-                    <div class="tr-desc">Zero vehicle surcharge · Traveler arranging own transport</div>
-                    <div class="tr-price-tag included">₹0 (No Vehicle Added)</div>
-                  </div>
-                </label>
-
-                <!-- Option 2: Sedan -->
-                <label class="transport-card active" id="tr-card-sedan">
-                  <input type="radio" name="transport_mode" id="tr-radio-sedan" value="Chauffeur Sedan (Dzire / Etios)" checked onchange="selectTransport('Chauffeur Sedan (Dzire / Etios)', 1500, this)">
-                  <div class="tr-info">
-                    <div class="tr-title">🚗 Chauffeur Sedan (Dzire / Etios)</div>
-                    <div class="tr-desc">Private AC 4-seater · Dedicated chauffeur, fuel &amp; parking</div>
-                    <div class="tr-price-tag upgrade">+₹1,500 / guest</div>
-                  </div>
-                </label>
-
-                <!-- Option 3: Premium SUV -->
-                <label class="transport-card" id="tr-card-suv">
-                  <input type="radio" name="transport_mode" id="tr-radio-suv" value="Premium SUV (Innova Crysta)" onchange="selectTransport('Premium SUV (Innova Crysta)', 3000, this)">
-                  <div class="tr-info">
-                    <div class="tr-title">🚙 Premium SUV (Innova Crysta)</div>
-                    <div class="tr-desc">Spacious 6-7 seater AC SUV · Extra luggage capacity</div>
-                    <div class="tr-price-tag upgrade">+₹3,000 / guest</div>
-                  </div>
-                </label>
-
-                <!-- Option 4: Tempo Traveller -->
-                <label class="transport-card" id="tr-card-tempo">
-                  <input type="radio" name="transport_mode" id="tr-radio-tempo" value="Executive Tempo Traveller (12-Seater)" onchange="selectTransport('Executive Tempo Traveller (12-Seater)', 4500, this)">
-                  <div class="tr-info">
-                    <div class="tr-title">🚐 Executive Tempo Traveller (12-Seater)</div>
-                    <div class="tr-desc">Luxury AC coach · Pushback seats for group/family journey</div>
-                    <div class="tr-price-tag upgrade">+₹4,500 / guest</div>
-                  </div>
-                </label>
-
-                <!-- Option 5: Flight -->
-                <label class="transport-card" id="tr-card-flight">
-                  <input type="radio" name="transport_mode" id="tr-radio-flight" value="Flight Transfers (Economy)" onchange="selectTransport('Flight Transfers (Economy)', 5500, this)">
-                  <div class="tr-info">
-                    <div class="tr-title">✈️ Flight Transfers (Economy)</div>
-                    <div class="tr-desc">Scheduled round-trip air transfers · 15kg baggage included</div>
-                    <div class="tr-price-tag upgrade">+₹5,500 / guest</div>
-                  </div>
-                </label>
-              </div>
-            </div>
+            <input type="hidden" name="transport_mode" value="Package Standard">
 
             <!-- Traveller Age Categories: 0-2 Infant Free, 2-12 Normal Charges, 12+ Adult Normal Charges -->
             <div style="margin-bottom: 14px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 12px;">
@@ -1598,10 +1536,6 @@
               <div id="fare-infant-row" style="display: none; justify-content: space-between; font-size: 12px; color: #059669; margin-bottom: 6px;">
                 <span id="fare-infant-label">Infants (0–2 yrs):</span>
                 <span style="font-weight: 800;">FREE (₹0)</span>
-              </div>
-              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-bottom: 8px;">
-                <span id="fare-transport-label">Transport Included:</span>
-                <span id="fare-transport-display" style="font-weight: 700; color: #059669;">₹0</span>
               </div>
               <div id="fare-discount-row" style="display: none; justify-content: space-between; font-size: 12px; color: #059669; margin-bottom: 8px;">
                 <span>Promo Discount:</span>
@@ -1739,8 +1673,8 @@
         <h4>Contact</h4>
         <ul>
           <li><a href="tel:+919108367516">☎ +91 91083 67516</a></li>
-          <li><a href="mailto:lokeshmmanith@gmail.com">✉ lokeshmmanith@gmail.com</a></li>
-          <li><span style="font-size: 13px; color: #94a3b8;">📍 Hassan, Karnataka</span></li>
+          <li><a href="mailto:Booking.traveleasy@gmail.com">✉ Booking.traveleasy@gmail.com</a></li>
+          <li><span style="font-size: 13px; color: #94a3b8;">📍 Travel Easy, Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202</span></li>
         </ul>
       </div>
     </div>
@@ -1764,8 +1698,8 @@
     const RAZORPAY_KEY_ID = "{{ razorpay_key_id }}";
     const PACKAGE_TITLE = {{ package.title|tojson }};
     let currentMethod = 'razorpay';
-    let currentTransportDelta = 1500;
-    let currentTransportName = 'Chauffeur Sedan (Dzire / Etios)';
+    let currentTransportDelta = 0;
+    let currentTransportName = 'Package Standard';
     let currentCouponDiscountPaise = 0;
 
     function parseDurationDays(dur) {
@@ -1913,8 +1847,8 @@
 
       const basePerPax = (parseInt(basePriceElem ? basePriceElem.getAttribute('data-price-paise') : 0, 10) || 0) / 100;
       const totalBase = basePerPax * count;
-      const totalTransport = currentTransportDelta * count;
-      const grandTotal = Math.max(11999, totalBase + totalTransport);
+      const discountRs = Math.round(Math.max(0, Number(currentCouponDiscountPaise || 0)) / 100);
+      const grandTotal = Math.max(11999, totalBase - discountRs);
 
       const formattedTotal = '₹' + Math.round(grandTotal).toLocaleString('en-IN');
       const formattedBase = '₹' + Math.round(totalBase).toLocaleString('en-IN');
@@ -1937,26 +1871,9 @@
         }
       }
 
-      if (fareTransportLabel && fareTransportDisplay) {
-        if (currentTransportName.includes('Skip') || currentTransportName.includes('Self')) {
-          fareTransportLabel.textContent = 'Vehicle / Transport:';
-          fareTransportDisplay.textContent = 'Skipped (₹0)';
-          fareTransportDisplay.style.color = '#64748b';
-        } else {
-          fareTransportLabel.textContent = `Vehicle (${currentTransportName}):`;
-          if (currentTransportDelta > 0) {
-            fareTransportDisplay.textContent = `+₹${Math.round(totalTransport).toLocaleString('en-IN')}`;
-            fareTransportDisplay.style.color = '#095ec2';
-          } else {
-            fareTransportDisplay.textContent = 'Included (₹0)';
-            fareTransportDisplay.style.color = '#059669';
-          }
-        }
-      }
-
       const payBtn = document.getElementById('pay-confirm-btn');
       if (payBtn) {
-        payBtn.textContent = `Pay ${formattedTotal} & Confirm Booking ↗`;
+        payBtn.textContent = `Book Now · ${formattedTotal}`;
       }
       if ((document.getElementById('coupon-code-input')?.value || '').trim()) {
         applyBookingCoupon();
