@@ -480,18 +480,29 @@ def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
                 cfg_db[str(r[0])] = str(r[1] or "")
         except Exception:
             pass
-    host = (os.environ.get("TRAVEL_ERP_SMTP_HOST") or os.environ.get("SMTP_HOST") or cfg_db.get("smtp_host") or "").strip()
-    port_raw = os.environ.get("TRAVEL_ERP_SMTP_PORT") or os.environ.get("SMTP_PORT") or cfg_db.get("smtp_port") or "587"
+    env_map: dict[str, Any] = {}
+    if dotenv_values is not None and (ROOT / ".env").exists():
+        try:
+            env_map = dict(dotenv_values(ROOT / ".env") or {})
+        except Exception:
+            env_map = {}
+
+    def _pick_env(primary: str, secondary: str, default_val: str = "") -> str:
+        val = os.environ.get(primary) or os.environ.get(secondary) or env_map.get(primary) or env_map.get(secondary) or default_val
+        return str(val or "").strip()
+
+    host = (_pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST") or cfg_db.get("smtp_host") or "").strip()
+    port_raw = (_pick_env("TRAVEL_ERP_SMTP_PORT", "SMTP_PORT") or cfg_db.get("smtp_port") or "587").strip()
     try:
         port = int(port_raw)
     except ValueError:
         port = 587
-    user = (os.environ.get("TRAVEL_ERP_SMTP_USER") or os.environ.get("SMTP_USER") or cfg_db.get("smtp_user") or "").strip()
-    password = (os.environ.get("TRAVEL_ERP_SMTP_PASSWORD") or os.environ.get("SMTP_PASSWORD") or cfg_db.get("smtp_password") or "").strip()
-    sender = (os.environ.get("TRAVEL_ERP_SMTP_FROM") or os.environ.get("SMTP_FROM") or cfg_db.get("smtp_from") or user or "no-reply@traveleasy.local").strip()
-    tls_raw = (os.environ.get("TRAVEL_ERP_SMTP_TLS") or os.environ.get("SMTP_USE_TLS") or cfg_db.get("smtp_use_tls") or "true").strip().lower()
+    user = (_pick_env("TRAVEL_ERP_SMTP_USER", "SMTP_USER") or cfg_db.get("smtp_user") or "").strip()
+    password = (_pick_env("TRAVEL_ERP_SMTP_PASSWORD", "SMTP_PASSWORD") or cfg_db.get("smtp_password") or "").strip()
+    sender = (_pick_env("TRAVEL_ERP_SMTP_FROM", "SMTP_FROM") or cfg_db.get("smtp_from") or user or "no-reply@traveleasy.local").strip()
+    tls_raw = (_pick_env("TRAVEL_ERP_SMTP_TLS", "SMTP_USE_TLS") or cfg_db.get("smtp_use_tls") or "true").strip().lower()
     use_tls = tls_raw in ("1", "true", "yes", "on")
-    env_override = bool((os.environ.get("TRAVEL_ERP_SMTP_HOST") or os.environ.get("SMTP_HOST") or "").strip())
+    env_override = bool(_pick_env("TRAVEL_ERP_SMTP_HOST", "SMTP_HOST"))
     return {
         "host": host,
         "port": port,
@@ -516,6 +527,8 @@ def _smtp_send(
     cfg = _get_smtp_config(db)
     if not cfg["host"]:
         return "local_outbox", "SMTP host not configured (saved to Admin Dispatched Emails outbox)."
+    if cfg["user"] and not cfg["password"]:
+        return "local_outbox", "SMTP_PASSWORD app key not set yet in .env / environment (saved to Admin Dispatched Emails outbox)."
 
     msg = EmailMessage()
     msg["Subject"] = subject

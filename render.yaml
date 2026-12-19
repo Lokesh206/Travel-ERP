@@ -17,3 +17,15 @@ services:
         sync: false
       - key: RAZORPAY_KEY_SECRET
         sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        value: Booking.traveleasy@gmail.com
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        value: Booking.traveleasy@gmail.com
+      - key: SMTP_USE_TLS
+        value: "true"
