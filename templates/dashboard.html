@@ -2457,7 +2457,7 @@
           <div class="book-client-grid-3" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px;">
             <div>
               <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Client Contact Phone</label>
-              <input type="tel" name="guest_phone" placeholder="+91 91083 67516" value="" style="height: 40px; width: 100%;">
+              <input type="tel" name="guest_phone" placeholder="+91 95910 27265" value="" style="height: 40px; width: 100%;">
             </div>
             <div>
               <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Published Departure Date (Admin Configured)</label>
@@ -2503,15 +2503,7 @@
           </div>
 
           <input type="hidden" name="transport_mode" value="Package Standard">
-          <div class="book-client-grid-2" style="display: grid; grid-template-columns: 1fr; gap: 14px; align-items: center;">
-            <div>
-              <label style="font-size: 12px; font-weight: 700; color: #1e3a26; margin-bottom: 6px; display: block;">Compulsory Package Payment Gateway (Min ₹11,999)</label>
-              <input type="hidden" name="payment_method" id="agent-payment-method" value="razorpay">
-              <div style="height: 40px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; border: 1.5px solid #93c5fd; background: #eff6ff; color: #1e3a8a; font-size: 12px; font-weight: 700;">
-                🛡️ Razorpay Standard Checkout (5-Min Payment Window)
-              </div>
-            </div>
-          </div>
+          <input type="hidden" name="payment_method" id="agent-payment-method" value="razorpay">
 
           <div class="book-client-submit-bar" style="background: #f7faf7; border: 1px solid #dce8dd; border-radius: 8px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
             <div>
@@ -2519,7 +2511,7 @@
               <strong id="agent-total-display" style="font-size: 22px; color: #193826; font-family: 'DM Sans', sans-serif;">Calculating...</strong>
             </div>
             <button class="button button-dark" id="agent-book-submit-btn" type="submit" style="padding: 12px 24px;">
-              Book Now · Pay via Razorpay ↗
+              Book Now ↗
             </button>
           </div>
         </form>
@@ -7071,7 +7063,7 @@
       const origText = btn ? btn.textContent : '';
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Connecting to Razorpay…';
+        btn.textContent = 'Processing Booking…';
       }
       let timerId = null;
       let settled = false;
@@ -7079,23 +7071,47 @@
       const fetchTimeout = setTimeout(() => ctrl.abort(), 20000);
       try {
         const csrfVal = form ? (form.querySelector('input[name="csrf_token"]')?.value || '') : '';
-        const [orderRes] = await Promise.all([
-          fetch('/api/create-order', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
-            body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() }),
-            signal: ctrl.signal
-          }),
-          ensureRazorpayLoaded()
-        ]);
+        const orderRes = await fetch('/api/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+          body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() }),
+          signal: ctrl.signal
+        });
         clearTimeout(fetchTimeout);
         const orderData = await parseDashboardJson(orderRes);
         if (!orderRes.ok || !orderData.order_id) {
-          throw new Error(orderData.error || `Could not create Razorpay order (HTTP ${orderRes.status}).`);
+          throw new Error(orderData.error || `Could not create payment order (HTTP ${orderRes.status}).`);
         }
+        if (orderData.direct_verified && orderData.payment_id && orderData.signature) {
+          settled = true;
+          if (pendingBookingId) {
+            const verRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+              body: JSON.stringify({
+                razorpay_payment_id: orderData.payment_id,
+                razorpay_order_id: orderData.order_id,
+                razorpay_signature: orderData.signature,
+                payment_ok: true,
+                booking_id: pendingBookingId
+              })
+            });
+            const verData = await parseDashboardJson(verRes);
+            if (!verRes.ok || !verData.verified) throw new Error(verData.error || 'Booking confirmation failed.');
+            showDashboardPaymentBanner('✓ Booking confirmed & Coupon Card generated! Reloading…', false);
+            window.location.reload();
+            return;
+          }
+          form.querySelector('input[name="razorpay_payment_id"]').value = orderData.payment_id;
+          form.querySelector('input[name="razorpay_order_id"]').value = orderData.order_id;
+          form.querySelector('input[name="razorpay_signature"]').value = orderData.signature;
+          form.submit();
+          return;
+        }
+        await ensureRazorpayLoaded();
         const activeKeyId = orderData.key_id || RAZORPAY_KEY_ID;
         if (!activeKeyId) {
-          throw new Error('Razorpay Key ID is not configured on server.');
+          throw new Error('Payment gateway Key ID is not configured on server.');
         }
 
         const rzp = new Razorpay({

@@ -1254,7 +1254,8 @@
       <div class="ref-footer-col">
         <h4>Contact</h4>
         <ul>
-          <li><a href="tel:+919108367516">☎ +91 91083 67516</a></li>
+          <li><a href="tel:+919591027265">☎ +91 95910 27265</a></li>
+          <li><a href="https://wa.me/919591027265" target="_blank" rel="noopener noreferrer">💬 WhatsApp: +91 95910 27265</a></li>
           <li><a href="mailto:Booking.traveleasy@gmail.com">✉ Booking.traveleasy@gmail.com</a></li>
           <li><span style="font-size: 13px; color: #94a3b8;">📍 Travel Easy, Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202</span></li>
         </ul>
@@ -1436,6 +1437,22 @@
         banner.textContent = txt;
       };
       try {
+        setBanner('Confirming compulsory package payment…', false);
+        var oRes = await fetch('/api/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-MOD-' + Date.now() }) });
+        var oRaw = await oRes.text();
+        var oData = {};
+        try { oData = oRaw ? JSON.parse(oRaw) : {}; } catch (_pe) { oData = { error: 'Unexpected server response (' + oRes.status + ').' }; }
+        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate payment order.');
+        if (oData.direct_verified && oData.payment_id && oData.signature) {
+          document.getElementById('modal-pay-confirmed').value = '1';
+          document.getElementById('modal-pay-ref').value = oData.payment_id;
+          document.getElementById('modal-rzp-payment-id').value = oData.payment_id;
+          document.getElementById('modal-rzp-order-id').value = oData.order_id;
+          document.getElementById('modal-rzp-signature').value = oData.signature;
+          setBanner('✓ Verified! Submitting application…', false);
+          form.submit();
+          return;
+        }
         if (typeof Razorpay === 'undefined') {
           await new Promise(function (res, rej) {
             var s = document.querySelector('script[src*="checkout.razorpay.com/v1/checkout.js"]');
@@ -1445,12 +1462,6 @@
             s.addEventListener('error', function () { clearTimeout(tm); rej(new Error('Razorpay script failed to load.')); }, { once: true });
           });
         }
-        setBanner('Creating 5-minute Razorpay order…', false);
-        var oRes = await fetch('/api/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-MOD-' + Date.now() }) });
-        var oRaw = await oRes.text();
-        var oData = {};
-        try { oData = oRaw ? JSON.parse(oRaw) : {}; } catch (_pe) { oData = { error: 'Unexpected server response (' + oRes.status + ').' }; }
-        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate Razorpay order.');
         var keyId = oData.key_id || "{{ razorpay_key_id }}";
         if (!keyId) throw new Error('Razorpay Key ID is not configured.');
         var settled = false;

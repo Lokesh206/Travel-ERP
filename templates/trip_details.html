@@ -1467,7 +1467,7 @@
 
             <label style="margin-bottom: 12px; font-size: 11.5px; font-weight: 700; color: #334155; display: block;">
               Mobile Number (WhatsApp Updates)
-              <input name="guest_phone" type="tel" placeholder="+91 91083 67516" value="{% if g.user and g.user.phone %}{{ g.user.phone }}{% endif %}" style="height: 40px; font-size: 12.5px; border-radius: 8px; border: 1.5px solid #cbd5e1; padding: 6px 10px; width: 100%;">
+              <input name="guest_phone" type="tel" placeholder="+91 95910 27265" value="{% if g.user and g.user.phone %}{{ g.user.phone }}{% endif %}" style="height: 40px; font-size: 12.5px; border-radius: 8px; border: 1.5px solid #cbd5e1; padding: 6px 10px; width: 100%;">
             </label>
 
             <input type="hidden" name="transport_mode" value="Package Standard">
@@ -1547,20 +1547,9 @@
               </div>
             </div>
 
-            <!-- Compulsory Razorpay Standard Checkout Console (5-Minute Payment Window) -->
-            <div class="payment-method-block" style="background: #ffffff; border: 1.5px solid #93c5fd; border-radius: 14px; padding: 14px 16px; margin-bottom: 16px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
-                <span style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px;">
-                  🛡️ Razorpay Standard Web Checkout
-                </span>
-                <span id="rzp-timer-pill" style="display: none; font-size: 11px; font-weight: 800; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; border-radius: 999px; padding: 2px 9px;">⏱ 05:00 left</span>
-              </div>
-              <div style="font-size: 11.5px; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 9px 11px; font-weight: 600; line-height: 1.45;">
-                ✓ Compulsory payment (min <strong>₹11,999</strong>) opens Razorpay Checkout when you click <strong>Book Now</strong>. Complete payment within <strong>5 minutes</strong> or it expires automatically.
-              </div>
-              <input type="hidden" name="payment_method" id="selected-payment-method" value="razorpay">
-              <div id="rzp-checkout-status" style="display: none; margin-top: 10px; font-size: 11.5px; font-weight: 700; padding: 9px 12px; border-radius: 8px;"></div>
-            </div>
+            <input type="hidden" name="payment_method" id="selected-payment-method" value="razorpay">
+            <span id="rzp-timer-pill" style="display: none;"></span>
+            <div id="rzp-checkout-status" style="display: none; margin-bottom: 12px; font-size: 11.5px; font-weight: 700; padding: 9px 12px; border-radius: 8px;"></div>
 
             <button class="te-btn-book-now" id="pay-confirm-btn" type="submit">
               Book Now · {{ (package.price_paise / 100)|inr }}
@@ -1605,10 +1594,6 @@
             <span id="dates-summary-span" style="font-weight: 800;">{{ initial_travel_date }} ➔ {{ initial_return_date }}</span>
           </div>
 
-          <div style="font-size: 11px; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; font-weight: 600;">
-            ✓ Compulsory booking payment of <strong>₹11,999</strong> (or full tariff) is required upon booking to issue your unique single-use Coupon Card.
-          </div>
-
           <a class="te-btn-book-now" id="guest-signin-date-btn" href="{{ url_for('login', next=url_for('trip_details', package_id=package.id, departure_id=initial_departure_id, travel_date=initial_travel_date) ~ '#booking') }}">
             Book Now
           </a>
@@ -1625,8 +1610,8 @@
         {% endif %}
 
           <!-- Direct WhatsApp booking assistance -->
-          <a class="btn-whatsapp-booking" href="https://wa.me/919108367516?text=Hello%20TravelEasy%2C%20I%20am%20interested%20in%20booking%20the%20trip%20'{{ package.title|urlencode }}'%20({{ package.duration }}).%20Please%20guide%20me." target="_blank" rel="noopener noreferrer">
-            Instant WhatsApp Assistance ↗
+          <a class="btn-whatsapp-booking" href="https://wa.me/919591027265?text=Hello%20TravelEasy%2C%20I%20am%20interested%20in%20booking%20the%20trip%20'{{ package.title|urlencode }}'%20({{ package.duration }}).%20Please%20guide%20me." target="_blank" rel="noopener noreferrer">
+            WhatsApp Contact (+91 95910 27265) ↗
           </a>
 
           <p style="font-size: 11px; color: #64748b; line-height: 1.45; text-align: center; margin: 14px 0 0;">
@@ -1672,7 +1657,8 @@
       <div class="footer-col">
         <h4>Contact</h4>
         <ul>
-          <li><a href="tel:+919108367516">☎ +91 91083 67516</a></li>
+          <li><a href="tel:+919591027265">☎ +91 95910 27265</a></li>
+          <li><a href="https://wa.me/919591027265" target="_blank" rel="noopener noreferrer">💬 WhatsApp: +91 95910 27265</a></li>
           <li><a href="mailto:Booking.traveleasy@gmail.com">✉ Booking.traveleasy@gmail.com</a></li>
           <li><span style="font-size: 13px; color: #94a3b8;">📍 Travel Easy, Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202</span></li>
         </ul>
@@ -2036,40 +2022,46 @@
         const csrfVal = tripBookingForm.querySelector('input[name="csrf_token"]')?.value || '';
         if (payBtn) {
           payBtn.disabled = true;
-          payBtn.textContent = 'Connecting to Razorpay…';
+          payBtn.textContent = 'Processing Booking…';
         }
-        showRzpStatus('Creating secure 5-minute Razorpay payment order…', false);
 
         const ctrl = new AbortController();
         const fetchTimeout = setTimeout(() => ctrl.abort(), 20000);
         let expiredOrSettled = false;
         try {
           const amountPaise = getTripPayablePaise();
-          const [orderRes] = await Promise.all([
-            fetch('/api/create-order', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': csrfVal
-              },
-              body: JSON.stringify({
-                amount: amountPaise,
-                currency: 'INR',
-                receipt: 'TE-' + Date.now()
-              }),
-              signal: ctrl.signal
+          const orderRes = await fetch('/api/create-order', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': csrfVal
+            },
+            body: JSON.stringify({
+              amount: amountPaise,
+              currency: 'INR',
+              receipt: 'TE-' + Date.now()
             }),
-            ensureTripRazorpayLoaded()
-          ]);
+            signal: ctrl.signal
+          });
           clearTimeout(fetchTimeout);
           const orderData = await parseRzpResponseJson(orderRes);
           if (!orderRes.ok || !orderData.order_id) {
-            throw new Error(orderData.error || `Could not initiate Razorpay payment order (HTTP ${orderRes.status}).`);
+            throw new Error(orderData.error || `Could not initiate payment order (HTTP ${orderRes.status}).`);
           }
 
+          if (orderData.direct_verified && orderData.payment_id && orderData.signature) {
+            expiredOrSettled = true;
+            document.getElementById('rzp-payment-id').value = orderData.payment_id;
+            document.getElementById('rzp-order-id').value = orderData.order_id;
+            document.getElementById('rzp-signature').value = orderData.signature;
+            tripBookingForm.submit();
+            return;
+          }
+
+          await ensureTripRazorpayLoaded();
           const checkoutKeyId = orderData.key_id || RAZORPAY_KEY_ID;
           if (!checkoutKeyId) {
-            throw new Error('Razorpay Key ID is not configured on this server.');
+            throw new Error('Payment gateway Key ID is not configured on this server.');
           }
 
           const rzpOptions = {

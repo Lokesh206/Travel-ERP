@@ -1158,7 +1158,7 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
         [[
             Paragraph(
                 "TRAVELEASY TRAVEL ERP<br/>"
-                "<font name='Courier' size=8 color='#475569'>GROUND, BUDDHA MARG RD, VIDHYANAGAR, HASSAN 573202 | +91 91083 67516 | BOOKING.TRAVELEASY@GMAIL.COM<br/>"
+                "<font name='Courier' size=8 color='#475569'>GROUND, BUDDHA MARG RD, VIDHYANAGAR, HASSAN 573202 | WHATSAPP: +91 95910 27265 | BOOKING.TRAVELEASY@GMAIL.COM<br/>"
                 "SAC 998552 TOUR PACKAGE SERVICES | COMPUTER-GENERATED TAX INVOICE</font>",
                 mono_title,
             ),
