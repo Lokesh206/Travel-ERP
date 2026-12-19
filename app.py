@@ -625,6 +625,21 @@ def dispatch_email(
     return channel, err_detail
 
 
+def _attach_booking_doc_fields(db: sqlite3.Connection, booking_dict: dict[str, Any]) -> dict[str, Any]:
+    pax_info = get_booking_pax_map(db).get(booking_dict.get("reference") or "", {})
+    booking_dict["adults"] = int(pax_info.get("adults") or booking_dict.get("travellers") or 1)
+    booking_dict["children_2_12"] = int(pax_info.get("children_2_12") or 0)
+    booking_dict["infants_0_2"] = int(pax_info.get("infants_0_2") or 0)
+    ref = str(booking_dict.get("reference") or "").strip()
+    if ref:
+        cards = get_generated_coupon_cards(db)
+        matched_card = next((c for c in cards if c.get("booking_ref") == ref and c.get("code")), None)
+        if matched_card:
+            booking_dict["issued_coupon_code"] = matched_card.get("code")
+    booking_dict["inv_calc"] = admin_reports.compute_invoice_breakdown(booking_dict)
+    return booking_dict
+
+
 def _fetch_full_booking_for_doc(db: sqlite3.Connection, booking_id: int) -> dict[str, Any] | None:
     row = db.execute(
         """SELECT b.*, p.title, p.destination, p.duration, p.category, p.image_file, p.price_paise,
@@ -642,10 +657,7 @@ def _fetch_full_booking_for_doc(db: sqlite3.Connection, booking_id: int) -> dict
     ).fetchone()
     row_dict = dict(row) if row else None
     if row_dict:
-        pax_info = get_booking_pax_map(db).get(row_dict.get("reference") or "", {})
-        row_dict["adults"] = int(pax_info.get("adults") or row_dict.get("travellers") or 1)
-        row_dict["children_2_12"] = int(pax_info.get("children_2_12") or 0)
-        row_dict["infants_0_2"] = int(pax_info.get("infants_0_2") or 0)
+        _attach_booking_doc_fields(db, row_dict)
     return row_dict
 
 
@@ -716,32 +728,47 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
     merged_booking = {**booking, **(full_booking or {})}
 
     recipients = []
-    # 1. Primary Guest / Traveller Email
+    seen_emails: set[str] = set()
+
+    def _add_recipient(raw_email: str | None, display_name: str, is_copy: bool, allow_synth: bool = False) -> None:
+        cleaned = (raw_email or "").strip().lower()
+        if not cleaned or "@" not in cleaned or cleaned in seen_emails:
+            return
+        if not allow_synth and cleaned.startswith("client-") and cleaned.endswith("@traveleasy.local"):
+            return
+        seen_emails.add(cleaned)
+        recipients.append((cleaned, display_name, is_copy))
+
+    # 1. Guest / Traveller Email typed on the booking form (always send invoice to typed email)
     guest_email = merged_booking.get("guest_email") or merged_booking.get("customer_email")
     guest_name = merged_booking.get("guest_name") or merged_booking.get("customer_name") or "Valued Traveller"
-    if guest_email:
-        recipients.append((guest_email, guest_name, False))
+    _add_recipient(guest_email, guest_name, False, allow_synth=True)
 
-    # 2. Agent / Partner Email (if booked with referral code or by agent)
+    # 2. Booking account email too, whenever different from typed guest_email
+    acct_email = merged_booking.get("customer_email")
+    if acct_email:
+        _add_recipient(acct_email, merged_booking.get("customer_name") or guest_name, False, allow_synth=False)
+
+    # 3. Agent / Partner Email (if booked with referral code or by partner)
     if merged_booking.get("agent_id"):
         agent_user = conn.execute(
             "SELECT u.name, u.email FROM agents a JOIN users u ON u.id=a.user_id WHERE a.id=?",
             (merged_booking["agent_id"],),
         ).fetchone()
-        if agent_user and agent_user["email"] != guest_email:
-            recipients.append((agent_user["email"], f"Partner {agent_user['name']}", True))
+        if agent_user:
+            _add_recipient(agent_user["email"], f"Partner {agent_user['name']}", True)
 
-    # 3. Official TravelEasy Desk copy so confirming, partial, cancelled, & completed updates are always logged in inbox
+    # 4. Official TravelEasy Desk copy so confirming, partial, cancelled, & completed updates are always logged
     desk_email = _get_smtp_config(conn).get("user") or "Booking.traveleasy@gmail.com"
     if "@" not in desk_email:
         desk_email = "Booking.traveleasy@gmail.com"
-    if not any(r[0].lower() == desk_email.lower() for r in recipients):
-        recipients.append((desk_email, "TravelEasy Desk", True))
+    _add_recipient(desk_email, "TravelEasy Desk", True)
 
     if merged_booking.get("id"):
         pay_sum = get_booking_payment_summary(conn, merged_booking)
         merged_booking["paid_paise"] = pay_sum["paid_paise"]
         merged_booking["balance_paise"] = pay_sum["balance_paise"]
+    calc = admin_reports.compute_invoice_breakdown(merged_booking)
 
     if not recipients:
         return
@@ -749,18 +776,25 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
     safe_title = escape(merged_booking["title"])
     safe_dest = escape(merged_booking["destination"])
     safe_ref = escape(merged_booking["reference"])
+    safe_inv_no = escape(merged_booking.get("invoice_number") or f"INV-{merged_booking['reference']}")
+    safe_issue_date = escape(str(merged_booking.get("created_at") or date.today().isoformat())[:10])
     safe_travel_date = escape(merged_booking["travel_date"])
     safe_return_date = escape(merged_booking.get("return_date") or merged_booking["travel_date"])
     safe_duration = escape(merged_booking.get("duration", "Tour Duration"))
-    safe_transport = escape(merged_booking.get("transport_mode", "Private AC Sedan / SUV"))
-    safe_pay_method = escape(merged_booking.get("payment_method", "Online"))
-    safe_pay_ref = escape(merged_booking["payment_ref"]) if merged_booking.get("payment_ref") else ""
+    safe_transport = escape(calc["transport_mode"])
+    safe_pay_method = escape(merged_booking.get("payment_method", "Online Checkout"))
+    safe_pay_ref = escape(merged_booking["payment_ref"]) if merged_booking.get("payment_ref") else "Online Verified"
+    safe_guest_name = escape(guest_name)
+    safe_guest_email = escape(guest_email or acct_email or "-")
+    safe_guest_phone = escape(merged_booking.get("guest_phone") or merged_booking.get("customer_phone") or "-")
     voucher_token = generate_voucher_token(merged_booking["reference"])
     if has_request_context():
         voucher_link = url_for("booking_voucher", reference=merged_booking["reference"], token=voucher_token, _external=True)
+        invoice_view_link = url_for("booking_invoice_view", reference=merged_booking["reference"], token=voucher_token, _external=True)
         invoice_link = url_for("booking_invoice_pdf", reference=merged_booking["reference"], token=voucher_token, _external=True)
     else:
         voucher_link = f"/bookings/{merged_booking['reference']}/voucher?token={voucher_token}"
+        invoice_view_link = f"/bookings/{merged_booking['reference']}/invoice/view?token={voucher_token}"
         invoice_link = f"/bookings/{merged_booking['reference']}/invoice?token={voucher_token}"
 
     invoice_pdf_bytes: bytes | None = None
@@ -770,86 +804,204 @@ def send_booking_email(booking: dict, email_type: str, db: sqlite3.Connection | 
     except Exception as err:
         print("Invoice PDF generation warning:", err)
 
+    def _fmt_inr(paise_val: int) -> str:
+        return f"₹{int(paise_val or 0) / 100:,.0f}"
+
+    invoice_rows_html = f"""
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0;">
+          <strong>01. Tour Package — Adults (12+ yrs)</strong><br>
+          <span style="font-size: 11px; color: #64748b;">{safe_title} ({safe_dest}) · SAC 998552</span>
+        </td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{_fmt_inr(calc['unit_fare_paise'])}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{calc['adults_cnt']}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700;">{_fmt_inr(calc['adults_total_paise'])}</td>
+      </tr>"""
+    item_no = 2
+    if calc["children_cnt"] > 0:
+        invoice_rows_html += f"""
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0;">
+          <strong>0{item_no}. Tour Package — Children (2–12 yrs)</strong><br>
+          <span style="font-size: 11px; color: #64748b;">Normal per-person charges applied · SAC 998552</span>
+        </td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{_fmt_inr(calc['unit_fare_paise'])}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{calc['children_cnt']}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700;">{_fmt_inr(calc['children_total_paise'])}</td>
+      </tr>"""
+        item_no += 1
+    if calc["infants_cnt"] > 0:
+        invoice_rows_html += f"""
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0;">
+          <strong>0{item_no}. Infant Traveller (0–2 yrs)</strong><br>
+          <span style="font-size: 11px; color: #059669;">Complimentary travel (₹0)</span>
+        </td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">₹0</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{calc['infants_cnt']}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700; color: #059669;">FREE (₹0)</td>
+      </tr>"""
+        item_no += 1
+    if calc["transport_paise"] > 0:
+        invoice_rows_html += f"""
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0;">
+          <strong>0{item_no}. Transportation &amp; Transfers</strong><br>
+          <span style="font-size: 11px; color: #64748b;">{safe_transport} · SAC 9967</span>
+        </td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{_fmt_inr(calc['transport_paise'] // calc['paying_pax'])}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">{calc['paying_pax']}</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700;">{_fmt_inr(calc['transport_paise'])}</td>
+      </tr>"""
+    if calc["discount_paise"] > 0:
+        invoice_rows_html += f"""
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0;">
+          <strong>Coupon Discount ({escape(merged_booking.get('coupon_code') or 'PROMO')})</strong>
+        </td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">-</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">1</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700; color: #059669;">-{_fmt_inr(calc['discount_paise'])}</td>
+      </tr>"""
+
     for rec_email, rec_name, is_agent_copy in recipients:
         safe_rec_name = escape(rec_name)
-        paid_disp = int(merged_booking.get("paid_paise") or 0)
-        bal_disp = int(merged_booking.get("balance_paise") or 0)
+        paid_disp = calc["paid_paise"]
+        bal_disp = calc["balance_paise"]
         if email_type == "booking_confirmed":
-            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Booking Confirmed & Invoice Attached: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Booking Confirmed & Invoice {safe_inv_no}: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "BOOKING CONFIRMED"
             badge_color = "#1b5e20"
-            lead_msg = f"Dear {safe_rec_name}, your tour reservation has been successfully confirmed and your official PDF tax invoice is attached to this email."
+            lead_msg = f"Dear {safe_rec_name}, your tour reservation has been confirmed. Your official TravelEasy Tax Invoice ({safe_inv_no}) is shown below and attached as PDF."
         elif email_type == "booking_partial":
-            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Partial Payment Received (Balance ₹{bal_disp/100:,.0f}): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Partial Payment Invoice {safe_inv_no} (Balance ₹{bal_disp/100:,.0f}): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "ADVANCE PAID · BALANCE DUE"
             badge_color = "#b45309"
-            lead_msg = f"Dear {safe_rec_name}, we received ₹{paid_disp/100:,.0f} towards reservation #{safe_ref}. Remaining balance due: ₹{bal_disp/100:,.0f}. Ticket confirmation will complete automatically once full payment is received."
+            lead_msg = f"Dear {safe_rec_name}, we received ₹{paid_disp/100:,.0f} towards reservation #{safe_ref}. Remaining balance due: ₹{bal_disp/100:,.0f}. Ticket confirmation will complete once full payment is received."
         elif email_type == "trip_completed":
-            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Journey Completed: {merged_booking['title']} (#{merged_booking['reference']}) - Invoice & Certificate"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Journey Completed & Final Invoice {safe_inv_no}: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "JOURNEY COMPLETED"
             badge_color = "#0369a1"
-            lead_msg = f"Dear {safe_rec_name}, congratulations on completing your incredible journey to {safe_dest}! Your official invoice is attached for your records."
+            lead_msg = f"Dear {safe_rec_name}, congratulations on completing your journey to {safe_dest}! Your official Tax Invoice is included below and attached."
         elif email_type == "booking_cancelled":
-            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Booking Cancelled: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Booking Cancelled & Invoice {safe_inv_no}: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "BOOKING CANCELLED"
             badge_color = "#b91c1c"
             reason_note = f" Reason: {escape(merged_booking.get('cancel_reason'))}." if merged_booking.get("cancel_reason") else ""
             lead_msg = f"Dear {safe_rec_name}, reservation #{safe_ref} has been cancelled and reserved seats have been released.{reason_note}"
         else:
-            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Trip Reserved (Pending Payment): {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
+            subject = f"{'[DESK/PARTNER COPY] ' if is_agent_copy else ''}Reservation Invoice {safe_inv_no}: {merged_booking['title']} (#{merged_booking['reference']}) - TravelEasy"
             badge = "RESERVATION PENDING PAYMENT"
             badge_color = "#92400e"
             lead_msg = f"Dear {safe_rec_name}, your tour seats have been reserved. Complete remaining payment to issue final ticket confirmation."
 
-        payment_line = f"<tr><td style='color: #6a7c6f; padding: 5px 0;'>Payment Ref:</td><td style='font-weight: 600; font-family: monospace; text-align: right;'>{safe_pay_ref}</td></tr>" if safe_pay_ref else ""
-        balance_line = (
-            f"<tr><td style='color: #6a7c6f; padding: 5px 0;'>Paid So Far:</td><td style='font-weight: 700; color: #059669; text-align: right;'>₹{paid_disp/100:,.0f}</td></tr>"
-            f"<tr><td style='color: #b45309; padding: 5px 0; font-weight: 700;'>Remaining Balance Due:</td><td style='font-weight: 800; color: #b45309; text-align: right;'>₹{bal_disp/100:,.0f}</td></tr>"
-            if bal_disp > 0
+        coupon_box = (
+            f"<div style='margin: 14px 0; padding: 10px 14px; background: #ecfdf5; border: 1px dashed #10b981; border-radius: 8px; font-size: 12px; color: #065f46;'>"
+            f"🎁 <strong>Issued Reward Coupon Card:</strong> <span style='font-family: monospace; font-weight: 800;'>{escape(merged_booking['issued_coupon_code'])}</span></div>"
+            if (merged_booking.get("issued_coupon_code") and not is_agent_copy)
             else ""
+        )
+        balance_summary_row = (
+            f"<tr><td style='padding: 6px 0; color: #b45309; font-weight: 700;'>Remaining Balance Due:</td><td style='padding: 6px 0; text-align: right; color: #b45309; font-weight: 800;'>{_fmt_inr(bal_disp)}</td></tr>"
+            if bal_disp > 0
+            else "<tr><td style='padding: 6px 0; color: #166534; font-weight: 700;'>Balance Status:</td><td style='padding: 6px 0; text-align: right; color: #166534; font-weight: 800;'>PAID IN FULL (₹0)</td></tr>"
         )
 
         html = f"""
-        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 650px; margin: 0 auto; background: #ffffff; border: 1px solid #dbe4dc; border-radius: 12px; overflow: hidden; color: #1e2822;">
-          <div style="background: #193826; color: #ffffff; padding: 24px 30px; text-align: left;">
-            <div style="display: inline-block; background: #ffffff; padding: 6px 14px; border-radius: 10px; margin-bottom: 10px;">
-              <span style="font-size: 20px; font-weight: 800; color: #0073e6;">Travel</span><span style="font-size: 20px; font-weight: 800; color: #f26522;">Easy</span>
-              <span style="display: block; font-size: 10px; color: #1e2822; font-style: italic;">Travel around the world</span>
-            </div>
-            <div style="font-size: 11px; opacity: 0.85; text-transform: uppercase; letter-spacing: 1px; margin-top: 2px;">TravelEasy Travel Desk · Official E-Ticket &amp; Tax Invoice Attached</div>
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 680px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; overflow: hidden; color: #0f172a;">
+          <div style="background: #193826; color: #ffffff; padding: 24px 28px; border-bottom: 4px solid #f26522;">
+            <table style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td>
+                  <div style="display: inline-block; background: #ffffff; padding: 6px 14px; border-radius: 10px; margin-bottom: 8px;">
+                    <span style="font-size: 20px; font-weight: 800; color: #0073e6;">Travel</span><span style="font-size: 20px; font-weight: 800; color: #f26522;">Easy</span>
+                    <span style="display: block; font-size: 10px; color: #1e2822; font-style: italic;">Travel around the world</span>
+                  </div>
+                  <div style="font-size: 11px; color: #dce8dd;">SAC 998552 · Tour Package Tax Invoice</div>
+                </td>
+                <td style="text-align: right; vertical-align: top; color: #ffffff;">
+                  <div style="font-size: 17px; font-weight: 800; letter-spacing: 1px;">TAX INVOICE</div>
+                  <div style="font-size: 11.5px; color: #e2e8f0;">Invoice: <strong style="font-family: monospace;">{safe_inv_no}</strong></div>
+                  <div style="font-size: 11.5px; color: #e2e8f0;">Ref: <strong style="font-family: monospace;">#{safe_ref}</strong></div>
+                  <div style="font-size: 11.5px; color: #e2e8f0;">Date: {safe_issue_date}</div>
+                </td>
+              </tr>
+            </table>
           </div>
-          <div style="padding: 26px 30px;">
+          <div style="padding: 24px 28px;">
             <div style="display: inline-block; background: {badge_color}18; color: {badge_color}; border: 1px solid {badge_color}40; border-radius: 20px; font-size: 11px; font-weight: 800; padding: 4px 12px; text-transform: uppercase;">{badge}</div>
             <h2 style="font-size: 20px; color: #193826; margin: 12px 0 6px;">{safe_title}</h2>
-            <p style="font-size: 13px; color: #5e6d63; margin-bottom: 20px;">{lead_msg}</p>
-            
-            <div style="background: #f4f8f4; border: 1px solid #dce8dd; border-radius: 10px; padding: 18px; margin-bottom: 20px;">
-              <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Booking Reference:</td><td style="font-weight: 700; font-family: monospace; text-align: right;">#{safe_ref}</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Departure / Start Date:</td><td style="font-weight: 700; text-align: right;">{safe_travel_date} (Check-in 12:00 PM)</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Checkout / Return Date:</td><td style="font-weight: 700; text-align: right;">{safe_return_date} (Checkout 11:00 AM)</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Tour Duration:</td><td style="font-weight: 700; text-align: right;">{safe_duration}</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Party Size:</td><td style="font-weight: 700; text-align: right;">{merged_booking['travellers']} Guest(s)</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Total Amount:</td><td style="font-weight: 700; color: #193826; font-size: 15px; text-align: right;">₹{merged_booking['total_paise']/100:,.0f}</td></tr>
-                {balance_line}
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Transport Mode:</td><td style="font-weight: 700; color: #193826; text-align: right;">{safe_transport}</td></tr>
-                <tr><td style="color: #6a7c6f; padding: 5px 0;">Payment Method:</td><td style="font-weight: 600; text-align: right;">{safe_pay_method}</td></tr>
-                {payment_line}
-              </table>
-            </div>
+            <p style="font-size: 13px; color: #475569; margin: 0 0 18px;">{lead_msg}</p>
 
-            <div style="text-align: center; margin: 24px 0 16px;">
-              <a href="{escape(invoice_link)}" style="background: #095ec2; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
-                ⬇ Download Official Invoice (PDF)
+            <table style="width: 100%; border-collapse: collapse; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 16px; font-size: 12.5px;">
+              <tr>
+                <td style="width: 50%; padding: 12px 14px; vertical-align: top; border-right: 1px solid #e2e8f0;">
+                  <div style="font-size: 10px; font-weight: 800; color: #193826; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 4px;">Billed To</div>
+                  <strong>{safe_guest_name}</strong><br>
+                  Email: {safe_guest_email}<br>
+                  Phone: {safe_guest_phone}<br>
+                  Pay Ref: <span style="font-family: monospace;">{safe_pay_ref}</span>
+                </td>
+                <td style="width: 50%; padding: 12px 14px; vertical-align: top;">
+                  <div style="font-size: 10px; font-weight: 800; color: #193826; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 4px;">Trip Summary</div>
+                  <strong>{safe_dest}</strong> ({safe_duration})<br>
+                  Departure: {safe_travel_date}<br>
+                  Return: {safe_return_date}<br>
+                  Guests: {calc['adults_cnt']} Adult(s), {calc['children_cnt']} Child (2–12), {calc['infants_cnt']} Infant (0–2 Free)
+                </td>
+              </tr>
+            </table>
+
+            <table style="width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; font-size: 12.5px; margin-bottom: 16px;">
+              <thead>
+                <tr style="background: #193826; color: #ffffff;">
+                  <th style="padding: 9px 10px; text-align: left; font-size: 11px;">ITEM DESCRIPTION</th>
+                  <th style="padding: 9px 10px; text-align: right; font-size: 11px;">UNIT</th>
+                  <th style="padding: 9px 10px; text-align: right; font-size: 11px;">QTY</th>
+                  <th style="padding: 9px 10px; text-align: right; font-size: 11px;">AMOUNT</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice_rows_html}
+              </tbody>
+            </table>
+
+            <table style="width: 100%; border-collapse: collapse; background: #f4f8f4; border: 1px solid #cce3d0; padding: 12px; font-size: 12.5px; margin-bottom: 16px;">
+              <tr>
+                <td style="padding: 6px 14px; color: #475569;">Taxable Value (Excl. 5% GST)</td>
+                <td style="padding: 6px 14px; text-align: right; font-family: monospace;">{_fmt_inr(calc['taxable_paise'])}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 14px; color: #475569;">Included GST (CGST 2.5% + SGST 2.5%)</td>
+                <td style="padding: 6px 14px; text-align: right; font-family: monospace;">{_fmt_inr(calc['gst_paise'])} ({_fmt_inr(calc['cgst_paise'])} + {_fmt_inr(calc['sgst_paise'])})</td>
+              </tr>
+              <tr>
+                <td style="padding: 8px 14px; font-weight: 800; color: #193826; border-top: 1px solid #cbd5e1; font-size: 14px;">Total Package Amount</td>
+                <td style="padding: 8px 14px; text-align: right; font-weight: 800; color: #193826; border-top: 1px solid #cbd5e1; font-size: 14px; font-family: monospace;">{_fmt_inr(calc['total_paise'])}</td>
+              </tr>
+              <tr>
+                <td style="padding: 5px 14px; color: #059669; font-weight: 700;">Amount Paid So Far ({safe_pay_method})</td>
+                <td style="padding: 5px 14px; text-align: right; color: #059669; font-weight: 700; font-family: monospace;">{_fmt_inr(paid_disp)}</td>
+              </tr>
+              {balance_summary_row}
+            </table>
+            {coupon_box}
+
+            <div style="text-align: center; margin: 22px 0 14px;">
+              <a href="{escape(invoice_view_link)}" style="background: #193826; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
+                🧾 View Web Tax Invoice
               </a>
-              <a href="{escape(voucher_link)}" style="background: #193826; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
-                📄 View Travel Voucher
+              <a href="{escape(invoice_link)}" style="background: #095ec2; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
+                ⬇ Download PDF Invoice
+              </a>
+              <a href="{escape(voucher_link)}" style="background: #0f172a; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 8px; font-weight: 700; font-size: 13px; display: inline-block; margin: 4px;">
+                📄 Travel Voucher
               </a>
             </div>
-            <p style="text-align: center; font-size: 11px; color: #88998d;">Attached: <strong>{escape(invoice_filename)}</strong> · Present your voucher or PDF invoice at check-in.</p>
+            <p style="text-align: center; font-size: 11px; color: #64748b;">Attached: <strong>{escape(invoice_filename)}</strong> · Present your voucher or PDF invoice at check-in.</p>
           </div>
-          <div style="background: #f8faf8; border-top: 1px solid #e1e9e2; padding: 16px 30px; font-size: 11px; color: #6a7c6f; text-align: center;">
-            TravelEasy Travel ERP · Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202 · WhatsApp &amp; Contact: +91 95910 27265 · Email: Booking.traveleasy@gmail.com
+          <div style="background: #f8faf8; border-top: 1px solid #e1e9e2; padding: 16px 28px; font-size: 11px; color: #64748b; text-align: center;">
+            Travel Easy · Ground, Buddha Marg road, Vidhyanagar, opp. Canara Bank, Hassan, Karnataka 573202 · WhatsApp: +91 95910 27265 · Booking.traveleasy@gmail.com
           </div>
         </div>
         """
@@ -2993,6 +3145,31 @@ def customer_login() -> Any:
     return _handle_portal_login("customer")
 
 
+def _build_password_reset_email_html(recipient_name: str, email: str, role_label: str, reset_url: str) -> str:
+    return f"""
+                    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #dbe4dc; border-radius: 12px; overflow: hidden; color: #1e2822;">
+                      <div style="background: #193826; color: #ffffff; padding: 22px 28px; border-bottom: 4px solid #f26522;">
+                        <strong style="font-size: 18px;">TravelEasy Security Desk</strong>
+                        <div style="font-size: 11px; opacity: 0.85; margin-top: 3px;">Automated Password Recovery · {escape(role_label)}</div>
+                      </div>
+                      <div style="padding: 26px 28px;">
+                        <p style="font-size: 14px; margin: 0 0 12px;">Hello <strong>{escape(recipient_name)}</strong>,</p>
+                        <p style="font-size: 13.5px; color: #475569; margin: 0 0 18px;">
+                          We received a password reset request for <strong>{escape(role_label)}</strong> ({escape(email)}).
+                          Click the button below within <strong>30 minutes</strong> to set a new password:
+                        </p>
+                        <div style="text-align: center; margin: 24px 0;">
+                          <a href="{escape(reset_url)}" style="background: #095ec2; color: #ffffff; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
+                            Reset Password Securely ↗
+                          </a>
+                        </div>
+                        <p style="font-size: 11.5px; color: #64748b; word-break: break-all;">Or copy this link: {escape(reset_url)}</p>
+                        <p style="font-size: 11.5px; color: #94a3b8; margin-top: 16px;">If you did not request this reset, you can safely ignore this email — your password will remain unchanged.</p>
+                      </div>
+                    </div>
+                    """
+
+
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password() -> Any:
     portal = _normalize_portal_name(request.form.get("portal") or request.args.get("portal"))
@@ -3004,7 +3181,8 @@ def forgot_password() -> Any:
             flash("Too many reset requests. Please wait a minute and try again.", "error")
             return render_template("forgot_password.html", portal=portal), 429
         email = request.form.get("email", "").strip().lower()
-        if not email or "@" not in email or len(email) > 254:
+        local, sep, dom = email.partition("@")
+        if not email or not (sep and local and "." in dom and not dom.startswith(".") and not dom.endswith(".")) or len(email) > 254 or any(c.isspace() for c in email):
             flash("Enter a valid email address.", "error")
             return render_template("forgot_password.html", portal=portal)
 
@@ -3019,6 +3197,7 @@ def forgot_password() -> Any:
                 (email,),
             ).fetchall()
 
+        send_channels: list[tuple[str, str | None]] = []
         if matched_users:
             with immediate_tx(g.db):
                 for u in matched_users:
@@ -3036,43 +3215,53 @@ def forgot_password() -> Any:
                     reset_url = url_for("reset_password", token=token, _external=True)
                     role_label = {"admin": "Admin Portal", "agent": "Associate TravelEasy Partner Login", "customer": "Traveler Portal"}.get(u["role"], "TravelEasy")
                     subject = f"Reset Your TravelEasy Password ({role_label})"
-                    safe_name = escape(u["name"])
-                    html = f"""
-                    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #dbe4dc; border-radius: 12px; overflow: hidden; color: #1e2822;">
-                      <div style="background: #193826; color: #ffffff; padding: 22px 28px;">
-                        <strong style="font-size: 18px;">TravelEasy Security Desk</strong>
-                        <div style="font-size: 11px; opacity: 0.85; margin-top: 3px;">Automated Password Recovery · {escape(role_label)}</div>
-                      </div>
-                      <div style="padding: 26px 28px;">
-                        <p style="font-size: 14px; margin: 0 0 12px;">Hello <strong>{safe_name}</strong>,</p>
-                        <p style="font-size: 13.5px; color: #475569; margin: 0 0 18px;">
-                          We received a request to reset the password for your <strong>{escape(role_label)}</strong> account ({escape(u['email'])}).
-                          Click the button below within <strong>30 minutes</strong> to set a new password:
-                        </p>
-                        <div style="text-align: center; margin: 24px 0;">
-                          <a href="{escape(reset_url)}" style="background: #095ec2; color: #ffffff; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
-                            Reset Password Securely ↗
-                          </a>
-                        </div>
-                        <p style="font-size: 11.5px; color: #64748b; word-break: break-all;">Or copy this link: {escape(reset_url)}</p>
-                        <p style="font-size: 11.5px; color: #94a3b8; margin-top: 16px;">If you did not request this reset, you can safely ignore this email — your password will remain unchanged.</p>
-                      </div>
-                    </div>
-                    """
+                    html = _build_password_reset_email_html(u["name"], u["email"], role_label, reset_url)
+                    send_channels.append(
+                        dispatch_email(
+                            g.db,
+                            recipient_email=u["email"],
+                            recipient_name=u["name"],
+                            subject=subject,
+                            email_type="password_reset",
+                            body_html=html,
+                        )
+                    )
+                    audit(f"Password reset email sent ({u['role']})", "user", u["id"], None, {"email": u["email"], "role": u["role"]})
+        else:
+            # Always send password reset email directly to whichever email address was typed (no prior registration gate)
+            target_portal = portal if portal in ("agent", "customer") else "customer"
+            direct_token = _serializer().dumps({"kind": "direct_pw_reset", "email": email, "portal": target_portal})
+            reset_url = url_for("reset_password", token=direct_token, _external=True)
+            role_label = {"agent": "Associate TravelEasy Partner Login", "customer": "Traveler Portal"}.get(target_portal, "Traveler Portal")
+            friendly_name = local.replace(".", " ").replace("_", " ").title() or "TravelEasy User"
+            subject = f"Reset Your TravelEasy Password ({role_label})"
+            html = _build_password_reset_email_html(friendly_name, email, role_label, reset_url)
+            with immediate_tx(g.db):
+                send_channels.append(
                     dispatch_email(
                         g.db,
-                        recipient_email=u["email"],
-                        recipient_name=u["name"],
+                        recipient_email=email,
+                        recipient_name=friendly_name,
                         subject=subject,
                         email_type="password_reset",
                         body_html=html,
                     )
-                    audit(f"Password reset email sent ({u['role']})", "user", u["id"], None, {"email": u["email"], "role": u["role"]})
+                )
+                audit("Direct password reset email sent", "user", email, None, {"email": email, "portal": target_portal})
 
-        flash("If an active account matches that email address, password reset instructions have been sent to your inbox.", "success")
+        failed = next((err for ch, err in send_channels if ch == "smtp_failed"), None)
+        if any(ch == "smtp" for ch, _ in send_channels):
+            flash(f"Password reset email has been sent to {email}. Please check your inbox (and spam folder).", "success")
+        elif failed:
+            flash(f"Password reset link generated for {email}, but SMTP delivery failed ({failed}). Check Admin → Emails SMTP settings.", "error")
+        else:
+            flash(f"Password reset instructions have been dispatched to {email}.", "success")
         return redirect(url_for("forgot_password", portal=portal))
 
     return render_template("forgot_password.html", portal=portal)
+
+
+_USED_DIRECT_RESET_TOKENS: set[str] = set()
 
 
 @app.route("/reset-password/<path:token>", methods=["GET", "POST"])
@@ -3081,16 +3270,51 @@ def reset_password(token: str) -> Any:
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     user_row = None
     token_row = None
+    direct_payload = None
     if payload:
         user_row = g.db.execute("SELECT * FROM users WHERE id=?", (payload["uid"],)).fetchone()
         token_row = g.db.execute(
             "SELECT * FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at >= datetime('now')",
             (token_hash,),
         ).fetchone()
+    else:
+        try:
+            cand = _serializer().loads(token, max_age=PASSWORD_RESET_MAX_AGE)
+            if isinstance(cand, dict) and cand.get("kind") == "direct_pw_reset" and cand.get("email") and cand.get("portal") != "admin":
+                if token_hash not in _USED_DIRECT_RESET_TOKENS:
+                    direct_payload = cand
+        except (BadSignature, SignatureExpired):
+            direct_payload = None
+
     valid = False
     if user_row and token_row and payload and user_row["role"] in ("agent", "customer"):
         pwh_sig = hashlib.sha256(str(user_row["password_hash"]).encode("utf-8")).hexdigest()[:16]
         valid = secrets.compare_digest(pwh_sig, str(payload.get("pwh", "")))
+    elif direct_payload:
+        valid = True
+        d_email = str(direct_payload["email"]).strip().lower()
+        d_portal = str(direct_payload.get("portal") or "customer")
+        if d_portal in ("agent", "customer"):
+            existing_row = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND role=? AND COALESCE(is_active,1)=1",
+                (d_email, d_portal),
+            ).fetchone()
+        else:
+            existing_row = g.db.execute(
+                "SELECT * FROM users WHERE LOWER(email)=LOWER(?) AND role IN ('agent','customer') AND COALESCE(is_active,1)=1",
+                (d_email,),
+            ).fetchone()
+        target_ctx = existing_row if existing_row else {
+            "id": None,
+            "email": d_email,
+            "name": d_email.split("@")[0].replace(".", " ").title(),
+            "role": d_portal if d_portal in ("agent", "customer") else "customer",
+        }
+    else:
+        target_ctx = user_row
+
+    if payload and user_row:
+        target_ctx = user_row
 
     if not valid:
         flash("That password reset link is invalid, expired, or has already been used. Please request a new one.", "error")
@@ -3101,25 +3325,52 @@ def reset_password(token: str) -> Any:
         confirm = request.form.get("password_confirm", "")
         if len(password) < 8:
             flash("Choose a new password with at least 8 characters.", "error")
-            return render_template("reset_password.html", token=token, target_user=user_row)
+            return render_template("reset_password.html", token=token, target_user=target_ctx)
         if password != confirm:
             flash("Passwords do not match.", "error")
-            return render_template("reset_password.html", token=token, target_user=user_row)
+            return render_template("reset_password.html", token=token, target_user=target_ctx)
+        pw_hash = generate_password_hash(password)
         with immediate_tx(g.db):
-            g.db.execute(
-                "UPDATE users SET password_hash=?, reset_token=NULL, reset_expires_at=NULL WHERE id=?",
-                (generate_password_hash(password), user_row["id"]),
-            )
-            g.db.execute(
-                "UPDATE password_reset_tokens SET used_at=datetime('now') WHERE id=?",
-                (token_row["id"],),
-            )
-            audit(f"Password reset completed ({user_row['role']})", "user", user_row["id"], None, {"role": user_row["role"]})
+            if user_row and token_row:
+                g.db.execute(
+                    "UPDATE users SET password_hash=?, reset_token=NULL, reset_expires_at=NULL WHERE id=?",
+                    (pw_hash, user_row["id"]),
+                )
+                g.db.execute(
+                    "UPDATE password_reset_tokens SET used_at=datetime('now') WHERE id=?",
+                    (token_row["id"],),
+                )
+                target_role = user_row["role"]
+                audit(f"Password reset completed ({target_role})", "user", user_row["id"], None, {"role": target_role})
+            else:
+                d_email = str(direct_payload["email"]).strip().lower()
+                d_portal = str(direct_payload.get("portal") or "customer")
+                target_role = d_portal if d_portal in ("agent", "customer") else "customer"
+                upd_rows = g.db.execute(
+                    "SELECT id, role FROM users WHERE LOWER(email)=LOWER(?) AND role IN ('agent','customer') AND COALESCE(is_active,1)=1",
+                    (d_email,),
+                ).fetchall()
+                if upd_rows:
+                    for r in upd_rows:
+                        g.db.execute(
+                            "UPDATE users SET password_hash=?, reset_token=NULL, reset_expires_at=NULL WHERE id=?",
+                            (pw_hash, r["id"]),
+                        )
+                        target_role = r["role"]
+                else:
+                    friendly = d_email.split("@")[0].replace(".", " ").title() or "TravelEasy Traveller"
+                    g.db.execute(
+                        "INSERT INTO users(name, email, password_hash, role) VALUES (?, ?, ?, 'customer')",
+                        (friendly[:80], d_email, pw_hash),
+                    )
+                    target_role = "customer"
+                _USED_DIRECT_RESET_TOKENS.add(token_hash)
+                audit(f"Direct password reset completed ({target_role})", "user", d_email, None, {"role": target_role})
         flash("Your password has been reset successfully. You can now sign in with your new password.", "success")
-        target_endpoint = {"admin": "admin_login", "agent": "partner_login", "customer": "customer_login"}.get(user_row["role"], "login")
+        target_endpoint = {"admin": "admin_login", "agent": "partner_login", "customer": "customer_login"}.get(target_role, "login")
         return redirect(url_for(target_endpoint))
 
-    return render_template("reset_password.html", token=token, target_user=user_row)
+    return render_template("reset_password.html", token=token, target_user=target_ctx)
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -4048,10 +4299,7 @@ def _prepare_booking_doc_context(booking_row: sqlite3.Row) -> dict[str, Any]:
     booking_dict["inclusions_list"] = inclusions_list
     booking_dict["exclusions_list"] = exclusions_list
     booking_dict["itinerary_days"] = itinerary_days
-    pax_info = get_booking_pax_map(g.db).get(booking_dict.get("reference") or "", {})
-    booking_dict["adults"] = int(pax_info.get("adults") or booking_dict.get("travellers") or 1)
-    booking_dict["children_2_12"] = int(pax_info.get("children_2_12") or 0)
-    booking_dict["infants_0_2"] = int(pax_info.get("infants_0_2") or 0)
+    _attach_booking_doc_fields(g.db, booking_dict)
     return booking_dict
 
 

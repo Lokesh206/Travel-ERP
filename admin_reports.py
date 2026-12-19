@@ -1097,57 +1097,121 @@ def _esc_pdf(val: Any) -> str:
     return str(val or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def compute_invoice_breakdown(booking: dict[str, Any]) -> dict[str, Any]:
+    """Compute consistent, exact pax, line-item, GST, and balance figures for Web, PDF, and Email invoices."""
+    paying_pax = max(1, int(booking.get("travellers") or 1))
+    children_cnt = min(max(0, int(booking.get("children_2_12") or 0)), max(0, paying_pax - 1))
+    adults_cnt = max(1, paying_pax - children_cnt)
+    infants_cnt = max(0, int(booking.get("infants_0_2") or 0))
+    total_guests = adults_cnt + children_cnt + infants_cnt
+
+    total_paise = max(0, int(booking.get("total_paise") or 0))
+    discount_paise = max(0, int(booking.get("discount_paise") or 0))
+    gross_before_disc = total_paise + discount_paise
+
+    transport_mode = str(booking.get("transport_mode") or "Package Standard").strip()
+    is_standard_transport = transport_mode.lower() in (
+        "",
+        "package standard",
+        "standard transfers",
+        "standard package transfers",
+        "skip vehicle / self-arranged",
+        "self-arranged",
+        "no transport",
+    )
+    unit_pkg_paise = max(0, int(booking.get("price_paise") or 0))
+    if not is_standard_transport and unit_pkg_paise > 0 and (unit_pkg_paise * paying_pax) < gross_before_disc:
+        base_total_paise = unit_pkg_paise * paying_pax
+        transport_paise = gross_before_disc - base_total_paise
+    else:
+        base_total_paise = gross_before_disc
+        transport_paise = 0
+
+    unit_fare_paise = unit_pkg_paise if (transport_paise > 0 and unit_pkg_paise > 0) else (base_total_paise // paying_pax)
+    adults_total_paise = (base_total_paise * adults_cnt) // paying_pax
+    children_total_paise = max(0, base_total_paise - adults_total_paise)
+
+    taxable_paise = round(total_paise / 1.05) if total_paise > 0 else 0
+    gst_paise = max(0, total_paise - taxable_paise)
+    cgst_paise = gst_paise // 2
+    sgst_paise = gst_paise - cgst_paise
+
+    paid_raw = booking.get("paid_paise")
+    paid_paise = max(0, int(paid_raw if paid_raw is not None else total_paise))
+    bal_raw = booking.get("balance_paise")
+    balance_paise = max(0, int(bal_raw if bal_raw is not None else max(0, total_paise - paid_paise)))
+
+    return {
+        "paying_pax": paying_pax,
+        "adults_cnt": adults_cnt,
+        "children_cnt": children_cnt,
+        "infants_cnt": infants_cnt,
+        "total_guests": total_guests,
+        "total_paise": total_paise,
+        "discount_paise": discount_paise,
+        "gross_before_disc": gross_before_disc,
+        "base_total_paise": base_total_paise,
+        "transport_paise": transport_paise,
+        "transport_mode": transport_mode,
+        "unit_fare_paise": unit_fare_paise,
+        "adults_total_paise": adults_total_paise,
+        "children_total_paise": children_total_paise,
+        "taxable_paise": taxable_paise,
+        "gst_paise": gst_paise,
+        "cgst_paise": cgst_paise,
+        "sgst_paise": sgst_paise,
+        "paid_paise": paid_paise,
+        "balance_paise": balance_paise,
+    }
+
+
 def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
-    """Generate a clean text-type official TravelEasy Tax Invoice PDF using ReportLab."""
+    """Generate an executive TravelEasy Tax Invoice PDF using ReportLab."""
     buf = BytesIO()
     doc = SimpleDocTemplate(
         buf,
         pagesize=A4,
-        leftMargin=16 * mm,
-        rightMargin=16 * mm,
-        topMargin=14 * mm,
-        bottomMargin=14 * mm,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=13 * mm,
+        bottomMargin=13 * mm,
     )
     styles = getSampleStyleSheet()
-    mono_title = ParagraphStyle("InvTextTitle", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=16, leading=19, textColor=colors.HexColor("#0F172A"))
-    mono_sub = ParagraphStyle("InvTextSub", parent=styles["Normal"], fontName="Courier", fontSize=8, leading=11, textColor=colors.HexColor("#475569"))
-    sec_tag = ParagraphStyle("InvTag", parent=styles["Normal"], fontName="Courier-Bold", fontSize=8.5, leading=11, textColor=colors.HexColor("#334155"), spaceBefore=4, spaceAfter=3)
-    cell_txt = ParagraphStyle("InvTxt", parent=styles["Normal"], fontName="Courier", fontSize=8.5, leading=12, textColor=colors.HexColor("#0F172A"))
-    cell_txt_b = ParagraphStyle("InvTxtB", parent=cell_txt, fontName="Courier-Bold")
+    emerald = colors.HexColor("#193826")
+    slate_dark = colors.HexColor("#0F172A")
+    slate_muted = colors.HexColor("#475569")
+    border_soft = colors.HexColor("#CBD5E1")
+    surface_soft = colors.HexColor("#F4F8F4")
+
+    hdr_brand = ParagraphStyle("InvHdrBrand", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=21, textColor=colors.white)
+    hdr_sub = ParagraphStyle("InvHdrSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8, leading=11, textColor=colors.HexColor("#DCE8DD"))
+    hdr_inv = ParagraphStyle("InvHdrRight", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, leading=12, alignment=2, textColor=colors.white)
+    sec_tag = ParagraphStyle("InvTag", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8.5, leading=11, textColor=emerald, spaceBefore=3, spaceAfter=4)
+    cell_txt = ParagraphStyle("InvTxt", parent=styles["Normal"], fontName="Helvetica", fontSize=8.7, leading=12.5, textColor=slate_dark)
+    cell_txt_b = ParagraphStyle("InvTxtB", parent=cell_txt, fontName="Helvetica-Bold")
     cell_num = ParagraphStyle("InvNum", parent=cell_txt, alignment=2)
     cell_num_b = ParagraphStyle("InvNumB", parent=cell_txt_b, alignment=2)
-    tbl_hdr_l = ParagraphStyle("InvTHL", parent=styles["Normal"], fontName="Courier-Bold", fontSize=8.5, textColor=colors.HexColor("#0F172A"))
+    tbl_hdr_l = ParagraphStyle("InvTHL", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8.2, textColor=colors.white)
     tbl_hdr_r = ParagraphStyle("InvTHR", parent=tbl_hdr_l, alignment=2)
-    muted_txt = ParagraphStyle("InvMut", parent=styles["Normal"], fontName="Courier", fontSize=7.5, leading=10.5, textColor=colors.HexColor("#475569"))
+    muted_txt = ParagraphStyle("InvMut", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=11, textColor=slate_muted)
 
+    calc = compute_invoice_breakdown(booking)
     ref = booking.get("reference", "N/A")
     inv_no = booking.get("invoice_number") or f"INV-{ref}"
-    status = str(booking.get("status", "confirmed")).upper()
+    status_raw = str(booking.get("status", "confirmed")).lower()
+    if status_raw == "confirmed":
+        status_label = "CONFIRMED"
+        status_hex = "#166534"
+    elif status_raw == "cancelled":
+        status_label = "CANCELLED"
+        status_hex = "#B91C1C"
+    elif calc["balance_paise"] > 0 and calc["paid_paise"] > 0:
+        status_label = "ADVANCE PAID · BALANCE DUE"
+        status_hex = "#B45309"
+    else:
+        status_label = status_raw.upper()
+        status_hex = "#334155"
     issue_date = str(booking.get("created_at") or date.today().isoformat())[:10]
-
-    travellers = max(1, int(booking.get("travellers") or 1))
-    adults_cnt = max(1, int(booking.get("adults") or travellers))
-    children_cnt = max(0, int(booking.get("children_2_12") or 0))
-    infants_cnt = max(0, int(booking.get("infants_0_2") or 0))
-
-    total_paise = int(booking.get("total_paise") or 0)
-    discount_paise = int(booking.get("discount_paise") or 0)
-    gross_before_disc = total_paise + discount_paise
-    unit_pkg_paise = int(booking.get("price_paise") or 0)
-    base_total_paise = unit_pkg_paise * travellers if unit_pkg_paise > 0 else gross_before_disc
-    if base_total_paise > gross_before_disc:
-        base_total_paise = gross_before_disc
-    transport_paise = max(0, gross_before_disc - base_total_paise)
-
-    transport_mode_str = str(booking.get("transport_mode") or "Standard Transfers")
-    is_flight = "flight" in transport_mode_str.lower()
-    is_skip_transport = any(k in transport_mode_str.lower() for k in ("skip", "self", "no transport"))
-
-    taxable_paise = round(total_paise / 1.05) if not is_flight else round(total_paise / 1.05)
-    gst_paise = max(0, total_paise - taxable_paise)
-    cgst_paise = gst_paise // 2
-    sgst_paise = gst_paise - cgst_paise
-    tr_label = "Air Transfers (SAC 998551)" if (transport_paise > 0 and is_flight) else ("Self-Arranged (Rs. 0)" if is_skip_transport else "Road / Vehicle Transfers (SAC 9967)")
 
     guest_name = booking.get("guest_name") or booking.get("customer_name") or "Valued Traveller"
     guest_email = booking.get("guest_email") or booking.get("customer_email") or "-"
@@ -1157,207 +1221,236 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
     banner = Table(
         [[
             Paragraph(
-                "TRAVELEASY TRAVEL ERP<br/>"
-                "<font name='Courier' size=8 color='#475569'>GROUND, BUDDHA MARG RD, VIDHYANAGAR, HASSAN 573202 | WHATSAPP: +91 95910 27265 | BOOKING.TRAVELEASY@GMAIL.COM<br/>"
-                "SAC 998552 TOUR PACKAGE SERVICES | COMPUTER-GENERATED TAX INVOICE</font>",
-                mono_title,
+                "<b><font color='#FFFFFF'>Travel</font><font color='#FDBA74'>Easy</font></b>"
+                " <font size=9 color='#DCE8DD'>· Travel Around the World</font><br/>"
+                "<font size=8 color='#DCE8DD'>Travel Easy · Ground, Buddha Marg Rd, Vidhyanagar, Opp. Canara Bank, Hassan, Karnataka 573202<br/>"
+                "WhatsApp: +91 95910 27265 &nbsp;|&nbsp; Booking.traveleasy@gmail.com &nbsp;|&nbsp; SAC 998552</font>",
+                hdr_brand,
             ),
             Paragraph(
-                f"<b><font size=12>TAX INVOICE</font></b><br/>"
-                f"INVOICE : {_esc_pdf(inv_no)}<br/>"
-                f"REF NO. : #{_esc_pdf(ref)}<br/>"
-                f"DATE    : {_esc_pdf(issue_date)}<br/>"
-                f"STATUS  : {_esc_pdf(status)}",
-                ParagraphStyle("InvRightText", parent=cell_txt, alignment=2, leading=11.5),
+                f"<b><font size=13>TAX INVOICE</font></b><br/>"
+                f"Invoice No : <b>{_esc_pdf(inv_no)}</b><br/>"
+                f"Booking Ref: <b>#{_esc_pdf(ref)}</b><br/>"
+                f"Issue Date : <b>{_esc_pdf(issue_date)}</b><br/>"
+                f"Status     : <b><font color='{status_hex if status_raw == 'cancelled' else '#FDE68A'}'>{_esc_pdf(status_label)}</font></b>",
+                hdr_inv,
             ),
         ]],
-        colWidths=[110 * mm, 68 * mm],
+        colWidths=[112 * mm, 68 * mm],
     )
     banner.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 2),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-        ("LINEBELOW", (0, 0), (-1, -1), 1.6, colors.HexColor("#0F172A")),
+        ("BACKGROUND", (0, 0), (-1, -1), emerald),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+        ("LINEBELOW", (0, 0), (-1, -1), 2.2, colors.HexColor("#F26522")),
     ]))
 
     meta_tbl = Table(
         [[
             Paragraph(
-                f"<b>BILLED TO (TRAVELLER)</b><br/>"
-                f"{_esc_pdf(guest_name)}<br/>"
+                f"<font color='#193826'><b>BILLED TO (TRAVELLER)</b></font><br/>"
+                f"<b>{_esc_pdf(guest_name)}</b><br/>"
                 f"Email : {_esc_pdf(guest_email)}<br/>"
                 f"Phone : {_esc_pdf(guest_phone)}<br/>"
-                f"Method: {_esc_pdf(booking.get('payment_method') or 'Online Payment')}<br/>"
-                f"PayRef: {_esc_pdf(booking.get('payment_ref') or 'Verified')}",
+                f"Method: {_esc_pdf(booking.get('payment_method') or 'Online Checkout')}<br/>"
+                f"PayRef: {_esc_pdf(booking.get('payment_ref') or 'Online Verified')}",
                 cell_txt,
             ),
             Paragraph(
-                f"<b>JOURNEY &amp; CHANNEL</b><br/>"
-                f"Package : {_esc_pdf(booking.get('title'))} ({_esc_pdf(booking.get('destination'))})<br/>"
+                f"<font color='#193826'><b>JOURNEY &amp; CHANNEL DETAILS</b></font><br/>"
+                f"<b>{_esc_pdf(booking.get('title'))}</b> ({_esc_pdf(booking.get('destination'))})<br/>"
                 f"Dates   : {_esc_pdf(booking.get('travel_date'))} to {_esc_pdf(booking.get('return_date') or booking.get('travel_date'))}<br/>"
                 f"Duration: {_esc_pdf(booking.get('duration'))}<br/>"
-                f"Vehicle : {_esc_pdf(transport_mode_str)}<br/>"
+                f"Mode    : {_esc_pdf(calc['transport_mode'])}<br/>"
                 f"Channel : {_esc_pdf(agent_label)}",
                 cell_txt,
             ),
         ]],
-        colWidths=[89 * mm, 89 * mm],
+        colWidths=[88 * mm, 92 * mm],
     )
     meta_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ("BOX", (0, 0), (0, 0), 0.6, border_soft),
+        ("BOX", (1, 0), (1, 0), 0.6, border_soft),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ("LINEBELOW", (0, 0), (-1, -1), 0.7, colors.HexColor("#94A3B8")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
 
     pax_banner = Table(
         [[
             Paragraph(
-                f"<b>PASSENGER AGE BREAKDOWN:</b> "
-                f"Adults (12+ yrs): <b>{adults_cnt}</b> &nbsp;|&nbsp; "
-                f"Children (2-12 yrs, Normal Charges): <b>{children_cnt}</b> &nbsp;|&nbsp; "
-                f"Infants (0-2 yrs, FREE Rs. 0): <b>{infants_cnt}</b> &nbsp;|&nbsp; "
-                f"Total Guests: <b>{adults_cnt + children_cnt + infants_cnt}</b> ({travellers} Paying)",
+                f"<font color='#193826'><b>PASSENGER BREAKDOWN:</b></font> &nbsp;"
+                f"Adults (12+ yrs): <b>{calc['adults_cnt']}</b> &nbsp;|&nbsp; "
+                f"Children (2–12 yrs · Normal Fare): <b>{calc['children_cnt']}</b> &nbsp;|&nbsp; "
+                f"Infants (0–2 yrs · FREE Rs. 0): <b>{calc['infants_cnt']}</b> &nbsp;|&nbsp; "
+                f"Total Guests: <b>{calc['total_guests']}</b> ({calc['paying_pax']} Paying)",
                 cell_txt,
             )
         ]],
-        colWidths=[178 * mm],
+        colWidths=[180 * mm],
     )
     pax_banner.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#0F172A")),
-        ("PADDING", (0, 0), (-1, -1), 6),
+        ("BACKGROUND", (0, 0), (-1, -1), surface_soft),
+        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#BBF7D0")),
+        ("PADDING", (0, 0), (-1, -1), 7),
     ]))
-
-    unit_disp_paise = unit_pkg_paise if unit_pkg_paise > 0 else (base_total_paise // travellers)
-    adults_total_paise = (base_total_paise * adults_cnt) // travellers
-    children_total_paise = max(0, base_total_paise - adults_total_paise)
 
     items_rows: list[list[Any]] = [
         [
-            Paragraph("ITEM DESCRIPTION", tbl_hdr_l),
+            Paragraph("ITEM DESCRIPTION &amp; SAC CODE", tbl_hdr_l),
             Paragraph("UNIT FARE", tbl_hdr_r),
             Paragraph("QTY", tbl_hdr_r),
             Paragraph("AMOUNT (INR)", tbl_hdr_r),
         ],
         [
-            Paragraph(f"<b>01. Tour Package - Adults (12+ yrs)</b><br/><font size=7.5 color='#475569'>{_esc_pdf(booking.get('title'))} | SAC 998552</font>", cell_txt),
-            Paragraph(format_inr_text(unit_disp_paise), cell_num),
-            Paragraph(str(adults_cnt), cell_num),
-            Paragraph(format_inr_text(adults_total_paise), cell_num_b),
+            Paragraph(
+                f"<b>01. Tour Package — Adults (12+ yrs)</b><br/>"
+                f"<font size=7.5 color='#475569'>{_esc_pdf(booking.get('title'))} ({_esc_pdf(booking.get('destination'))}) · SAC 998552</font>",
+                cell_txt,
+            ),
+            Paragraph(format_inr_text(calc["unit_fare_paise"]), cell_num),
+            Paragraph(str(calc["adults_cnt"]), cell_num),
+            Paragraph(format_inr_text(calc["adults_total_paise"]), cell_num_b),
         ],
     ]
-    if children_cnt > 0:
+    item_no = 2
+    if calc["children_cnt"] > 0:
         items_rows.append([
-            Paragraph("<b>02. Tour Package - Children (2-12 yrs)</b><br/><font size=7.5 color='#475569'>Above 2 yrs normal per-person charges | SAC 998552</font>", cell_txt),
-            Paragraph(format_inr_text(unit_disp_paise), cell_num),
-            Paragraph(str(children_cnt), cell_num),
-            Paragraph(format_inr_text(children_total_paise), cell_num_b),
+            Paragraph(
+                f"<b>0{item_no}. Tour Package — Children (2–12 yrs)</b><br/>"
+                f"<font size=7.5 color='#475569'>Above 2 years normal per-person charges · SAC 998552</font>",
+                cell_txt,
+            ),
+            Paragraph(format_inr_text(calc["unit_fare_paise"]), cell_num),
+            Paragraph(str(calc["children_cnt"]), cell_num),
+            Paragraph(format_inr_text(calc["children_total_paise"]), cell_num_b),
         ])
-    if infants_cnt > 0:
-        inf_idx = "03" if children_cnt > 0 else "02"
+        item_no += 1
+    if calc["infants_cnt"] > 0:
         items_rows.append([
-            Paragraph(f"<b>{inf_idx}. Infant Traveller (0-2 yrs)</b><br/><font size=7.5 color='#047857'>0-2 yrs infant complimentary travel (Rs. 0 package &amp; transport)</font>", cell_txt),
+            Paragraph(
+                f"<b>0{item_no}. Infant Traveller (0–2 yrs)</b><br/>"
+                f"<font size=7.5 color='#047857'>0–2 yrs infant complimentary travel (Rs. 0 charge)</font>",
+                cell_txt,
+            ),
             Paragraph("Rs. 0", cell_num),
-            Paragraph(str(infants_cnt), cell_num),
+            Paragraph(str(calc["infants_cnt"]), cell_num),
             Paragraph("FREE (Rs. 0)", ParagraphStyle("InvFree", parent=cell_num_b, textColor=colors.HexColor("#047857"))),
         ])
-    items_rows.append([
-        Paragraph(f"<b>Transportation &amp; Transfers</b><br/><font size=7.5 color='#475569'>{_esc_pdf(transport_mode_str)} | {_esc_pdf(tr_label)}</font>", cell_txt),
-        Paragraph(format_inr_text(transport_paise // travellers) if transport_paise else "Rs. 0", cell_num),
-        Paragraph(str(travellers), cell_num),
-        Paragraph(format_inr_text(transport_paise), cell_num_b),
-    ])
-    if discount_paise > 0:
+        item_no += 1
+    if calc["transport_paise"] > 0:
         items_rows.append([
-            Paragraph(f"<b>Coupon Discount ({_esc_pdf(booking.get('coupon_code') or 'PROMO')})</b><br/><font size=7.5 color='#047857'>Single-use / promotional voucher applied</font>", cell_txt),
+            Paragraph(
+                f"<b>0{item_no}. Transportation &amp; Transfers</b><br/>"
+                f"<font size=7.5 color='#475569'>{_esc_pdf(calc['transport_mode'])} · SAC 9967</font>",
+                cell_txt,
+            ),
+            Paragraph(format_inr_text(calc["transport_paise"] // calc["paying_pax"]), cell_num),
+            Paragraph(str(calc["paying_pax"]), cell_num),
+            Paragraph(format_inr_text(calc["transport_paise"]), cell_num_b),
+        ])
+    if calc["discount_paise"] > 0:
+        items_rows.append([
+            Paragraph(
+                f"<b>Coupon Discount ({_esc_pdf(booking.get('coupon_code') or 'PROMO')})</b><br/>"
+                f"<font size=7.5 color='#047857'>Single-use / promotional voucher deduction</font>",
+                cell_txt,
+            ),
             Paragraph("-", cell_num),
             Paragraph("1", cell_num),
-            Paragraph(f"-{format_inr_text(discount_paise)}", ParagraphStyle("InvDisc", parent=cell_num_b, textColor=colors.HexColor("#047857"))),
+            Paragraph(f"-{format_inr_text(calc['discount_paise'])}", ParagraphStyle("InvDisc", parent=cell_num_b, textColor=colors.HexColor("#047857"))),
         ])
-    items_rows.extend([
-        [
-            Paragraph("Taxable Value (Excl. GST)", muted_txt),
-            Paragraph("", cell_num),
-            Paragraph("", cell_num),
-            Paragraph(format_inr_text(taxable_paise), ParagraphStyle("InvTaxMut", parent=muted_txt, alignment=2)),
-        ],
-        [
-            Paragraph(f"Included GST (CGST {format_inr_text(cgst_paise)} + SGST {format_inr_text(sgst_paise)})", muted_txt),
-            Paragraph("", cell_num),
-            Paragraph("", cell_num),
-            Paragraph(format_inr_text(gst_paise), ParagraphStyle("InvTaxMut2", parent=muted_txt, alignment=2)),
-        ],
-        [
-            Paragraph("<b>TOTAL AMOUNT (INR · ALL TAXES INCLUDED)</b>", cell_txt_b),
-            Paragraph("", cell_num),
-            Paragraph("", cell_num),
-            Paragraph(f"<b>{format_inr_text(total_paise)}</b>", ParagraphStyle("InvGT", parent=cell_num_b, fontSize=10.5)),
-        ],
-        [
-            Paragraph("Amount Paid So Far", muted_txt),
-            Paragraph("", cell_num),
-            Paragraph("", cell_num),
-            Paragraph(format_inr_text(int(booking.get("paid_paise") if booking.get("paid_paise") is not None else total_paise)), cell_num_b),
-        ],
-        [
-            Paragraph("<b>REMAINING BALANCE DUE</b>" if int(booking.get("balance_paise") or 0) > 0 else "Remaining Balance Due", cell_txt_b if int(booking.get("balance_paise") or 0) > 0 else muted_txt),
-            Paragraph("", cell_num),
-            Paragraph("", cell_num),
-            Paragraph(format_inr_text(int(booking.get("balance_paise") or 0)), cell_num_b),
-        ],
-    ])
 
-    items_tbl = Table(items_rows, colWidths=[94 * mm, 30 * mm, 14 * mm, 40 * mm], repeatRows=1)
+    items_tbl = Table(items_rows, colWidths=[96 * mm, 30 * mm, 14 * mm, 40 * mm], repeatRows=1)
     items_tbl.setStyle(TableStyle([
-        ("LINEABOVE", (0, 0), (-1, 0), 1.4, colors.HexColor("#0F172A")),
-        ("LINEBELOW", (0, 0), (-1, 0), 1.2, colors.HexColor("#0F172A")),
-        ("LINEBELOW", (0, 1), (-1, -2), 0.4, colors.HexColor("#CBD5E1")),
-        ("LINEABOVE", (0, -1), (-1, -1), 1.4, colors.HexColor("#0F172A")),
-        ("LINEBELOW", (0, -1), (-1, -1), 1.4, colors.HexColor("#0F172A")),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F8FAFC")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 5.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
+        ("BACKGROUND", (0, 0), (-1, 0), emerald),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.5, border_soft),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+
+    coupon_note = (
+        f"<br/><br/><font color='#047857'><b>ISSUED COUPON CARD:</b></font> <b>{_esc_pdf(booking.get('issued_coupon_code'))}</b>"
+        if booking.get("issued_coupon_code")
+        else ""
+    )
+    if calc["balance_paise"] > 0:
+        bal_line = f"<font color='#B45309'><b>REMAINING BALANCE DUE: {format_inr_text(calc['balance_paise'])}</b></font>"
+    else:
+        bal_line = "<font color='#166534'><b>PAYMENT STATUS: SETTLED IN FULL (Rs. 0 DUE)</b></font>"
+
+    summary_tbl = Table(
+        [[
+            Paragraph(
+                f"<font color='#193826'><b>GST &amp; TAX COMPLIANCE (SAC 998552)</b></font><br/>"
+                f"Taxable Value (Excl. GST) : {format_inr_text(calc['taxable_paise'])}<br/>"
+                f"CGST (2.5%) : {format_inr_text(calc['cgst_paise'])} &nbsp;|&nbsp; SGST (2.5%) : {format_inr_text(calc['sgst_paise'])}<br/>"
+                f"Total GST (5% Included) : <b>{format_inr_text(calc['gst_paise'])}</b>"
+                f"{coupon_note}",
+                muted_txt,
+            ),
+            Paragraph(
+                f"<b>TOTAL PACKAGE AMOUNT : {format_inr_text(calc['total_paise'])}</b><br/>"
+                f"<font color='#166534'>Amount Paid So Far : <b>{format_inr_text(calc['paid_paise'])}</b></font><br/>"
+                f"{bal_line}",
+                ParagraphStyle("InvPaySummary", parent=cell_txt, alignment=2, leading=15),
+            ),
+        ]],
+        colWidths=[96 * mm, 84 * mm],
+    )
+    summary_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ("BOX", (0, 0), (-1, -1), 0.9, emerald),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
     ]))
 
     footer_tbl = Table(
         [[
             Paragraph(
-                "<b>TERMS &amp; AGE POLICY:</b> Infants aged 0-2 yrs travel FREE (Rs. 0). Children aged 2-12 yrs &amp; Adults 12+ yrs carry normal per-person charges. "
-                "Minimum Rs. 11,999 compulsory booking payment confirms reservation and issues a private single-use Coupon Card. "
-                "Cancellations: &ge;15d 100%, 7-14d 75%, 2-6d 50%, &lt;48h 0%.",
+                "<b>TERMS &amp; AGE POLICY:</b> 0–2 yrs Infants travel FREE (Rs. 0). 2–12 yrs Children &amp; 12+ Adults carry normal charges. "
+                "Minimum Rs. 11,999 compulsory booking payment confirms reservation; balances remain due until full settlement. "
+                "Cancellations: &ge;15d 100%, 7–14d 75%, 2–6d 50%, &lt;48h 0%.",
                 muted_txt,
             ),
             Paragraph(
-                "<b>FOR TRAVELEASY TRAVEL ERP</b><br/><br/>__________________________<br/>Authorized Signatory",
+                "<b>FOR TRAVELEASY TRAVEL ERP</b><br/><br/>__________________________<br/>Authorized Digital Signatory",
                 ParagraphStyle("InvSign", parent=muted_txt, alignment=2),
             ),
         ]],
-        colWidths=[126 * mm, 52 * mm],
+        colWidths=[126 * mm, 54 * mm],
     )
     footer_tbl.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("LINEABOVE", (0, 0), (-1, 0), 0.7, colors.HexColor("#94A3B8")),
+        ("LINEABOVE", (0, 0), (-1, 0), 0.7, border_soft),
     ]))
 
     elements: list[Any] = [
         banner,
+        Spacer(1, 8),
         meta_tbl,
         Spacer(1, 7),
         pax_banner,
         Spacer(1, 9),
-        Paragraph("ITEMIZED TEXT-TYPE FARE &amp; TAX LEDGER", sec_tag),
+        Paragraph("ITEMIZED FARE &amp; TAX LEDGER", sec_tag),
         items_tbl,
+        Spacer(1, 9),
+        summary_tbl,
         Spacer(1, 14),
         footer_tbl,
     ]
