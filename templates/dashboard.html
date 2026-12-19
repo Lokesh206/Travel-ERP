@@ -7107,7 +7107,7 @@
       const origText = btn ? btn.textContent : '';
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Processing Booking…';
+        btn.textContent = 'Opening Razorpay…';
       }
       let timerId = null;
       let settled = false;
@@ -7115,47 +7115,23 @@
       const fetchTimeout = setTimeout(() => ctrl.abort(), 20000);
       try {
         const csrfVal = form ? (form.querySelector('input[name="csrf_token"]')?.value || '') : '';
-        const orderRes = await fetch('/api/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
-          body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() }),
-          signal: ctrl.signal
-        });
+        const [orderRes] = await Promise.all([
+          fetch('/api/create-order', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
+            body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-' + Date.now() }),
+            signal: ctrl.signal
+          }),
+          ensureRazorpayLoaded()
+        ]);
         clearTimeout(fetchTimeout);
         const orderData = await parseDashboardJson(orderRes);
         if (!orderRes.ok || !orderData.order_id) {
-          throw new Error(orderData.error || `Could not create payment order (HTTP ${orderRes.status}).`);
+          throw new Error(orderData.error || `Could not create Razorpay order (HTTP ${orderRes.status}).`);
         }
-        if (orderData.direct_verified && orderData.payment_id && orderData.signature) {
-          settled = true;
-          if (pendingBookingId) {
-            const verRes = await fetch('/api/verify-payment', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
-              body: JSON.stringify({
-                razorpay_payment_id: orderData.payment_id,
-                razorpay_order_id: orderData.order_id,
-                razorpay_signature: orderData.signature,
-                payment_ok: true,
-                booking_id: pendingBookingId
-              })
-            });
-            const verData = await parseDashboardJson(verRes);
-            if (!verRes.ok || !verData.verified) throw new Error(verData.error || 'Booking confirmation failed.');
-            showDashboardPaymentBanner(verData.message || '✓ Payment recorded! Updating booking status…', false);
-            window.location.reload();
-            return;
-          }
-          form.querySelector('input[name="razorpay_payment_id"]').value = orderData.payment_id;
-          form.querySelector('input[name="razorpay_order_id"]').value = orderData.order_id;
-          form.querySelector('input[name="razorpay_signature"]').value = orderData.signature;
-          form.submit();
-          return;
-        }
-        await ensureRazorpayLoaded();
         const activeKeyId = orderData.key_id || RAZORPAY_KEY_ID;
         if (!activeKeyId) {
-          throw new Error('Payment gateway Key ID is not configured on server.');
+          throw new Error('Razorpay Key ID is not configured on server.');
         }
 
         const rzp = new Razorpay({

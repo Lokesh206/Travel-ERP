@@ -2113,7 +2113,7 @@
         const csrfVal = tripBookingForm.querySelector('input[name="csrf_token"]')?.value || '';
         if (payBtn) {
           payBtn.disabled = true;
-          payBtn.textContent = 'Processing Booking…';
+          payBtn.textContent = 'Opening Razorpay…';
         }
 
         const ctrl = new AbortController();
@@ -2121,38 +2121,31 @@
         let expiredOrSettled = false;
         try {
           const amountPaise = getTripPayablePaise();
-          const orderRes = await fetch('/api/create-order', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-CSRF-Token': csrfVal
-            },
-            body: JSON.stringify({
-              amount: amountPaise,
-              currency: 'INR',
-              receipt: 'TE-' + Date.now()
+          const [orderRes] = await Promise.all([
+            fetch('/api/create-order', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfVal
+              },
+              body: JSON.stringify({
+                amount: amountPaise,
+                currency: 'INR',
+                receipt: 'TE-' + Date.now()
+              }),
+              signal: ctrl.signal
             }),
-            signal: ctrl.signal
-          });
+            ensureTripRazorpayLoaded()
+          ]);
           clearTimeout(fetchTimeout);
           const orderData = await parseRzpResponseJson(orderRes);
           if (!orderRes.ok || !orderData.order_id) {
-            throw new Error(orderData.error || `Could not initiate payment order (HTTP ${orderRes.status}).`);
+            throw new Error(orderData.error || `Could not initiate Razorpay payment order (HTTP ${orderRes.status}).`);
           }
 
-          if (orderData.direct_verified && orderData.payment_id && orderData.signature) {
-            expiredOrSettled = true;
-            document.getElementById('rzp-payment-id').value = orderData.payment_id;
-            document.getElementById('rzp-order-id').value = orderData.order_id;
-            document.getElementById('rzp-signature').value = orderData.signature;
-            tripBookingForm.submit();
-            return;
-          }
-
-          await ensureTripRazorpayLoaded();
           const checkoutKeyId = orderData.key_id || RAZORPAY_KEY_ID;
           if (!checkoutKeyId) {
-            throw new Error('Payment gateway Key ID is not configured on this server.');
+            throw new Error('Razorpay Key ID is not configured on this server.');
           }
 
           const rzpOptions = {

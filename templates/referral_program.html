@@ -1437,22 +1437,12 @@
         banner.textContent = txt;
       };
       try {
-        setBanner('Confirming compulsory package payment…', false);
+        setBanner('Opening Razorpay Checkout…', false);
         var oRes = await fetch('/api/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'TE-MOD-' + Date.now() }) });
         var oRaw = await oRes.text();
         var oData = {};
         try { oData = oRaw ? JSON.parse(oRaw) : {}; } catch (_pe) { oData = { error: 'Unexpected server response (' + oRes.status + ').' }; }
-        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate payment order.');
-        if (oData.direct_verified && oData.payment_id && oData.signature) {
-          document.getElementById('modal-pay-confirmed').value = '1';
-          document.getElementById('modal-pay-ref').value = oData.payment_id;
-          document.getElementById('modal-rzp-payment-id').value = oData.payment_id;
-          document.getElementById('modal-rzp-order-id').value = oData.order_id;
-          document.getElementById('modal-rzp-signature').value = oData.signature;
-          setBanner('✓ Verified! Submitting application…', false);
-          form.submit();
-          return;
-        }
+        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate Razorpay order.');
         if (typeof Razorpay === 'undefined') {
           await new Promise(function (res, rej) {
             var s = document.querySelector('script[src*="checkout.razorpay.com/v1/checkout.js"]');

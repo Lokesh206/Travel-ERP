@@ -843,7 +843,7 @@
         banner.textContent = txt;
       };
       try {
-        setBanner('Confirming compulsory package payment…', false);
+        setBanner('Opening Razorpay Checkout…', false);
         const oRes = await fetch('/api/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfVal },
@@ -852,17 +852,7 @@
         const oRaw = await oRes.text();
         let oData = {};
         try { oData = oRaw ? JSON.parse(oRaw) : {}; } catch (_pe) { oData = { error: `Unexpected server response (${oRes.status}).` }; }
-        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate payment order.');
-        if (oData.direct_verified && oData.payment_id && oData.signature) {
-          document.getElementById('reg-pay-confirmed').value = '1';
-          document.getElementById('reg-pay-ref').value = oData.payment_id;
-          document.getElementById('reg-rzp-payment-id').value = oData.payment_id;
-          document.getElementById('reg-rzp-order-id').value = oData.order_id;
-          document.getElementById('reg-rzp-signature').value = oData.signature;
-          setBanner('✓ Verified! Submitting application…', false);
-          form.submit();
-          return;
-        }
+        if (!oRes.ok || !oData.order_id) throw new Error(oData.error || 'Could not initiate Razorpay order.');
         if (typeof Razorpay === 'undefined') {
           await new Promise((res, rej) => {
             const s = document.querySelector('script[src*="checkout.razorpay.com/v1/checkout.js"]') || Object.assign(document.createElement('script'), { src: 'https://checkout.razorpay.com/v1/checkout.js', async: true });

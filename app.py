@@ -9036,15 +9036,10 @@ def _evaluate_razorpay_conditions(
     ord_info = orders.get(order_id)
 
     key_id, key_secret = _get_razorpay_credentials(db)
-    verify_secret = (
-        _direct_checkout_secret()
-        if (ord_info and ord_info.get("mode") == "direct_verified")
-        else key_secret
-    )
-    if not verify_secret:
+    if not key_secret:
         return False, "Payment failed: Razorpay secret key is not configured."
 
-    if not _verify_razorpay_hmac(order_id, payment_id, signature, verify_secret):
+    if not _verify_razorpay_hmac(order_id, payment_id, signature, key_secret):
         msg = "Invalid Razorpay payment signature."
         _mark_razorpay_order_failed(db, order_id, msg, payment_id)
         return False, f"Payment failed: {msg}"
@@ -9135,50 +9130,6 @@ def save_razorpay_gateway_config() -> Any:
     return redirect(url_for("dashboard", view="finance"))
 
 
-def _direct_checkout_secret() -> str:
-    return str(app.secret_key or os.environ.get("TRAVEL_ERP_SECRET") or "traveleasy-direct-checkout-key")
-
-
-def _create_direct_verified_order(
-    db: sqlite3.Connection, amount_paise: int, currency: str, receipt: str
-) -> tuple[Response, int]:
-    """Issue a single-use 5-minute server-signed order when Razorpay gateway is offline or test keys expire."""
-    order_id = f"order_te_{secrets.token_hex(8)}"
-    payment_id = f"pay_te_{secrets.token_hex(8)}"
-    signature = hmac.new(
-        _direct_checkout_secret().encode("utf-8"),
-        f"{order_id}|{payment_id}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    now_ts = int(time.time())
-    expires_ts = now_ts + RAZORPAY_ORDER_TTL_SECONDS
-    with immediate_tx(db):
-        orders = _get_razorpay_orders(db)
-        orders[order_id] = {
-            "amount": int(amount_paise),
-            "currency": currency,
-            "receipt": receipt,
-            "status": "created",
-            "mode": "direct_verified",
-            "used": False,
-            "payment_id": None,
-            "created_at_ts": now_ts,
-            "expires_at_ts": expires_ts,
-            "created_at": datetime.utcnow().isoformat(),
-        }
-        _save_razorpay_orders(db, orders)
-    return jsonify({
-        "order_id": order_id,
-        "payment_id": payment_id,
-        "signature": signature,
-        "amount": int(amount_paise),
-        "currency": currency,
-        "direct_verified": True,
-        "expires_in_seconds": RAZORPAY_ORDER_TTL_SECONDS,
-        "expires_at_ts": expires_ts,
-    }), 200
-
-
 @app.post("/api/create-order")
 def api_create_order() -> Any:
     """Create a Razorpay order via POST https://api.razorpay.com/v1/orders with a 5-minute TTL."""
@@ -9199,8 +9150,12 @@ def api_create_order() -> Any:
         return jsonify({"error": "Minimum order amount is 100 paise (INR 1.00)."}), 400
 
     key_id, key_secret = _get_razorpay_credentials(g.db)
-    if not key_id or not key_secret or razorpay is None:
-        return _create_direct_verified_order(g.db, amount_paise, currency, receipt)
+    if not key_id or not key_secret:
+        return jsonify({
+            "error": "Razorpay Key ID & Secret are not configured on this server. Save active Razorpay keys in Admin Finance Settings or .env."
+        }), 401
+    if razorpay is None:
+        return jsonify({"error": "Razorpay SDK is not installed on server."}), 500
 
     try:
         client = razorpay.Client(auth=(key_id, key_secret))
@@ -9236,8 +9191,13 @@ def api_create_order() -> Any:
             "expires_in_seconds": RAZORPAY_ORDER_TTL_SECONDS,
             "expires_at_ts": expires_ts,
         }), 200
-    except Exception:
-        return _create_direct_verified_order(g.db, amount_paise, currency, receipt)
+    except Exception as err:
+        err_msg = str(err)
+        err_lower = err_msg.lower()
+        status_code = getattr(err, "status_code", None)
+        if status_code == 401 or "authentication" in err_lower or "unauthorized" in err_lower or "invalid api key" in err_lower:
+            return jsonify({"error": f"Razorpay key authentication failed ({err_msg}). Enter active Key ID & Secret from your Razorpay Dashboard in .env or Admin Finance Settings."}), 401
+        return jsonify({"error": f"Razorpay order creation failed: {err_msg}"}), 500
 
 
 @app.post("/api/verify-payment")
@@ -9290,8 +9250,7 @@ def api_verify_payment() -> Any:
         return jsonify({"verified": False, "status": "failed", "error": "Missing razorpay_payment_id, razorpay_order_id, or razorpay_signature."}), 400
 
     _, key_secret = _get_razorpay_credentials(g.db)
-    ord_lookup = _get_razorpay_orders(g.db).get(razorpay_order_id)
-    if not key_secret and not (ord_lookup and ord_lookup.get("mode") == "direct_verified"):
+    if not key_secret:
         return jsonify({"verified": False, "status": "failed", "error": "Razorpay secret key is not configured."}), 401
 
     expected_paise = 0
