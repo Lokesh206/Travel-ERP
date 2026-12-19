@@ -499,6 +499,8 @@ def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
         port = 587
     user = (_pick_env("TRAVEL_ERP_SMTP_USER", "SMTP_USER") or cfg_db.get("smtp_user") or "").strip()
     password = (_pick_env("TRAVEL_ERP_SMTP_PASSWORD", "SMTP_PASSWORD") or cfg_db.get("smtp_password") or "").strip()
+    if "gmail" in host.lower() and password:
+        password = password.replace(" ", "")
     sender = (_pick_env("TRAVEL_ERP_SMTP_FROM", "SMTP_FROM") or cfg_db.get("smtp_from") or user or "no-reply@traveleasy.local").strip()
     tls_raw = (_pick_env("TRAVEL_ERP_SMTP_TLS", "SMTP_USE_TLS") or cfg_db.get("smtp_use_tls") or "true").strip().lower()
     use_tls = tls_raw in ("1", "true", "yes", "on")
@@ -3423,6 +3425,19 @@ def approve_partner(agent_id: int) -> Any:
             {"status": agent["status"], "code": agent["code"]},
             {"status": "active", "code": new_code, "depth": depth},
         )
+        _notify_query_and_activity_emails(
+            g.db,
+            customer_email=agent["email"],
+            customer_name=agent["name"],
+            email_type="partner_approved",
+            title=f"Partner Approved: {agent['name']} ({new_code})",
+            summary_lines=[
+                f"Partner Name: {agent['name']}",
+                f"Email: {agent['email']}",
+                f"Status: APPROVED & ACTIVE",
+                f"Assigned Referral Code: {new_code} (Level L{depth})",
+            ],
+        )
 
     flash(f"Partner {agent['name']} approved! Unique Level {depth} Referral Code {new_code} (Class: L{depth} Agent) generated. Partner can now log in using either their Referral Code ({new_code}) or Email.", "success")
     return redirect(url_for("dashboard", view=target_view))
@@ -3433,7 +3448,7 @@ def approve_partner(agent_id: int) -> Any:
 def reject_partner(agent_id: int) -> Any:
     """Owner rejection of pending partner recruit."""
     agent = g.db.execute(
-        """SELECT a.*, u.name FROM agents a
+        """SELECT a.*, u.name, u.email FROM agents a
            JOIN users u ON u.id = a.user_id WHERE a.id=?""", (agent_id,)
     ).fetchone()
     if not agent:
@@ -3447,6 +3462,18 @@ def reject_partner(agent_id: int) -> Any:
             agent_id,
             {"status": agent["status"]},
             {"status": "rejected"},
+        )
+        _notify_query_and_activity_emails(
+            g.db,
+            customer_email=agent["email"],
+            customer_name=agent["name"],
+            email_type="partner_rejected",
+            title=f"Partner Application Update: {agent['name']}",
+            summary_lines=[
+                f"Partner Name: {agent['name']}",
+                f"Email: {agent['email']}",
+                "Status: Not Approved",
+            ],
         )
     flash(f"Partner application for {agent['name']} has been rejected.", "info")
     return redirect(url_for("dashboard", view=target_view))
@@ -9799,6 +9826,8 @@ def save_smtp_settings() -> Any:
     port_raw = request.form.get("smtp_port", "587").strip()[:10]
     user = request.form.get("smtp_user", "").strip()[:120]
     password = request.form.get("smtp_password", "").strip()
+    if "gmail" in host.lower() and password:
+        password = password.replace(" ", "")
     sender = request.form.get("smtp_from", "").strip()[:120] or user
     use_tls = "true" if request.form.get("smtp_use_tls") in ("1", "true", "on", None) else "false"
     try:
