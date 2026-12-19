@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import smtplib
+import socket
 import sqlite3
 import threading
 import time
@@ -528,21 +529,80 @@ def _get_smtp_config(db: sqlite3.Connection | None = None) -> dict[str, Any]:
     }
 
 
+def _connect_ipv4_socket(host: str, port: int, timeout: float) -> socket.socket:
+    last_err: OSError | None = None
+    for af, st, pr, _, sa in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM):
+        sock = None
+        try:
+            sock = socket.socket(af, st, pr)
+            sock.settimeout(timeout)
+            sock.connect(sa)
+            return sock
+        except OSError as err:
+            last_err = err
+            if sock is not None:
+                sock.close()
+    if last_err is not None:
+        raise last_err
+    raise OSError(f"No reachable IPv4 route for {host}:{port}")
+
+
+class _IPv4SMTP(smtplib.SMTP):
+    def _get_socket(self, host, port, timeout):
+        return _connect_ipv4_socket(host, port, timeout)
+
+
+class _IPv4SMTP_SSL(smtplib.SMTP_SSL):
+    def _get_socket(self, host, port, timeout):
+        sock = _connect_ipv4_socket(host, port, timeout)
+        return self.context.wrap_socket(sock, server_hostname=self._host or host)
+
+
 @contextmanager
 def _open_smtp_and_login(cfg: dict[str, Any]):
-    """Open an authenticated SMTP or SMTP_SSL connection using active settings."""
-    if cfg["port"] == 465:
-        with smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=12) as server:
+    """Open an authenticated SMTP or SMTP_SSL connection using IPv4 with Gmail 587->465 fallback."""
+    host = cfg["host"]
+    port = int(cfg["port"])
+    ports_to_try = [port]
+    if "gmail" in host.lower() and port == 587:
+        ports_to_try.append(465)
+
+    server = None
+    last_err: Exception | None = None
+    for idx, p in enumerate(ports_to_try):
+        cand = None
+        try:
+            cand = _IPv4SMTP_SSL(host, p, timeout=12) if p == 465 else _IPv4SMTP(host, p, timeout=12)
+            if p != 465 and cfg["use_tls"]:
+                cand.starttls()
             if cfg["user"]:
-                server.login(cfg["user"], cfg["password"])
-            yield server
-    else:
-        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=12) as server:
-            if cfg["use_tls"]:
-                server.starttls()
-            if cfg["user"]:
-                server.login(cfg["user"], cfg["password"])
-            yield server
+                cand.login(cfg["user"], cfg["password"])
+            server = cand
+            break
+        except OSError as net_err:
+            if cand is not None:
+                try:
+                    cand.close()
+                except Exception:
+                    pass
+            last_err = net_err
+            if idx + 1 < len(ports_to_try):
+                continue
+            raise
+    if server is None:
+        if last_err is not None:
+            raise last_err
+        raise OSError("Unable to connect to SMTP server.")
+    try:
+        yield server
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            try:
+                server.close()
+            except Exception:
+                pass
 
 
 def _smtp_send(
