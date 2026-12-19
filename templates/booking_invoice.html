@@ -340,9 +340,15 @@
       <div class="tot-row"><span>Taxable Value (Excl. GST)</span><span>{{ (taxable_paise / 100)|inr }}</span></div>
       <div class="tot-row"><span>CGST (2.5%) + SGST (2.5%) Included</span><span>{{ (gst_paise / 100)|inr }} ({{ (cgst_paise / 100)|inr }} + {{ (sgst_paise / 100)|inr }})</span></div>
       <div class="tot-grand">
-        <span>TOTAL AMOUNT {{ 'PAID' if booking.status in ('confirmed', 'completed') else 'PAYABLE' }}</span>
+        <span>TOTAL PACKAGE AMOUNT</span>
         <span>{{ (total_paise / 100)|inr }}</span>
       </div>
+      {% if (booking.balance_paise|default(0)) > 0 %}
+      <div class="tot-row" style="color: #059669; font-weight: 700;"><span>Amount Paid So Far</span><span>{{ ((booking.paid_paise|default(0)) / 100)|inr }}</span></div>
+      <div class="tot-row" style="color: #b45309; font-weight: 800; font-size: 13.5px;"><span>REMAINING BALANCE DUE (Confirmation Pending)</span><span>{{ (booking.balance_paise / 100)|inr }}</span></div>
+      {% else %}
+      <div class="tot-row" style="color: #059669; font-weight: 700;"><span>Amount Paid (Settled in Full)</span><span>{{ (total_paise / 100)|inr }}</span></div>
+      {% endif %}
     </div>
 
     <hr class="rule-dashed">

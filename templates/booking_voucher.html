@@ -455,6 +455,12 @@
 
     <!-- Main Content -->
     <div class="voucher-body">
+      {% if booking.status == 'pending' or (booking.balance_paise|default(0)) > 0 %}
+        <div style="background: #fffbeb; border: 2px solid #f59e0b; border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; color: #92400e; font-size: 13px; font-weight: 700;">
+          ⏳ TICKET CONFIRMATION PENDING FULL PAYMENT — Paid So Far: {{ ((booking.paid_paise|default(0)) / 100)|inr }} |
+          Remaining Balance Due: <strong>{{ ((booking.balance_paise|default(booking.total_paise)) / 100)|inr }}</strong>. Final ticket confirmation will be issued automatically once full payment is completed.
+        </div>
+      {% endif %}
 
       <!-- Dates Display Banner: Departure & Return/Checkout -->
       <div class="dates-banner">

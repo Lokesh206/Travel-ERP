@@ -3817,8 +3817,37 @@ _DEFAULT_BOOKING_EXCLUSIONS = [
 ]
 
 
+def get_booking_payment_summary(db: sqlite3.Connection, booking_row: Any) -> dict[str, int]:
+    """Compute paid_paise and balance_paise dynamically from payment_transactions (zero DB alteration)."""
+    total_paise = max(0, int(booking_row["total_paise"] or 0))
+    bid = int(booking_row["id"])
+    captured_sum = int(
+        db.execute(
+            "SELECT COALESCE(SUM(amount_paise), 0) FROM payment_transactions WHERE booking_id=? AND status='captured'",
+            (bid,),
+        ).fetchone()[0]
+        or 0
+    )
+    status_val = str(booking_row["status"] or "").lower()
+    pay_status = str(booking_row["payment_status"] or "").lower()
+    has_ref = bool(booking_row["payment_ref"])
+    if captured_sum == 0 and status_val in ("confirmed", "completed") and (pay_status == "paid" or has_ref):
+        paid_paise = total_paise
+    else:
+        paid_paise = min(total_paise, max(0, captured_sum))
+    balance_paise = max(0, total_paise - paid_paise)
+    return {
+        "total_paise": total_paise,
+        "paid_paise": paid_paise,
+        "balance_paise": balance_paise,
+    }
+
+
 def _prepare_booking_doc_context(booking_row: sqlite3.Row) -> dict[str, Any]:
     booking_dict = dict(booking_row)
+    pay_sum = get_booking_payment_summary(g.db, booking_row)
+    booking_dict["paid_paise"] = pay_sum["paid_paise"]
+    booking_dict["balance_paise"] = pay_sum["balance_paise"]
     inc_text, exc_text = _split_inclusions_exclusions(booking_dict.get("inclusions"))
     booking_dict["inclusions"] = inc_text
     booking_dict["exclusions"] = exc_text
@@ -4249,6 +4278,10 @@ def dashboard() -> Any:
                ORDER BY b.created_at DESC {limit_clause}""",
             b_params,
         ).fetchall()
+
+    booking_payment_map: dict[int, dict[str, int]] = {}
+    for b_row in bookings:
+        booking_payment_map[int(b_row["id"])] = get_booking_payment_summary(g.db, b_row)
 
     agents = g.db.execute(
         """SELECT a.id,a.code,a.level,u.name,u.email,
@@ -4741,6 +4774,7 @@ def dashboard() -> Any:
             "SELECT * FROM payment_transactions WHERE booking_id=? ORDER BY id DESC",
             (booking_detail["id"],),
         ).fetchall()
+        booking_payment_map[int(booking_detail["id"])] = get_booking_payment_summary(g.db, booking_detail)
 
     departure_manifest = None
     manifest_bookings: list[sqlite3.Row] = []
@@ -5539,6 +5573,7 @@ def dashboard() -> Any:
         booking_detail=booking_detail, booking_ledger_lines=booking_ledger_lines,
         booking_refunds=booking_refunds, booking_emails=booking_emails, booking_audit_trail=booking_audit_trail,
         booking_passengers=booking_passengers, booking_payment_transactions=booking_payment_transactions,
+        booking_payment_map=booking_payment_map,
         departure_manifest=departure_manifest, manifest_bookings=manifest_bookings,
         manifest_passengers=manifest_passengers,
         agent_detail=agent_detail, agent_detail_downline=agent_detail_downline,
@@ -5863,7 +5898,30 @@ def create_booking() -> Any:
             total_amount = max(50000, subtotal_amount - discount_paise) if coupon_row else max(COMPULSORY_BOOKING_MIN_PAISE, subtotal_amount)
             invoice_number = f"INV-{reference}"
 
-            # Enforce strict two-condition Razorpay verification (5-min expiry + signature + amount match)
+            min_initial_paise = min(total_amount, 50000 if coupon_row else COMPULSORY_BOOKING_MIN_PAISE)
+            raw_initial_rupees = request.form.get("initial_pay_rupees", "").strip()
+            raw_initial_paise = request.form.get("initial_pay_paise", "").strip()
+            if raw_initial_paise:
+                try:
+                    initial_pay_paise = int(raw_initial_paise)
+                except ValueError as exc:
+                    raise ValueError("Invalid initial payment amount.") from exc
+            elif raw_initial_rupees:
+                try:
+                    initial_pay_paise = int(round(float(raw_initial_rupees) * 100))
+                except ValueError as exc:
+                    raise ValueError("Invalid initial payment amount in INR.") from exc
+            else:
+                initial_pay_paise = total_amount
+
+            if initial_pay_paise < min_initial_paise:
+                raise ValueError(
+                    f"Initial compulsory payment must be at least ₹{min_initial_paise / 100:,.0f} (remaining balance stays pending until completed)."
+                )
+            if initial_pay_paise > total_amount:
+                initial_pay_paise = total_amount
+
+            # Enforce strict signed order verification for the chosen initial payment (full OR partial deposit)
             rzp_payment_id = request.form.get("razorpay_payment_id", "").strip()
             rzp_order_id = request.form.get("razorpay_order_id", "").strip()
             rzp_signature = request.form.get("razorpay_signature", "").strip()
@@ -5872,17 +5930,18 @@ def create_booking() -> Any:
                 order_id=rzp_order_id,
                 payment_id=rzp_payment_id,
                 signature=rzp_signature,
-                expected_paise=total_amount,
+                expected_paise=initial_pay_paise,
                 payment_ok=True,
             )
             if not rzp_passed:
                 raise ValueError(rzp_msg)
             rzp_order_to_mark: tuple[str, str] | None = (rzp_order_id, rzp_payment_id)
-            method_name = "Razorpay Checkout"
+            method_name = "Online Checkout"
             payment_ref = rzp_payment_id
-            status = "confirmed"
-            payment_status = "paid"
-            hold_expires_sql = None
+            is_fully_paid = initial_pay_paise >= total_amount
+            status = "confirmed" if is_fully_paid else "pending"
+            payment_status = "paid" if is_fully_paid else "partial"
+            hold_expires_sql = None  # Partial deposits remain safely reserved without 72h unpaid auto-expiry
 
             seat_col = "confirmed_seats" if status == "confirmed" else "pending_seats"
             dep_res = g.db.execute(
@@ -5961,19 +6020,20 @@ def create_booking() -> Any:
                     (booking_id, clean_pname, p_age, p_gen or None, p_idt or None, p_idn or None),
                 )
 
-            # Record payment_transaction trace
-            tx_status = "captured" if status == "confirmed" else "pending"
+            # Record payment_transaction trace (exact initial paid amount; confirmed only when balance == 0)
+            tx_status = "captured"
             tx_ref = payment_ref or f"HOLD-{reference}"
-            gw_fee = (total_amount * 200) // 10000 if status == "confirmed" else 0
+            gw_fee = (initial_pay_paise * 200) // 10000
             g.db.execute(
                 """INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status)
                    VALUES (?, ?, 'TravelEasyPay', ?, ?, ?, ?)""",
-                (booking_id, tx_ref, method_name, total_amount, gw_fee, tx_status),
+                (booking_id, tx_ref, method_name, initial_pay_paise, gw_fee, tx_status),
             )
+            bal_after_init = max(0, total_amount - initial_pay_paise)
             create_notification(
                 g.db,
-                f"Booking {reference} {'Confirmed' if status == 'confirmed' else 'Reserved'}",
-                f"{guest_name} booked {package['title']} ({travellers} pax) for ₹{total_amount / 100:,.0f}.",
+                f"Booking {reference} {'Confirmed' if status == 'confirmed' else 'Advance Paid (Balance Due)'}",
+                f"{guest_name} paid ₹{initial_pay_paise / 100:,.0f} of ₹{total_amount / 100:,.0f} for {package['title']} ({travellers} pax)." + (f" Balance: ₹{bal_after_init / 100:,.0f}." if bal_after_init > 0 else ""),
                 user_id=customer_id,
                 role_scope="admin",
                 link_url=f"/dashboard?view=booking_detail&id={booking_id}",
@@ -6038,8 +6098,23 @@ def create_booking() -> Any:
                 )
             else:
                 session["last_invoice_ref"] = reference
-                audit(f"Booking {reference} reserved (Pay Later)", "booking", reference, None, {"status": "pending", "travellers": travellers, "hold_expires_at": hold_expires_sql, "coupon": applied_coupon})
-                flash(f"Trip reserved! Booking {reference} holds {travellers} seat(s) for 3 days ({SEAT_HOLD_HOURS}h) awaiting payment. Provisional invoice & e-ticket sent to {guest_email}.", "success")
+                audit(
+                    f"Booking {reference} advance payment received (₹{initial_pay_paise / 100:,.0f}; balance ₹{bal_after_init / 100:,.0f})",
+                    "booking",
+                    reference,
+                    None,
+                    {
+                        "status": "pending",
+                        "paid_paise": initial_pay_paise,
+                        "balance_paise": bal_after_init,
+                        "travellers": travellers,
+                        "coupon": applied_coupon,
+                    },
+                )
+                flash(
+                    f"Advance payment of ₹{initial_pay_paise / 100:,.0f} received for {reference}! Remaining Balance: ₹{bal_after_init / 100:,.0f}. No ticket confirmation will be issued until the full amount (₹{total_amount / 100:,.0f}) is completed.",
+                    "info",
+                )
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("dashboard", view="bookings"))
@@ -6066,11 +6141,53 @@ def pay_booking(booking_id: int) -> Any:
                 flash("Only pending bookings can be paid (expired holds are automatically released).", "error")
                 return redirect(url_for("dashboard", view="bookings"))
 
-            pay_method = request.form.get("pay_method", "UPI (Instant)").strip()[:60] or "UPI (Instant)"
-            txn_ref = f"PAY-ONLINE-{secrets.token_hex(4).upper()}"
+            pay_method = request.form.get("pay_method", "Online / Bank Transfer").strip()[:60] or "Online / Bank Transfer"
+            pay_sum = get_booking_payment_summary(g.db, booking)
+            balance_paise = pay_sum["balance_paise"]
+            if balance_paise <= 0:
+                balance_paise = int(booking["total_paise"])
+            raw_amt_rs = request.form.get("amount_rupees", "").strip()
+            if raw_amt_rs:
+                try:
+                    pay_paise = int(round(float(raw_amt_rs) * 100))
+                except ValueError as exc:
+                    raise ValueError("Enter a valid payment amount in INR.") from exc
+            else:
+                pay_paise = balance_paise
+            if pay_paise < 100:
+                raise ValueError("Installment payment must be at least ₹1.")
+            if pay_paise > balance_paise:
+                pay_paise = balance_paise
+            txn_ref = f"PAY-INST-{secrets.token_hex(4).upper()}"
+            gw_fee = (pay_paise * 200) // 10000
+            g.db.execute(
+                """INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status)
+                   VALUES (?, ?, 'TravelEasyPay', ?, ?, ?, 'captured')""",
+                (booking_id, txn_ref, pay_method, pay_paise, gw_fee),
+            )
+            new_balance = max(0, balance_paise - pay_paise)
+            if new_balance > 0:
+                g.db.execute(
+                    "UPDATE bookings SET payment_status='partial', payment_method=?, payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
+                    (pay_method, txn_ref, booking_id),
+                )
+                create_notification(
+                    g.db,
+                    f"Installment received for {booking['reference']}",
+                    f"Received ₹{pay_paise / 100:,.0f}. Remaining Balance: ₹{new_balance / 100:,.0f} (ticket pending).",
+                    user_id=booking["customer_id"],
+                    role_scope="admin",
+                    link_url=f"/dashboard?view=booking_detail&id={booking_id}",
+                    kind="info",
+                )
+                flash(
+                    f"Payment of ₹{pay_paise / 100:,.0f} recorded for {booking['reference']}. Remaining Balance: ₹{new_balance / 100:,.0f} (ticket stays pending until full balance is cleared).",
+                    "info",
+                )
+                return redirect(url_for("dashboard", view="bookings"))
             upd = g.db.execute(
                 "UPDATE bookings SET status='confirmed', payment_status='paid', payment_method=?, payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
-                (pay_method, txn_ref, booking_id)
+                (pay_method, txn_ref, booking_id),
             )
             if upd.rowcount != 1:
                 raise ValueError("Booking payment could not be finalized because its status changed.")
@@ -6082,16 +6199,10 @@ def pay_booking(booking_id: int) -> Any:
                        WHERE id=?""",
                     (booking["travellers"], booking["travellers"], booking["departure_id"]),
                 )
-            gw_fee = (booking["total_paise"] * 200) // 10000
-            g.db.execute(
-                """INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status)
-                   VALUES (?, ?, 'TravelEasyPay', ?, ?, ?, 'captured')""",
-                (booking_id, txn_ref, pay_method, booking["total_paise"], gw_fee),
-            )
             create_notification(
                 g.db,
-                f"Payment received for {booking['reference']}",
-                f"Payment of ₹{booking['total_paise'] / 100:,.0f} via {pay_method} confirmed.",
+                f"Full payment completed for {booking['reference']}",
+                f"Final payment of ₹{pay_paise / 100:,.0f} via {pay_method} confirmed.",
                 user_id=booking["customer_id"],
                 role_scope="admin",
                 link_url=f"/dashboard?view=booking_detail&id={booking_id}",
@@ -6106,6 +6217,16 @@ def pay_booking(booking_id: int) -> Any:
                    WHERE b.id=?""",
                 (booking_id,),
             ).fetchone()
+            _issue_booking_coupon_card(
+                g.db,
+                booking_ref=booking["reference"],
+                owner_user_id=booking["customer_id"],
+                owner_name=(booking["guest_name"] or (paid_b["customer_name"] if paid_b else "Traveller")),
+                owner_email=(booking["guest_email"] or (paid_b["customer_email"] if paid_b else "")),
+                package_title=(paid_b["title"] if paid_b else "Tour Package"),
+                paid_paise=booking["total_paise"],
+                generator_user_id=g.user["id"],
+            )
             issued_card = _issue_booking_coupon_card(
                 g.db,
                 booking_ref=booking["reference"],
@@ -9176,12 +9297,15 @@ def api_verify_payment() -> Any:
     expected_paise = 0
     if booking_id_raw and g.user:
         try:
-            bkg_chk = g.db.execute("SELECT total_paise FROM bookings WHERE id=?", (int(booking_id_raw),)).fetchone()
+            bkg_chk = g.db.execute("SELECT * FROM bookings WHERE id=?", (int(booking_id_raw),)).fetchone()
             if bkg_chk:
-                expected_paise = int(bkg_chk["total_paise"])
+                pay_sum_chk = get_booking_payment_summary(g.db, bkg_chk)
+                # Allow any installment >= ₹1 (100 paise) up to remaining balance
+                expected_paise = 100 if pay_sum_chk["balance_paise"] > 0 else int(bkg_chk["total_paise"])
         except Exception:
             pass
 
+    completion_payload: dict[str, Any] = {}
     with immediate_tx(g.db):
         passed, msg = _evaluate_razorpay_conditions(
             g.db,
@@ -9207,29 +9331,59 @@ def api_verify_payment() -> Any:
                     )
                     if not authorized:
                         return jsonify({"verified": False, "status": "failed", "error": "Unauthorized booking reference."}), 403
-                    if authorized:
+                    pay_sum_cur = get_booking_payment_summary(g.db, bkg)
+                    rem_balance = pay_sum_cur["balance_paise"]
+                    ord_meta = _get_razorpay_orders(g.db).get(razorpay_order_id) or {}
+                    paid_now_paise = int(ord_meta.get("amount") or rem_balance or bkg["total_paise"])
+                    if paid_now_paise < 100:
+                        return jsonify({"verified": False, "status": "failed", "error": "Installment payment must be at least ₹1."}), 400
+                    applied_now = min(paid_now_paise, rem_balance) if rem_balance > 0 else paid_now_paise
+                    gw_fee = (applied_now * 200) // 10000
+                    g.db.execute(
+                        "INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status) VALUES (?, ?, 'Razorpay', 'Online Checkout', ?, ?, 'captured')",
+                        (bid, razorpay_payment_id, applied_now, gw_fee),
+                    )
+                    _mark_razorpay_order_consumed(g.db, razorpay_order_id, razorpay_payment_id, bkg["reference"])
+                    new_paid = pay_sum_cur["paid_paise"] + applied_now
+                    new_balance = max(0, pay_sum_cur["total_paise"] - new_paid)
+
+                    if new_balance > 0:
+                        g.db.execute(
+                            "UPDATE bookings SET payment_status='partial', payment_method='Online Checkout', payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
+                            (razorpay_payment_id, bid),
+                        )
+                        create_notification(
+                            g.db,
+                            f"Balance installment paid for {bkg['reference']}",
+                            f"Paid ₹{applied_now / 100:,.0f} (Total Paid: ₹{new_paid / 100:,.0f} / ₹{pay_sum_cur['total_paise'] / 100:,.0f}). Remaining Balance: ₹{new_balance / 100:,.0f}.",
+                            user_id=bkg["customer_id"],
+                            role_scope="admin",
+                            link_url=f"/dashboard?view=booking_detail&id={bid}",
+                            kind="info",
+                        )
+                        completion_payload = {
+                            "completed": False,
+                            "paid_paise": new_paid,
+                            "balance_paise": new_balance,
+                            "message": f"Installment of ₹{applied_now / 100:,.0f} received! Remaining Balance: ₹{new_balance / 100:,.0f}. Ticket will confirm after completing the full amount.",
+                        }
+                    else:
                         upd = g.db.execute(
-                            "UPDATE bookings SET status='confirmed', payment_status='paid', payment_method='Razorpay Checkout', payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
+                            "UPDATE bookings SET status='confirmed', payment_status='paid', payment_method='Online Checkout', payment_ref=?, hold_expires_at=NULL WHERE id=? AND status='pending'",
                             (razorpay_payment_id, bid),
                         )
                         if upd.rowcount == 1:
-                            _mark_razorpay_order_consumed(g.db, razorpay_order_id, razorpay_payment_id, bkg["reference"])
                             if bkg["departure_id"]:
                                 g.db.execute(
                                     "UPDATE package_departures SET pending_seats = MAX(0, pending_seats - ?), confirmed_seats = confirmed_seats + ? WHERE id=?",
                                     (bkg["travellers"], bkg["travellers"], bkg["departure_id"]),
                                 )
-                            gw_fee = (bkg["total_paise"] * 200) // 10000
-                            g.db.execute(
-                                "INSERT INTO payment_transactions(booking_id, tx_ref, gateway, payment_method, amount_paise, gateway_fee_paise, status) VALUES (?, ?, 'Razorpay', 'Razorpay Checkout', ?, ?, 'captured')",
-                                (bid, razorpay_payment_id, bkg["total_paise"], gw_fee),
-                            )
                             process_booking_ledger(g.db, bid)
                             paid_b = g.db.execute(
                                 "SELECT b.*, p.title, p.destination, p.duration, u.name AS customer_name, u.email AS customer_email FROM bookings b JOIN packages p ON p.id=b.package_id JOIN users u ON u.id=b.customer_id WHERE b.id=?",
                                 (bid,),
                             ).fetchone()
-                            _issue_booking_coupon_card(
+                            card_issued = _issue_booking_coupon_card(
                                 g.db,
                                 booking_ref=bkg["reference"],
                                 owner_user_id=bkg["customer_id"],
@@ -9241,6 +9395,13 @@ def api_verify_payment() -> Any:
                             )
                             if paid_b:
                                 send_booking_email(dict(paid_b), "booking_confirmed")
+                            completion_payload = {
+                                "completed": True,
+                                "paid_paise": new_paid,
+                                "balance_paise": 0,
+                                "coupon_card": card_issued["code"] if card_issued else None,
+                                "message": f"Full ₹{pay_sum_cur['total_paise'] / 100:,.0f} payment completed! Your ticket ({bkg['reference']}) is now CONFIRMED.",
+                            }
             except Exception as finalize_err:
                 return jsonify({"verified": False, "status": "failed", "error": f"Could not finalize booking: {finalize_err}"}), 400
 
@@ -9249,7 +9410,8 @@ def api_verify_payment() -> Any:
         "status": "verified",
         "razorpay_payment_id": razorpay_payment_id,
         "razorpay_order_id": razorpay_order_id,
-        "message": "Razorpay payment signature verified within 5-minute window.",
+        "message": completion_payload.get("message") or "Payment verified within 5-minute window.",
+        **completion_payload,
     }), 200
 
 

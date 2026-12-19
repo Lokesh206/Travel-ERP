@@ -2382,10 +2382,7 @@
                     <input name="agent_code" placeholder="Referral code (optional)" aria-label="Optional agent referral code" style="grid-column: 1 / -1; height: 38px; font-size: 12px;">
                   {% endif %}
                   <input type="hidden" name="payment_method" value="razorpay">
-                  <div style="grid-column: 1 / -1; font-size: 10.5px; color: #065f46; font-weight: 700; text-align: center;">
-                    🛡️ Direct Razorpay Checkout · Min ₹11,999 · 5-Min Window
-                  </div>
-                  <button class="button button-dark button-wide" type="submit" style="grid-column: 1 / -1;">Book Now · Pay via Razorpay ↗</button>
+                  <button class="button button-dark button-wide" type="submit" style="grid-column: 1 / -1;">Book Now ↗</button>
                 </form>
               {% elif g.user.role != 'admin' %}
                 <span class="button button-disabled button-wide" style="text-align: center; display: block;">No Open Departures Scheduled</span>
@@ -2505,10 +2502,15 @@
           <input type="hidden" name="transport_mode" value="Package Standard">
           <input type="hidden" name="payment_method" id="agent-payment-method" value="razorpay">
 
-          <div class="book-client-submit-bar" style="background: #f7faf7; border: 1px solid #dce8dd; border-radius: 8px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
+          <div class="book-client-submit-bar" style="background: #f7faf7; border: 1px solid #dce8dd; border-radius: 8px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
             <div>
               <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #5f7064; display: block;">Total Booking Tariff (<span id="agent-pax-summary">2 Adults</span>):</span>
               <strong id="agent-total-display" style="font-size: 22px; color: #193826; font-family: 'DM Sans', sans-serif;">Calculating...</strong>
+              <span id="agent-balance-display" style="display: block; font-size: 11.5px; font-weight: 700; color: #059669; margin-top: 2px;">Balance: ₹0 (Full Confirmation)</span>
+            </div>
+            <div style="min-width: 190px;">
+              <label style="font-size: 11px; font-weight: 700; color: #1e3a26; display: block; margin-bottom: 4px;">Pay Now (INR ₹ · Partial or Full)</label>
+              <input type="number" name="initial_pay_rupees" id="agent-initial-pay-input" min="11999" step="1" style="height: 38px; width: 100%; border-radius: 6px; border: 1.5px solid #93c5fd; font-weight: 700; padding: 0 10px;" oninput="window._agentCustomPay=true; syncAgentPayDisplay();">
             </div>
             <button class="button button-dark" id="agent-book-submit-btn" type="submit" style="padding: 12px 24px;">
               Book Now ↗
@@ -2689,20 +2691,36 @@
                     </td>
                   {% endif %}
                   <td>
-                    {% if booking.payment_ref %}
-                      <strong style="color: #1b5e20; font-size: 11px;">✓ {{ booking.payment_method or 'Paid Online' }}</strong>
-                      <span class="cell-sub" style="font-family: monospace; font-size: 10px; color: #2e7d32;">{{ booking.payment_ref }}</span>
+                    {% set b_pay_sum = booking_payment_map.get(booking.id, {}) if booking_payment_map is defined else {} %}
+                    {% set b_paid_paise = b_pay_sum.get('paid_paise', booking.total_paise if booking.status in ('confirmed', 'completed') else 0) %}
+                    {% set b_bal_paise = b_pay_sum.get('balance_paise', 0 if booking.status in ('confirmed', 'completed') else booking.total_paise) %}
+                    {% if b_paid_paise > 0 %}
+                      <strong style="color: {{ '#1b5e20' if b_bal_paise == 0 else '#b45309' }}; font-size: 11.5px; display: block;">
+                        Paid: {{ (b_paid_paise / 100)|inr }}
+                      </strong>
+                      {% if b_bal_paise > 0 %}
+                        <span class="status-badge" style="background:#fef3c7; color:#92400e; font-size: 10.5px; font-weight: 800; margin-top: 2px; display: inline-block;">
+                          Balance Due: {{ (b_bal_paise / 100)|inr }}
+                        </span>
+                      {% else %}
+                        <span class="cell-sub" style="font-family: monospace; font-size: 10px; color: #2e7d32;">{{ booking.payment_ref or 'PAID IN FULL' }}</span>
+                      {% endif %}
                     {% elif booking.status in ('confirmed', 'completed') %}
                       <span class="status-badge status-confirmed">PAID</span>
                     {% else %}
-                      <span class="status-badge" style="background:#fff3e0; color:#e65100; font-size: 10px; font-weight: 700;">PAY LATER</span>
+                      <span class="status-badge" style="background:#fff3e0; color:#e65100; font-size: 10px; font-weight: 700;">UNPAID · Bal {{ (booking.total_paise / 100)|inr }}</span>
                       {% if booking.status == 'pending' and booking.hold_expires_at %}
                         <span class="cell-sub hold-countdown" data-expires="{{ booking.hold_expires_at }}" style="font-size: 10px; color: #b45309; font-weight: 700; display: block; margin-top: 3px;">⏳ 3-day hold active</span>
                       {% endif %}
                     {% endif %}
                   </td>
                   <td>
-                    <span class="status-badge status-{{ booking.status }}" data-status-badge-id="{{ booking.id }}">{{ booking.status|title }}</span>
+                    <span class="status-badge status-{{ booking.status }}" data-status-badge-id="{{ booking.id }}">
+                      {% if booking.status == 'pending' and b_paid_paise > 0 %}Pending Balance{% else %}{{ booking.status|title }}{% endif %}
+                    </span>
+                    {% if booking.status == 'pending' and b_bal_paise > 0 %}
+                      <span class="cell-sub" style="font-size: 10px; color: #92400e; font-weight: 700;">Not confirmed until full payment</span>
+                    {% endif %}
                     {% if booking.status == 'cancelled' and booking.cancel_reason %}
                       <span class="cell-sub" style="font-size: 10px; color: #991b1b; max-width: 170px; display: block;">{{ booking.cancel_reason }}</span>
                     {% endif %}
@@ -2717,24 +2735,23 @@
 
                     {% if not (g.user.role == 'admin' and show_archived_90d) %}
                       {% if booking.status == 'pending' %}
-                        {% if g.user.role == 'customer' %}
-                          <button type="button" class="mini-action" onclick="payPendingBookingWithRazorpay({{ booking.id }}, {{ booking.total_paise }}, {{ booking.title|tojson }}, this)" title="Complete payment via Razorpay within 5 minutes">Pay Now (Razorpay) ↗</button>
-                          <button type="button" class="mini-action danger-action" onclick="openCancelModal({{ booking.id }}, '{{ booking.reference }}')" title="View refund policy &amp; cancel booking">Cancel Booking</button>
+                        {% set bal_rs = (b_bal_paise / 100)|round|int %}
+                        {% if g.user.role in ('customer', 'agent') and bal_rs > 0 %}
+                          <div style="display:inline-flex; gap:4px; align-items:center; margin:4px 4px 4px 0; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:2px 4px;">
+                            <input type="number" id="inst-amt-{{ booking.id }}" min="1" max="{{ bal_rs }}" value="{{ bal_rs }}" step="1" style="width:82px; height:26px; font-size:11.5px; font-weight:700; padding:0 5px; border:1px solid #94a3b8; border-radius:4px;" title="Pay full balance or any smaller installment amount (₹)">
+                            <button type="button" class="mini-action" onclick="payBookingInstallment({{ booking.id }}, 'inst-amt-{{ booking.id }}', {{ b_bal_paise }}, {{ booking.title|tojson }}, this)" title="Pay balance or installment amount">Pay ₹ ↗</button>
+                          </div>
+                          <button type="button" class="mini-action danger-action" onclick="openCancelModal({{ booking.id }}, '{{ booking.reference }}')" title="View refund policy &amp; cancel booking">Cancel</button>
                         {% elif g.user.role == 'admin' %}
-                          <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline;">
+                          <form method="post" action="{{ url_for('pay_booking', booking_id=booking.id) }}" style="display:inline-flex; gap:4px; align-items:center; margin:2px 4px 2px 0;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button class="mini-action" title="Record payment and confirm reservation">Record payment ↗</button>
+                            <input type="number" name="amount_rupees" min="1" max="{{ bal_rs if bal_rs > 0 else (booking.total_paise / 100)|round|int }}" value="{{ bal_rs if bal_rs > 0 else (booking.total_paise / 100)|round|int }}" step="1" style="width:82px; height:26px; font-size:11.5px; font-weight:700; padding:0 5px; border:1px solid #94a3b8; border-radius:4px;">
+                            <button class="mini-action" title="Record installment or full balance payment">Record Pay ↗</button>
                           </form>
                           <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline; margin-left: 4px;">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <input type="hidden" name="status" value="cancelled">
                             <button class="mini-action danger-action">Cancel</button>
-                          </form>
-                        {% elif g.user.role == 'agent' %}
-                          <form method="post" action="{{ url_for('update_booking', booking_id=booking.id) }}" style="display:inline;">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <input type="hidden" name="status" value="cancelled">
-                            <button class="mini-action danger-action" title="Cancel client reservation">Cancel booking ✕</button>
                           </form>
                         {% endif %}
                       {% elif booking.status == 'confirmed' %}
@@ -4905,9 +4922,12 @@
           <div class="admin-kpi-sub"><span>{{ booking_detail.transport_mode or 'Standard' }}</span></div>
         </article>
         <article class="admin-kpi-card">
-          <div class="admin-kpi-top"><span>PAYMENT &amp; AMOUNT</span></div>
+          {% set bd_sum = booking_payment_map.get(booking_detail.id, {}) if booking_payment_map is defined else {} %}
+          {% set bd_paid = bd_sum.get('paid_paise', booking_detail.total_paise if booking_detail.status in ('confirmed', 'completed') else 0) %}
+          {% set bd_bal = bd_sum.get('balance_paise', 0 if booking_detail.status in ('confirmed', 'completed') else booking_detail.total_paise) %}
+          <div class="admin-kpi-top"><span>PAYMENT &amp; BALANCE</span></div>
           <strong>{{ (booking_detail.total_paise / 100)|inr }}</strong>
-          <div class="admin-kpi-sub"><span>{{ booking_detail.payment_method or 'Pay Later' }} · {{ booking_detail.payment_ref or 'Pending' }}</span></div>
+          <div class="admin-kpi-sub"><span>Paid: {{ (bd_paid / 100)|inr }} · Balance: {{ (bd_bal / 100)|inr }}</span></div>
         </article>
         <article class="admin-kpi-card">
           <div class="admin-kpi-top"><span>STATUS &amp; PARTNER ATTRIBUTION</span></div>
@@ -6914,7 +6934,31 @@
       const opt = sel.options[sel.selectedIndex];
       const price = parseFloat(opt.getAttribute('data-price')) || 0;
       const total = Math.max(11999, price * payingGuests);
+      window._agentLatestTotalRs = Math.round(total);
       totalDisplay.textContent = '₹' + Math.round(total).toLocaleString('en-IN');
+      const initInput = document.getElementById('agent-initial-pay-input');
+      if (initInput && !window._agentCustomPay) {
+        initInput.value = String(Math.round(total));
+      }
+      syncAgentPayDisplay();
+    }
+
+    function syncAgentPayDisplay() {
+      const totalRs = window._agentLatestTotalRs || 11999;
+      const minRs = Math.min(totalRs, 11999);
+      const initInput = document.getElementById('agent-initial-pay-input');
+      const balEl = document.getElementById('agent-balance-display');
+      let payRs = initInput ? (parseFloat(initInput.value) || totalRs) : totalRs;
+      if (payRs > totalRs) { payRs = totalRs; if (initInput) initInput.value = String(totalRs); }
+      const clampedRs = Math.max(minRs, Math.round(payRs));
+      const balRs = Math.max(0, totalRs - clampedRs);
+      if (initInput) { initInput.min = String(minRs); initInput.max = String(totalRs); }
+      if (balEl) {
+        balEl.style.color = balRs > 0 ? '#b45309' : '#059669';
+        balEl.textContent = balRs > 0
+          ? `Paying Now: ₹${clampedRs.toLocaleString('en-IN')} · Balance: ₹${balRs.toLocaleString('en-IN')} (Ticket pending until paid)`
+          : 'Balance: ₹0 (Full Confirmation)';
+      }
     }
 
     if (document.getElementById('agent-pkg-select')) {
@@ -7098,7 +7142,7 @@
             });
             const verData = await parseDashboardJson(verRes);
             if (!verRes.ok || !verData.verified) throw new Error(verData.error || 'Booking confirmation failed.');
-            showDashboardPaymentBanner('✓ Booking confirmed & Coupon Card generated! Reloading…', false);
+            showDashboardPaymentBanner(verData.message || '✓ Payment recorded! Updating booking status…', false);
             window.location.reload();
             return;
           }
@@ -7153,7 +7197,7 @@
               }
               settled = true;
               if (pendingBookingId) {
-                showDashboardPaymentBanner('✓ Payment verified! Reloading confirmed booking & Coupon Card…', false);
+                showDashboardPaymentBanner(verData.message || '✓ Payment verified! Reloading booking status…', false);
                 window.location.reload();
                 return;
               }
@@ -7247,7 +7291,19 @@
       const dummyForm = {
         querySelector: (s) => (s === 'input[name="csrf_token"]' ? { value: '{{ csrf_token }}' } : (s.startsWith('button') ? btnEl : null))
       };
-      launchDashboardRazorpayCheckout(dummyForm, Math.max(1199900, parseInt(totalPaise || '1199900', 10)), title, bookingId);
+      launchDashboardRazorpayCheckout(dummyForm, Math.max(100, parseInt(totalPaise || '1199900', 10)), title, bookingId);
+    }
+
+    function payBookingInstallment(bookingId, inputId, maxBalancePaise, title, btnEl) {
+      const inp = document.getElementById(inputId);
+      const maxPaise = Math.max(100, parseInt(maxBalancePaise || '100', 10));
+      const rawRs = inp ? parseFloat(inp.value) : (maxPaise / 100);
+      if (isNaN(rawRs) || rawRs < 1) {
+        showDashboardPaymentBanner('Enter a valid payment amount of at least ₹1.', true);
+        return;
+      }
+      const chosenPaise = Math.min(maxPaise, Math.max(100, Math.round(rawRs * 100)));
+      payPendingBookingWithRazorpay(bookingId, chosenPaise, title, btnEl);
     }
 
     document.querySelectorAll('form.book-form').forEach(form => {
@@ -7274,8 +7330,11 @@
         const price = opt ? (parseFloat(opt.getAttribute('data-price')) || 0) : 0;
         const adults = Math.max(1, parseInt(document.getElementById('agent-adults-input')?.value || '2', 10) || 1);
         const children = Math.max(0, parseInt(document.getElementById('agent-children-input')?.value || '0', 10) || 0);
-        const totalPaise = Math.max(1199900, Math.round(price * (adults + children) * 100));
-        launchDashboardRazorpayCheckout(agentClientForm, totalPaise, opt ? opt.text : 'Associate Partner Client Booking');
+        const fullPaise = Math.max(1199900, Math.round(price * (adults + children) * 100));
+        const initEl = document.getElementById('agent-initial-pay-input');
+        const initRs = initEl ? parseFloat(initEl.value) : NaN;
+        const payPaise = (!isNaN(initRs) && initRs > 0) ? Math.min(fullPaise, Math.max(Math.min(fullPaise, 1199900), Math.round(initRs * 100))) : fullPaise;
+        launchDashboardRazorpayCheckout(agentClientForm, payPaise, opt ? opt.text : 'Associate Partner Client Booking');
       });
     }
 

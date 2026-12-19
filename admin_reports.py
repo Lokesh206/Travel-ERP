@@ -1298,6 +1298,18 @@ def build_booking_invoice_pdf(booking: dict[str, Any]) -> bytes:
             Paragraph("", cell_num),
             Paragraph(f"<b>{format_inr_text(total_paise)}</b>", ParagraphStyle("InvGT", parent=cell_num_b, fontSize=10.5)),
         ],
+        [
+            Paragraph("Amount Paid So Far", muted_txt),
+            Paragraph("", cell_num),
+            Paragraph("", cell_num),
+            Paragraph(format_inr_text(int(booking.get("paid_paise") if booking.get("paid_paise") is not None else total_paise)), cell_num_b),
+        ],
+        [
+            Paragraph("<b>REMAINING BALANCE DUE</b>" if int(booking.get("balance_paise") or 0) > 0 else "Remaining Balance Due", cell_txt_b if int(booking.get("balance_paise") or 0) > 0 else muted_txt),
+            Paragraph("", cell_num),
+            Paragraph("", cell_num),
+            Paragraph(format_inr_text(int(booking.get("balance_paise") or 0)), cell_num_b),
+        ],
     ])
 
     items_tbl = Table(items_rows, colWidths=[94 * mm, 30 * mm, 14 * mm, 40 * mm], repeatRows=1)
